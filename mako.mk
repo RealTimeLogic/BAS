@@ -108,6 +108,8 @@ UNAME_S := $(shell uname -s)
 ifeq ($(UNAME_S), Darwin)
 	XLIB= -lpthread -lm -ldl -framework IOKit -framework CoreFoundation;
 	CFLAGS += $(D)_OSX_ $(D)LUA_USE_MACOSX
+else ifneq ($(OS),QNX)
+	HEXEFLAGS += -rdynamic
 endif
 
 ifndef XLIB
