@@ -13,6 +13,8 @@ Each library is *amalgamated*: its core source is combined into one file. Compil
 
 For a first look at BAS, choose a [precompiled package for your platform](https://realtimelogic.com/downloads/bas/) or try the [Lua and LSP tutorials in your browser](https://tutorial.realtimelogic.com/).
 
+To run Lua scripts or use an interactive prompt with BAS, build [xlua](tools/xlua/README.md) with `make -f xlua.mk`. Scripts can open a server listener when needed.
+
 To build from source, pick an example below. Each native example has its own build instructions. For **Mako Server** on a desktop, server, or embedded Linux system, or **Xedge** in device firmware, see [Compiling Mako Server and Xedge](doc/compiling.md). Mako and Xedge both run Lua/LSP applications on BAS; Xedge also includes a browser-based development environment.
 
 ## Examples

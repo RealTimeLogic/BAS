@@ -7,3 +7,5 @@
 /.sharkssl-*
 /examples/MakoServer/src/NewEncryptionKey.h
 
+# Standalone interpreter build directory.
+/obj/xlua/
