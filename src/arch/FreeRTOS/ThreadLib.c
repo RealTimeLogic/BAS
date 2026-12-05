@@ -1,29 +1,36 @@
 /*
- *     ____             _________                __                _     
+ *     ____             _________                __                _
  *    / __ \___  ____ _/ /_  __(_)___ ___  ___  / /   ____  ____ _(_)____
  *   / /_/ / _ \/ __ `/ / / / / / __ `__ \/ _ \/ /   / __ \/ __ `/ / ___/
- *  / _, _/  __/ /_/ / / / / / / / / / / /  __/ /___/ /_/ / /_/ / / /__  
- * /_/ |_|\___/\__,_/_/ /_/ /_/_/ /_/ /_/\___/_____/\____/\__, /_/\___/  
- *                                                       /____/          
+ *  / _, _/  __/ /_/ / / / / / / / / / / /  __/ /___/ /_/ / /_/ / / /__
+ * /_/ |_|\___/\__,_/_/ /_/ /_/_/ /_/ /_/\___/_____/\____/\__, /_/\___/
+ *                                                       /____/
  *
- *                  Barracuda Embedded Web-Server
- *
+ *                 Barracuda Embedded Web-Server
  ****************************************************************************
- *			      SOURCE
+ *   PROGRAM MODULE
  *
- *   $Id: ThreadLib.c 6657 2026-10-28 18:19:39Z wini $
+ *   $Id: ThreadLib.c 7038 2026-11-30 20:47:21Z wini $
  *
- *   COPYRIGHT:  Real Time Logic, 2015 - 2026
- *               http://www.realtimelogic.com
+ *   COPYRIGHT:  Real Time Logic LLC, 2015 - 2026
  *
- *   The copyright to the program herein is the property of
- *   Real Time Logic. The program may be used or copied only
- *   with the written permission from Real Time Logic or
- *   in accordance with the terms and conditions stipulated in
- *   the agreement under which the program has been supplied.
+ *   This software is copyrighted by and is the sole property of Real
+ *   Time Logic LLC.  All rights, title, ownership, or other interests in
+ *   the software remain the property of Real Time Logic LLC. This
+ *   software may only be used in accordance with the terms and
+ *   conditions stipulated in the corresponding license agreement under
+ *   which the software has been supplied. Any unauthorized use,
+ *   duplication, transmission, distribution, or disclosure of this
+ *   software is expressly forbidden.
+ *
+ *   This Copyright notice may not be removed or modified without prior
+ *   written consent of Real Time Logic LLC.
+ *
+ *   Real Time Logic LLC. reserves the right to modify this software
+ *   without notice.
+ *
+ *               https://realtimelogic.com
  ****************************************************************************
- *
- *
  */
 
 
@@ -147,7 +154,7 @@ void Thread_destructor(ThreadBase* o)
 #if BA_ENABLE_THREAD_NAMES
 void
 _Thread_constructor(ThreadBase* o, Thread_Run r, ThreadPriority priority,
-                    int stackSize, const char* filename)
+                    int stackSize, const char* taskName)
 #else
 void
 Thread_constructor(
@@ -159,11 +166,13 @@ Thread_constructor(
 #if BA_ENABLE_THREAD_NAMES
    for(;;)
    {
-      const char* ptr = strchr(filename, '/');
+      const char* ptr = strchr(taskName, '/');
       if(!ptr)
          break;
-      filename=ptr+1;
+      taskName=ptr+1;
    }
+#else
+   const char* taskName = "BAS";
 #endif
     
    switch(priority)
@@ -183,21 +192,12 @@ Thread_constructor(
    o->tid=0;
    o->runnable = r;
 
-   TST_OK(xTaskCreate(
-             Thread_threadStart, 
-#if BA_ENABLE_THREAD_NAMES
-             filename,
-#else
-             "BAS",
+#ifndef ESP_PLATFORM
+   /* ESP-IDF takes bytes. This 32-bit FreeRTOS port takes stack words. */
+   stackSize /= 4;
 #endif
-#ifdef ESP_PLATFORM
-             stackSize,  /*  In bytes */
-#else
-             stackSize / 4,  /* Assume it's on 32 bit arch */
-#endif
-             o,
-             taskPrio, 
-             &o->tid));
+   TST_OK(xTaskCreate(Thread_threadStart, taskName, stackSize, o,
+                      taskPrio, &o->tid));
    if(!o->tid)
       baFatalE(FE_THREAD_LIB,__LINE__);
 }

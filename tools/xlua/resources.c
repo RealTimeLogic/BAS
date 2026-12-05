@@ -10,7 +10,7 @@
  ****************************************************************************
  *   PROGRAM MODULE
  *
- *   $Id: resources.c 7073 2026-12-03 03:25:01Z wini $
+ *   $Id: resources.c 7080 2026-12-03 19:45:48Z wini $
  *
  *   COPYRIGHT:  Real Time Logic LLC, 2026
  *
@@ -33,12 +33,13 @@
  ****************************************************************************
  */
 
-/* VM resources are linked into the executable for host and cross builds. */
+/* Expose the ZIP embedded by the xlua build as a read-only source of Lua modules. */
 #include <barracuda.h>
 #define STATIC static
 #include "vm-data.h"
 #undef STATIC
 
+/* Copy a byte range from the embedded ZIP. Return -1 if the range exceeds the array. */
 static int readZip(CspReader* reader, void* data, U32 offset, U32 size, int blockStart)
 {
    (void)reader;
@@ -51,6 +52,8 @@ static int readZip(CspReader* reader, void* data, U32 offset, U32 size, int bloc
    return 0;
 }
 
+/* Initialize and return the process-owned ZIP reader used to mount the Lua
+ * resources. */
 ZipReader* xluaResources(void)
 {
    static ZipReader reader;

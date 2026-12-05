@@ -6,32 +6,31 @@
  * /_/ |_|\___/\__,_/_/ /_/ /_/_/ /_/ /_/\___/_____/\____/\__, /_/\___/
  *                                                       /____/
  *
- *                  Barracuda Embedded Web-Server
+ *                 Barracuda Embedded Web-Server
  ****************************************************************************
- *            PROGRAM MODULE
+ *   PROGRAM MODULE
  *
- *   $Id: BaFile.c 6758 2026-11-05 21:16:51Z wini $
+ *   $Id: BaFile.c 7038 2026-11-30 20:47:21Z wini $
  *
- *   COPYRIGHT:  Real Time Logic, 2009 - 2026
+ *   COPYRIGHT:  Real Time Logic LLC, 2009 - 2026
  *
  *   This software is copyrighted by and is the sole property of Real
  *   Time Logic LLC.  All rights, title, ownership, or other interests in
- *   the software remain the property of Real Time Logic LLC.  This
+ *   the software remain the property of Real Time Logic LLC. This
  *   software may only be used in accordance with the terms and
  *   conditions stipulated in the corresponding license agreement under
- *   which the software has been supplied.  Any unauthorized use,
+ *   which the software has been supplied. Any unauthorized use,
  *   duplication, transmission, distribution, or disclosure of this
  *   software is expressly forbidden.
- *                                                                        
+ *
  *   This Copyright notice may not be removed or modified without prior
  *   written consent of Real Time Logic LLC.
- *                                                                         
+ *
  *   Real Time Logic LLC. reserves the right to modify this software
  *   without notice.
  *
- *               http://www.realtimelogic.com
+ *               https://realtimelogic.com
  ****************************************************************************
- *
  */
 
 /*
@@ -350,13 +349,29 @@ DiskIo_mkAbsPath(DiskIo* o, const char* name, int* status)
    char* retVal;
 
    const char* rootPath;
+   const char* scan=name;
+   const char* component=name;
 
-   /* The char \ is not seen as a dir sep by BA, thus a security issue */ 
-   if(strchr(name, '\\'))
+   /* Check the resource name before native path resolution or conversion. */
+   do
    {
-      *status=IOINTF_INVALIDNAME;
-      return 0;
-   }
+      switch(*scan)
+      {
+         case 0:
+         case '/':
+            if(scan-component == 2 && component[0] == '.' && component[1] == '.')
+            {
+               *status=IOINTF_INVALIDNAME;
+               return 0;
+            }
+            component=scan+1;
+            break;
+         case '\\':
+         case ':':
+            *status=IOINTF_INVALIDNAME;
+            return 0;
+      }
+   } while(*scan++);
 
    if(o->rootPath)
    {
@@ -368,12 +383,13 @@ DiskIo_mkAbsPath(DiskIo* o, const char* name, int* status)
       o->rootPathLen=1;
    }
    if(*name == '/') name++;
-   len = o->rootPathLen+strlen(name)+1;
+   len = o->rootPathLen+(int)(scan-name);
    retVal = baMalloc(len);
    if(retVal)
    {
       memcpy(retVal, rootPath, o->rootPathLen);
       strcpy(retVal+o->rootPathLen, name);
+      *status=0;
    }
    else
       *status=E_MALLOC;
@@ -420,6 +436,11 @@ DiskIo_openDir(IoIntfPtr super, const char* rname,
    DiskIo* o = (DiskIo*)super;
    CHAR* aname;
    if(ecode) *ecode=0;
+   if(!o->mptr)
+   {
+      *status=IOINTF_IOERROR;
+      return 0;
+   }
    aname = DiskIo_mkAbsPath(o, rname, status);
    if(aname)
    {
@@ -439,7 +460,7 @@ static int
 DiskIo_mkDir(IoIntfPtr super, const char* rname, const char** ecode)
 {
    CHAR* aname;
-   UINT s;
+   int s;
    DiskIo* o = (DiskIo*)super;
    if(!o->mptr)
       return IOINTF_IOERROR;
@@ -493,7 +514,7 @@ DiskIo_remove(IoIntfPtr super, const char* rname, const char** ecode)
 {
    DiskIo* o = (DiskIo*)super;
    CHAR* aname;
-   UINT s;
+   int s;
    if(!o->mptr)
       return IOINTF_IOERROR;
    if(ecode) *ecode=0;
@@ -513,7 +534,7 @@ DiskIo_rmDir(IoIntfPtr super, const char* rname, const char** ecode)
 {
    DiskIo* o = (DiskIo*)super;
    CHAR* aname;
-   UINT s;
+   int s;
    if(!o->mptr)
       return IOINTF_IOERROR;
    if(ecode) *ecode=0;
@@ -535,8 +556,9 @@ DiskIo_stat(IoIntfPtr super, const char* rname, IoStat* st)
 {
    int status;
    CHAR* aname;
-   UINT s;
    DiskIo* o = (DiskIo*)super;
+   if(!o->mptr)
+      return IOINTF_IOERROR;
    if(!*rname || (rname[0] == '/' && ! rname[1]))
    {
       st->isDir=TRUE;
@@ -544,7 +566,7 @@ DiskIo_stat(IoIntfPtr super, const char* rname, IoStat* st)
       st->size=0;
       return 0;
    }
-   aname = DiskIo_mkAbsPath(o, rname, &s);
+   aname = DiskIo_mkAbsPath(o, rname, &status);
    if(aname)
    {
       CHAR* path;
@@ -588,8 +610,6 @@ DiskIo_stat(IoIntfPtr super, const char* rname, IoStat* st)
          status = IOINTF_ENOENT; /* Parent dir not found */
       baFree(aname);
    }
-   else
-      status = IOINTF_MEM;
    return status;
 }
 
@@ -662,7 +682,7 @@ DiskIo_openRes(IoIntfPtr super, const char* rname, U32 mode,
 static int
 DiskIo_closeDir(IoIntfPtr super, DirIntfPtr* dirIntf)
 {
-   if(dirIntf)
+   if(dirIntf && *dirIntf)
    {
       baFree(*dirIntf);
       *dirIntf=0;
@@ -763,16 +783,7 @@ DiskIo_property(IoIntfPtr super,const char* name,void* a,void* b)
          di->mptr = o->mptr;
          s=DiskIo_setRootDir(di, path);
          baFree(path);
-         if(s == IOINTF_NOTFOUND)
-         {
-            /* The path could be an absolute path */
-            s=DiskIo_setRootDir(di, (const char*)b);
-            if(s)
-               s = IOINTF_NOTFOUND; /* Set to original error */
-         }
       }
-      else
-         s=E_MALLOC;
       if(s)
          DiskIo_destructor(di);
       return s;

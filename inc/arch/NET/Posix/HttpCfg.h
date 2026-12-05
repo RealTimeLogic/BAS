@@ -6,36 +6,37 @@
  * /_/ |_|\___/\__,_/_/ /_/ /_/_/ /_/ /_/\___/_____/\____/\__, /_/\___/
  *                                                       /____/
  *
- *                  Barracuda Embedded Web-Server
- *
+ *                 Barracuda Embedded Web-Server
  ****************************************************************************
- *			      HEADER
+ *   PROGRAM MODULE
  *
- *   $Id: HttpCfg.h 6657 2026-10-28 18:19:39Z wini $
+ *   $Id: HttpCfg.h 7038 2026-11-30 20:47:21Z wini $
  *
- *   COPYRIGHT:  Real Time Logic, 2002 - 2026
+ *   COPYRIGHT:  Real Time Logic LLC, 2002 - 2026
  *
  *   This software is copyrighted by and is the sole property of Real
  *   Time Logic LLC.  All rights, title, ownership, or other interests in
- *   the software remain the property of Real Time Logic LLC.  This
+ *   the software remain the property of Real Time Logic LLC. This
  *   software may only be used in accordance with the terms and
  *   conditions stipulated in the corresponding license agreement under
- *   which the software has been supplied.  Any unauthorized use,
+ *   which the software has been supplied. Any unauthorized use,
  *   duplication, transmission, distribution, or disclosure of this
  *   software is expressly forbidden.
- *                                                                        
+ *
  *   This Copyright notice may not be removed or modified without prior
  *   written consent of Real Time Logic LLC.
- *                                                                         
+ *
  *   Real Time Logic LLC. reserves the right to modify this software
  *   without notice.
  *
- *               http://www.realtimelogic.com
+ *               https://realtimelogic.com
  ****************************************************************************
- *
- *
+ */
+
+/*
  *  Posix
  */
+
 #ifndef _HttpConfig_h
 #define _HttpConfig_h
 
@@ -70,6 +71,50 @@
 /***********************************************************************
  *  The HttpSocket API
  ***********************************************************************/
+
+/* Explicit nonblocking stream operations preserve errno and ownership.
+   Require per-send SIGPIPE suppression; never alter process signal policy. */
+#if defined(MSG_NOSIGNAL)
+#define BA_HAVE_SOCKET_STREAM_IO 1
+#define HttpSocket_streamError(e) \
+   (((e) == EAGAIN || (e) == EWOULDBLOCK) ? SoDispCon_IoWouldBlock : \
+    (e) == EINTR ? SoDispCon_IoInterrupted : \
+    (e) == ETIMEDOUT ? SoDispCon_IoTimeout : SoDispCon_IoError)
+#define HttpSocket_readSome(o, data, len, info, status) do { \
+   ssize_t count = recv((o)->hndl, (data), (size_t)(len), 0); \
+   if(count > 0) \
+   { \
+      (info)->bytes = (int)count; \
+      *(status) = SoDispCon_IoData; \
+   } \
+   else if(count == 0) \
+   { \
+      *(status) = SoDispCon_IoEof; \
+   } \
+   else \
+   { \
+      (info)->nativeError = errno; \
+      *(status) = HttpSocket_streamError((info)->nativeError); \
+   } \
+} while(0)
+#define HttpSocket_writeSome(o, data, len, info, status) do { \
+   ssize_t count = send((o)->hndl, (data), (size_t)(len), MSG_NOSIGNAL); \
+   if(count > 0) \
+   { \
+      (info)->bytes = (int)count; \
+      *(status) = SoDispCon_IoData; \
+   } \
+   else if(count == 0) \
+   { \
+      *(status) = SoDispCon_IoWouldBlock; \
+   } \
+   else \
+   { \
+      (info)->nativeError = errno; \
+      *(status) = HttpSocket_streamError((info)->nativeError); \
+   } \
+} while(0)
+#endif
 
 #ifdef __NuttX__
 

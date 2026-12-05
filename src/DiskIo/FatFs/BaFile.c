@@ -6,32 +6,31 @@
  * /_/ |_|\___/\__,_/_/ /_/ /_/_/ /_/ /_/\___/_____/\____/\__, /_/\___/
  *                                                       /____/
  *
- *                  Barracuda Embedded Web-Server
+ *                 Barracuda Embedded Web-Server
  ****************************************************************************
- *            PROGRAM MODULE
+ *   PROGRAM MODULE
  *
- *   $Id: BaFile.c 5076 2022-02-10 16:59:48Z wini $
+ *   $Id: BaFile.c 7038 2026-11-30 20:47:21Z wini $
  *
- *   COPYRIGHT:  Real Time Logic, 2016 - 2022
+ *   COPYRIGHT:  Real Time Logic LLC, 2016 - 2026
  *
  *   This software is copyrighted by and is the sole property of Real
  *   Time Logic LLC.  All rights, title, ownership, or other interests in
- *   the software remain the property of Real Time Logic LLC.  This
+ *   the software remain the property of Real Time Logic LLC. This
  *   software may only be used in accordance with the terms and
  *   conditions stipulated in the corresponding license agreement under
- *   which the software has been supplied.  Any unauthorized use,
+ *   which the software has been supplied. Any unauthorized use,
  *   duplication, transmission, distribution, or disclosure of this
  *   software is expressly forbidden.
- *                                                                        
+ *
  *   This Copyright notice may not be removed or modified without prior
  *   written consent of Real Time Logic LLC.
- *                                                                         
+ *
  *   Real Time Logic LLC. reserves the right to modify this software
  *   without notice.
  *
- *               http://www.realtimelogic.com
+ *               https://realtimelogic.com
  ****************************************************************************
- *
  */
 
 /*
@@ -114,8 +113,8 @@ setErrCode(int* status, const char** emsg)
 static void
 remEndingSlash(char* name)
 {
-   int len=strlen(name)-1;
-   if(name[len]=='/')
+   size_t len=strlen(name);
+   if(len > 1 && name[--len]=='/')
       name[len]=0; /* remove ending / */
 }
 
@@ -125,15 +124,15 @@ remEndingSlash(char* name)
 static BaTime
 finfo2UnixTime(FILINFO* fi)
 {
-   BaTime t = /* days since 1970 */
-      ((fi->fdate >> 9) + 1980 - 1970)*365 + 
-      (fi->fdate >> 5 & 15)*31+
-      (fi->fdate & 31);
-   t *= 24*60*60; /* Convert to seconds */
-   return t + 
-      (fi->ftime >> 11)*60*60 + 
-      (fi->ftime >> 5 & 63)*60 +
-      (fi->ftime & 31) * 2;
+   struct BaTm t;
+   memset(&t,0,sizeof(t));
+   t.tm_year = (fi->fdate >> 9) + 80;
+   t.tm_mon = ((fi->fdate >> 5) & 15) - 1;
+   t.tm_mday = fi->fdate & 31;
+   t.tm_hour = fi->ftime >> 11;
+   t.tm_min = (fi->ftime >> 5) & 63;
+   t.tm_sec = (fi->ftime & 31) * 2;
+   return baTm2Time(&t);
 }
 
 
@@ -155,7 +154,7 @@ typedef struct
    int dnameLen;
    int status;
 #if _USE_LFN
-   char lfn[_MAX_LFN];
+   char lfn[_MAX_LFN+1];
 #endif
 } DirIter;
 
@@ -178,7 +177,7 @@ DirIter_read(DirIntfPtr super)
          break;
       }
       /* Do not include dot entry */
-      if( ! (o->fno.fname[0] == '.' && !o->fno.fname[0]) )
+      if( ! (o->fno.fname[0] == '.' && !o->fno.fname[1]) )
          break;
    }
    return o->status;
@@ -215,6 +214,7 @@ DirIter_stat(DirIntfPtr super, IoStat* st)
       if(name)
       {
          FILINFO finfo;
+         memset(&finfo,0,sizeof(finfo));
          if(o->dname[0] != '/' || o->dname[1])
          {
             if(o->dname[o->dnameLen-1] == '/')
@@ -269,6 +269,7 @@ DiskRes_read(ResIntfPtr super, void* buf, size_t maxSize, size_t* size)
    DiskRes* o = (DiskRes*)super; /* upcast */
    int status;
    UINT br;
+   *size=0;
    if( (status=f_read(&o->fp, buf, maxSize, &br)) != FR_OK)
       return setErrCode(&status, 0);
    *size = br;
@@ -288,8 +289,7 @@ DiskRes_write(ResIntfPtr super, const void* buf, size_t size)
       return setErrCode(&status, 0);
    if(size == bw)
       return 0;
-   status = IOINTF_IOERROR;
-   return setErrCode(&status, 0);
+   return IOINTF_IOERROR;
 }
 
 
@@ -354,6 +354,30 @@ DiskIo_mkAbsPath(DiskIo* o, const char* name, int* status)
    char* retVal;
 
    const char* rootPath;
+   const char* scan=name;
+   const char* component=name;
+
+   /* Check the resource name before native path resolution or conversion. */
+   do
+   {
+      switch(*scan)
+      {
+         case 0:
+         case '/':
+            if(scan-component == 2 && component[0] == '.' && component[1] == '.')
+            {
+               *status=IOINTF_INVALIDNAME;
+               return 0;
+            }
+            component=scan+1;
+            break;
+         case '\\':
+         case ':':
+            *status=IOINTF_INVALIDNAME;
+            return 0;
+      }
+   } while(*scan++);
+
    if(o->rootPath)
    {
       rootPath = o->rootPath;
@@ -364,7 +388,7 @@ DiskIo_mkAbsPath(DiskIo* o, const char* name, int* status)
       o->rootPathLen=1;
    }
    if(*name == '/') name++;
-   len = o->rootPathLen+strlen(name)+1;
+   len = o->rootPathLen+(int)(scan-name);
    retVal = baMalloc(len);
    if(retVal)
    {
@@ -438,7 +462,7 @@ DiskIo_mkDir(IoIntfPtr super, const char* rname, const char** ecode)
    if( (aname = DiskIo_mkAbsPath(o, rname, &status)) != 0)
    {
       if( (status=f_mkdir(aname)) != FR_OK)
-         return setErrCode(&status, ecode);
+         setErrCode(&status, ecode);
       baFree(aname);
    }
    return status;
@@ -521,10 +545,13 @@ DiskIo_stat(IoIntfPtr super, const char* rname, IoStat* st)
    if( (aname = DiskIo_mkAbsPath(o, rname, &status)) != 0)
    {
       FILINFO finfo;
+      memset(&finfo,0,sizeof(finfo));
       remEndingSlash(aname);
       if( (status=f_stat(aname, &finfo)) != FR_OK)
       {
-         if(strncmp(o->rootPath,aname,strlen(aname)))
+         /* FatFs cannot stat a volume root; do not mask other failures. */
+         if(status != FR_INVALID_NAME ||
+            (strcmp(aname,"/") && (!*aname || aname[strlen(aname)-1] != ':')))
             setErrCode(&status, 0);
          else
          {
@@ -554,6 +581,11 @@ DiskIo_openRes(IoIntfPtr super, const char* rname, U32 mode,
    char* aname;
    ResIntfPtr retVal=0;
    if(ecode) *ecode=0;
+   if(mode != OpenRes_READ && mode != OpenRes_WRITE)
+   {
+      *status=IOINTF_NOIMPLEMENTATION;
+      return 0;
+   }
    if( (aname = DiskIo_mkAbsPath(o, rname, status)) != 0)
    {
       DiskRes* dr = (DiskRes*)baMalloc(sizeof(DiskRes));
@@ -584,7 +616,7 @@ DiskIo_openRes(IoIntfPtr super, const char* rname, U32 mode,
 static int
 DiskIo_closeDir(IoIntfPtr super, DirIntfPtr* dirIntf)
 {
-   if(dirIntf)
+   if(dirIntf && *dirIntf)
    {
       DirIter_destructor((DirIter*)*dirIntf);
       baFree(*dirIntf);
@@ -663,16 +695,7 @@ DiskIo_property(IoIntfPtr super,const char* name,void* a,void* b)
       {
          status=DiskIo_setRootDir(di, path);
          baFree(path);
-         if(status == IOINTF_NOTFOUND)
-         {
-            /* The path could be an absolute path */
-            status=DiskIo_setRootDir(di, (const char*)b);
-            if(status)
-               status = IOINTF_NOTFOUND; /* Set to original error */
-         }
       }
-      else
-         status=E_MALLOC;
       if(status)
          DiskIo_destructor(di);
       return status;
@@ -725,13 +748,16 @@ DiskIo_destructor(DiskIo* o)
 int
 DiskIo_setRootDir(DiskIo* o, const char* root)
 {
+   char* path;
    if( !root )
       return IOINTF_NOTFOUND;
-   o->rootPath = baMalloc(strlen(root)+2);
-   if(o->rootPath)
+   path = baMalloc(strlen(root)+2);
+   if(path)
    {
       char* ptr;
-      strcpy(o->rootPath, root);
+      strcpy(path, root);
+      if(o->rootPath) baFree(o->rootPath);
+      o->rootPath=path;
       ptr = strrchr(o->rootPath, '/');
       if(!ptr || ptr[1])
          strcat(o->rootPath, "/");
@@ -746,7 +772,7 @@ DiskIo_setRootDir(DiskIo* o, const char* root)
 int
 DiskIo_getRootDir(DiskIo* o, char* buf, int len)
 {
-   if(len < o->rootPathLen || len < 2)
+   if(len <= o->rootPathLen || len < 2)
    {
       return -1;
    }

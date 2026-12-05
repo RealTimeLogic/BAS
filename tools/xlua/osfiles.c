@@ -10,7 +10,7 @@
  ****************************************************************************
  *   PROGRAM MODULE
  *
- *   $Id: osfiles.c 7073 2026-12-03 03:25:01Z wini $
+ *   $Id: osfiles.c 7080 2026-12-03 19:45:48Z wini $
  *
  *   COPYRIGHT:  Real Time Logic LLC, 2026
  *
@@ -33,6 +33,9 @@
  ****************************************************************************
  */
 
+/* Implement the xlua os.stat, os.files and os.fullpath functions with native
+ * Windows and POSIX filesystem calls. */
+
 #include <lauxlib.h>
 #include <sys/stat.h>
 #include <errno.h>
@@ -46,6 +49,7 @@
 #include <unistd.h>
 #endif
 
+/* Set a boolean field in the Lua table at the top of the stack. */
 static void setboolfield(lua_State* L, const char* name, int value)
 {
    lua_pushboolean(L, value);
@@ -75,6 +79,7 @@ static void setboolfield(lua_State* L, const char* name, int value)
 #define S_ISSOCK(mode)  0
 #endif
 
+/* Translate the file type bits returned by stat into an os.stat type name. */
 static const char
 *filetype(unsigned m)
 {
@@ -91,6 +96,7 @@ static const char
 static int dir_gc(lua_State* L);
 
 
+/* Register the finalizer that closes a directory if Lua abandons iteration. */
 static int
 l_dircreatemeta(lua_State  *L)
 {
@@ -102,6 +108,7 @@ l_dircreatemeta(lua_State  *L)
   return 0;
 }
 
+/* Store an integer from stat in the Lua result table. */
 static void tabSetField (lua_State *L, const char *key, int value) {
   lua_pushinteger(L, value);
   lua_setfield(L, -2, key);
@@ -109,6 +116,7 @@ static void tabSetField (lua_State *L, const char *key, int value) {
 
 #ifdef _WIN32
 
+/* Return nil and a readable Windows system error to Lua. */
 static int pusherrstr(lua_State *L, int error)
 {
    char buffer[256];
@@ -122,6 +130,8 @@ static int pusherrstr(lua_State *L, int error)
    return 2;
 }
 
+/* Normalize the Lua path argument for Win32, preserving the separator on a drive
+ * root. */
 static const char*
 fixpath(lua_State  *L, int ix)
 {
@@ -135,16 +145,17 @@ fixpath(lua_State  *L, int ix)
       while (l>1) /* remove trailing slash */
          if ((s[l-1] == '\\' || s[l-1] == '/') && s[l-2] !=':') l--;
          else break;
-      for (i=0; i<l; ++i)  /* slash to slash */
+      for (i=0; i<l; ++i)  /* Use native separators for Win32 queries. */
          if (s[i]=='/' && s[i+1] != ' ')  luaL_addchar(&B,'\\');
          else luaL_addchar(&B,s[i]);
-      if (l && s[l-1] == ':') luaL_addchar(&B,'\\'); /* need a slash */
+      if (l && s[l-1] == ':') luaL_addchar(&B,'\\'); /* A drive root ends in a backslash. */
    }
    luaL_pushresult(&B);
    lua_replace(L, ix);
    return lua_tostring(L,ix);
 }
 
+/* Return metadata for a Windows path, or nil and a diagnostic if stat fails. */
 static int l_stat(lua_State  *L)
 {
    const char* s = fixpath(L, 1);
@@ -178,9 +189,7 @@ static int l_stat(lua_State  *L)
       case S_IFREG:  modestr[0] = '-'; setboolfield(L,"isreg",  1);break;
       default:       modestr[0] = '?'; break;
    }
-   /* Now the world permissions.  Owner and group permissions
-   ** are not of interest to web clients.
-   */
+   /* The Lua mode string contains the file type and the "other" permission bits. */
 
    modestr[1] = (char)(( sb.st_mode & S_IROTH ) ? 'r' : '-');
    modestr[2] = (char)(( sb.st_mode & S_IWOTH ) ? 'w' : '-');
@@ -197,11 +206,10 @@ struct dir_iter_data {
   WIN32_FIND_DATA ff;
 };
 
+/* Yield the saved filename and directory, then advance the Windows search handle. */
 static int
 dir_iter(lua_State  *L)
 {
-/* gettop() is 2, 1 is nil, 2 is the previous returned value
-   do not know how this works */
   struct dir_iter_data* pd =
      (struct dir_iter_data*)lua_touserdata(L,lua_upvalueindex(2));
   if (!(pd && pd->h != (HANDLE)-1))
@@ -217,6 +225,7 @@ dir_iter(lua_State  *L)
   return 2;
 }
 
+/* Close a Windows search handle if the iterator still owns it. */
 static int
 dir_gc(lua_State  *L)
 {
@@ -230,6 +239,8 @@ dir_gc(lua_State  *L)
 }
 
 
+/* Open a Windows directory search and capture its absolute path and handle in a Lua
+ * iterator. */
 static int
 l_files(lua_State  *L)
 {
@@ -239,7 +250,7 @@ l_files(lua_State  *L)
   char* p;
   const char* t = fixpath(L, 1);
 
-  l=lua_rawlen(L,1);    // stat does not like trailing slash
+  l=lua_rawlen(L,1);
   luaL_argcheck(L, l > 0 , 1, "must be a directory1");
   if (l) {
     l=GetFullPathName(t,sizeof(s)-5,s,&p);
@@ -251,7 +262,7 @@ l_files(lua_State  *L)
   luaL_argcheck(L,
     (GetFileAttributes(s) != INVALID_FILE_ATTRIBUTES && (GetFileAttributes(s) & FILE_ATTRIBUTE_DIRECTORY)),
                     1, "must be a directory2");
-  if (s[l-1] !='\\') strcat(s,"\\"); /* put the slash back */
+  if (s[l-1] !='\\') strcat(s,"\\"); /* The iterator returns a path ready to join to each entry. */
 
   lua_settop(L,1);
   lua_pushstring(L,s);     /* the name of the directory we scan */
@@ -268,6 +279,7 @@ l_files(lua_State  *L)
   return 1;
 }
 
+/* Resolve a Windows path to its absolute spelling for os.fullpath. */
 static int
 l_fullpath(lua_State  *L)
 {
@@ -288,6 +300,7 @@ l_fullpath(lua_State  *L)
 
 #else
 
+/* Return nil, an error message and the POSIX error number to Lua. */
 static int
 pusherrstr(lua_State *L, int error, const char* info)
 {
@@ -302,6 +315,7 @@ pusherrstr(lua_State *L, int error, const char* info)
 
 
 
+/* Return POSIX file metadata and the resolved path, or a Lua error result. */
 static int
 l_stat(lua_State  *L)
 {
@@ -316,7 +330,7 @@ l_stat(lua_State  *L)
    }
    lua_newtable(L);
    {
-      char buf[PATH_MAX+2];   /* pray that is big enough */
+      char buf[PATH_MAX+2];   /* Leave room for the separator appended to the directory path. */
       char* p = realpath(s, buf);
       if (!p) return pusherrstr(L, errno, s);
       lua_pushliteral(L,"name");
@@ -345,9 +359,7 @@ l_stat(lua_State  *L)
       case S_IFLNK:  modestr[0] = 'l'; break;
       default:       modestr[0] = '?'; break;
    }
-   /* Now the world permissions.  Owner and group permissions
-   ** are not of interest to web clients.
-   */
+   /* The Lua mode string contains the file type and the "other" permission bits. */
    modestr[1] = (char)(( sb.st_mode & S_IROTH ) ? 'r' : '-');
    modestr[2] = (char)(( sb.st_mode & S_IWOTH ) ? 'w' : '-');
    modestr[3] = (char)(( sb.st_mode & S_IXOTH ) ? 'x' : '-');
@@ -358,6 +370,7 @@ l_stat(lua_State  *L)
 }
 
 
+/* Close an open directory stream when Lua collects its iterator. */
 static int
 dir_gc(lua_State* L)
 {
@@ -370,11 +383,10 @@ dir_gc(lua_State* L)
   return 0;
 }
 
+/* Yield the next entry and its directory, closing the stream at the end. */
 static int
 dir_iter(lua_State  *L)
 {
-  /* gettop() is 2, 1 is nil, 2 is the previous returned value
-     do not know how this works */
 
   DIR** pd = (DIR**)lua_touserdata(L,lua_upvalueindex(2));
   struct dirent *entry;
@@ -399,6 +411,8 @@ dir_iter(lua_State  *L)
   return 2;
 }
 
+/* Open a POSIX directory and return an iterator that owns its stream. The default
+ * path is the current directory. */
 static int
 l_files(lua_State *L)			/** files([path]) */
 {
@@ -429,10 +443,12 @@ l_files(lua_State *L)			/** files([path]) */
   }
 }
 
+/* Resolve a POSIX path with realpath and return an error result if it cannot be
+ * resolved. */
 static int
 l_fullpath(lua_State *L)
 {
-   char buf[PATH_MAX+2];   /* pray that it is big enough */
+   char buf[PATH_MAX+2];
    const char *path = luaL_checkstring(L, 1);
    char* p = realpath(path, buf);
    if (!p) return pusherrstr(L, errno, path);
@@ -451,6 +467,7 @@ static const luaL_Reg exsyslib[] = {
 };
 
 
+/* Add stat, files and fullpath to the interpreter's existing os table. */
 void xluaOpenOS(lua_State* L)
 {
    l_dircreatemeta(L);

@@ -70,6 +70,27 @@ For a standard build, go to [Windows](#windows) or [Linux](#linux). The followin
 
 ![Mako Server Build Process](https://realtimelogic.com/ba/doc/en/examples/MakoServer/Build-Mako-Diagram.svg)
 
+### Preserve the softTPM product secret
+
+`mako.mk` selects `MAKO_SOFTTPM_KEY_HEADER="NewEncryptionKey.h"` when it
+finds `python3` on POSIX or `python` on Windows through `PATH`. If
+`examples/MakoServer/src/NewEncryptionKey.h` is missing, it runs
+`GenNewEncryptionKey.py`; an existing header is reused and survives `make clean`.
+
+The generator requires Python 3.6 or later. It obtains 512 bytes from the
+operating system's cryptographically secure RNG through the standard-library
+[`os.urandom()`](https://docs.python.org/3/library/os.html#os.urandom), with no
+additional package. It also preserves an existing header when run directly,
+and exclusive creation prevents overwriting another invocation's file.
+An RNG failure stops generation before a header is created.
+
+Keep this product secret across rebuilds and updates. Existing headers are
+not regenerated or upgraded automatically; replacing an older secret requires
+a deliberate key and encrypted-data migration. If Python is unavailable,
+`mako.mk` does not select the generated header, even when it exists. See the
+[Mako key-header guide](https://realtimelogic.com/ba/examples/MakoServer/readme.html#softtpm-key-header)
+for manual selection and the required Bash/Make quoting.
+
 ### Choose a socket dispatcher
 
 Use **epoll on Linux** and **poll on QNX** for applications with many
@@ -92,17 +113,19 @@ connections, and configure Mako's numeric `conncnt` setting accordingly.
 
 ### Automatic SharkSSL assembly with mako.mk
 
-`mako.mk` automatically includes the packaged GCC/Clang assembly for supported
-x86-64 and ARM64 compiler targets. It preprocesses `SharkSslTarget.c` and
-compile-checks the backend sources with your selected compiler and flags.
+`mako.mk` selects the packaged MASM backend for MSVC Win32 or x64, and the
+GCC backend for supported x86-64 and ARM64 GCC/Clang targets. It preprocesses
+`SharkSslTarget.c` with your compiler and flags. For GCC backends it also
+compile-checks the assembly and C adapters.
 These checks never execute target code, so they also work when cross-compiling.
 Unsupported targets or failed automatic checks retain the C implementation.
 At runtime, feature checks select the cipher paths supported by the CPU and OS.
 
 Automatic selection enables AES, AES-GCM/GHASH, SHA-256, SHA-384/SHA-512,
-ChaCha20, Poly1305 and the dedicated X25519 hook. Both backends enable BigInt,
-P-256 and P-384 assembly for configured algorithms. x64 also enables VAES when
-the assembler supports it. Common C keeps the compiler's baseline CPU target.
+ChaCha20, Poly1305 and the dedicated X25519 hook. The x64 and ARM64 backends
+also enable BigInt, P-256 and P-384 assembly for configured algorithms. x64
+supports VAES, with an additional assembler check for GCC builds. Common C
+keeps the compiler's baseline CPU target.
 
 Runtime CPU checks retain the constant-time C fallback when the required
 instructions are unavailable. The old `SHARKSSL_AES_SOFTWARE_CT` and
@@ -124,7 +147,7 @@ make -f mako.mk
 ```
 
 `SHARKSSL_ASM` is an optional string setting: `auto` (default), `off`,
-`X64_GCC`, or `ARM64_GCC`. Explicit backend requests fail if the compiler target
+`X64_MSVC`, `X86_MSVC`, `X64_GCC`, or `ARM64_GCC`. Explicit backend requests fail if the compiler target
 does not match or required backend sources cannot compile. Automatic x64
 selection omits VAES if the assembler cannot assemble that optional kernel.
 Manually enabled assembly hooks must also be supported; failures are reported.
@@ -152,20 +175,128 @@ The shared build rules are in [SharkSslAsm.mk](../SharkSslAsm.mk) and
 [ARM64](../src/crypto/ARM64_GCC/README.md) port guides for individual hooks and
 CPU requirements. In an amalgamated build, retain `src/BAS.c` (or `src/BWS.c`
 for BWS) where those guides refer to the SDK's `SharkSslCrypto.c`.
-This automatic selection applies to `mako.mk`; IDE projects and other build
-systems must add their backend files and definitions separately.
+The supplied Visual Studio project selects its own assembly files as described
+under [Windows](#windows). Custom firmware builds can also use the packaged
+[RISC-V kernels](../src/crypto/RISCV_GCC/), [ESP32-P4 accelerators](../src/crypto/ESP32P4_GCC/),
+and the [ESP32-S3 port](../src/crypto/ESP32S3_GCC/README.md). For ESP32-S3,
+compile the selected `.S` files with the Xtensa compiler, the same feature
+definitions as the C build, and `-Iinc -include BaConfigEndian.h` from the BAS root.
+When linking ESP-IDF firmware with GNU ld, `-Wl,-z,noexecstack` keeps the ELF
+stack marked read/write even when input objects lack GNU stack notes.
+Select the files and feature definitions in your board build. See the
+[Xedge32 port](https://github.com/RealTimeLogic/Xedge32) for a BAS firmware example.
+
+### Optional SHAKE and post-quantum cryptography
+
+Both amalgamations include the Module-Lattice-Based Key-Encapsulation Mechanism
+(ML-KEM) for use in hybrid TLS key exchange, the Module-Lattice-Based Digital
+Signature Algorithm (ML-DSA), and the SHAKE extendable-output functions.
+Keep [SharkSslKeccak.h](../inc/SharkSslKeccak.h) with the public headers.
+Select features in [BaConfigOpts.h](../inc/BaConfigOpts.h) or with compiler
+definitions shared by the library and its callers. The switches below take
+integer values of `0` or `1`.
+
+| What you want to build | Configuration and behavior |
+| --- | --- |
+| Hybrid TLS 1.3 key exchange | BAS and BWS default to `SHARKSSL_ENABLE_PQC=1`, which also enables `SHARKSSL_USE_MLKEM`. X25519MLKEM768 combines X25519 with ML-KEM-768. P-256 with ML-KEM-768 and P-384 with ML-KEM-1024 are available when the corresponding curves are enabled. Set `SHARKSSL_ENABLE_PQC=0` for a TLS 1.2-only build. |
+| A connection that requires hybrid key exchange | Set `SHARKSSL_PQC_REQUIRE_HYBRID` with `SharkSslCon_setPQCPolicy` before the handshake. The handshake fails if the peer offers no acceptable group. To also offer ML-KEM-only groups, enable the separate `SHARKSSL_ENABLE_MLKEM_STANDALONE` build option and use a policy that permits them. See the [connection API](../inc/SharkSSL.h). |
+| Verify an application signature | Enable native `SHARKSSL_USE_MLDSA`. The [verification API](../inc/SharkSslCrypto.h) accepts ML-DSA-44, -65, and -87. It can process the message in one call or incrementally, for example while reading a firmware image from flash. |
+| Authenticate TLS peers with ML-DSA | Enable native `SHARKSSL_ENABLE_MLDSA_CERT=1` for X.509 and TLS 1.3 peer-signature verification. Add `SHARKSSL_ENABLE_MLDSA_SIGN=1` to sign with a local ML-DSA identity. Both options default to `0`. Hybrid key exchange also works with existing RSA and ECDSA certificates. |
+
+By default, a BAS/BWS client using HelloRetryRequest defers key generation
+until the server selects a group. This saves generating a share the peer may
+never use and costs one round trip. Set `SHARKSSL_PQC_DEFER_INITIAL_SHARE=0`
+to send the first share immediately. Size handshake buffers for the chosen
+certificate chain. The default incoming handshake-message limit rises from
+16 KiB to 24 KiB when ML-DSA certificate verification is enabled.
+
+Enable `SHARKSSL_USE_SHAKE=1` to use SHAKE independently of hybrid TLS.
+
+```sh
+# Inspect the SHAKE build without enabling hybrid TLS.
+CFLAGS='-DSHARKSSL_ENABLE_PQC=0 -DSHARKSSL_USE_SHAKE=1' make -f mako.mk sharkssl-info
+# Use a separate object directory for this configuration.
+CFLAGS='-DSHARKSSL_ENABLE_PQC=0 -DSHARKSSL_USE_SHAKE=1' make -f mako.mk ODIR=obj-shake
+```
+
+On supported x64 ELF targets, make adds `SharkSslKeccak_X64.S` and sets
+`SHARKSSL_OPTIMIZED_KECCAK_ASM=1` when any of the three primitives is enabled.
+An explicit `SHARKSSL_OPTIMIZED_KECCAK_ASM=0`, `SHARKSSL_KECCAK_FAST_C=1`, or
+`SHARKSSL_ASM=off` selects C. FAST_C and the assembly hook cannot both be 1.
+The Keccak kernel uses baseline x64 instructions and needs no AVX2 check.
+Both assembler variants require the packaged `src/crypto/SharkSslKeccak_X64.inc`.
+
+The native x64 backend selected by `mako.mk` defaults to
+`SHARKSSL_USE_MLDSA=1` and `SHARKSSL_OPTIMIZED_MLDSA_ASM=1`.
+Set `SHARKSSL_USE_MLDSA=0` to omit ML-DSA,
+or `SHARKSSL_OPTIMIZED_MLDSA_ASM=0` for its portable C implementation.
+`SHARKSSL_ASM=off` adds no assembly or primitive defaults; select ML-DSA
+explicitly if required in that mode. Other architectures retain header defaults.
+
+The x64 ML-DSA kernel selects AVX2 at runtime and falls back to C when unavailable.
+Keep common C flags at baseline x64; do not add `-mavx2` or `/arch:AVX2`.
+GCC/Clang System V AMD64 ELF (LP64) builds use `SharkSslMLDSA_X64.S`;
+MSVC uses `SharkSslMLDSA_X64.asm` with `ml64`. Both require
+`src/crypto/SharkSslMLDSA_X64.inc`. The matrix header compiles into the existing
+aggregate, and `src/crypto/SharkSslKeccakIota.inc` must ship in portable and
+embedded packages too. The make dependencies rebuild the aggregate when the
+constants change. The shared Keccak interface is available when any of
+`SHARKSSL_USE_SHAKE`, `SHARKSSL_USE_MLKEM`, or `SHARKSSL_USE_MLDSA` is enabled.
+
+### Use a PSA Crypto provider
+
+The default build uses SharkSSL's native cryptography. Select
+`SHARKSSL_PSA_CONSUMER=1` to use the Platform Security Architecture (PSA)
+Crypto API for TLS. Both amalgamations contain the consumer adapters. Supply
+the provider library and its drivers separately. When using a third-party
+provider, place its include directory before BAS `inc` so that
+`<psa/crypto.h>` matches the linked library. The provider supplies the random
+generator and must implement the algorithms your build enables. If it lacks
+ML-KEM, set `SHARKSSL_ENABLE_PQC=0` throughout the consumer build.
+
+For a native HTTPS identity, `SharkSsl_addCertificatePSAEx` associates a
+certificate with a provider-owned signing key. Keep the certificate and key
+handle valid for the lifetime of the TLS object and its connections. A secure
+element or isolated key store can then sign without exposing the private key
+to the application. The available protection depends on the provider and key
+location. The [SharkTrustX C example](../examples/SharkTrustX/readme.html)
+shows how to enroll and renew a certificate with a PSA key.
+
+For Mako or Xedge, enable the TPM dependencies with `BA_ENABLE_TPM=1`
+and implement the platform initialization hook
+(`int makoInitPsa(void)` or `int xedgeInitPsa(void)`). Initialize the provider
+and its persistent storage, and return zero on success. Build Xedge's
+resources with `SHARKSSL_PSA_CONSUMER=1` in the environment as well, so its
+Lua TPM module matches the firmware. Mako's resource builder includes both
+backends. For data that stays on one device, set
+`BA_PSA_GLOBALKEY_USE_DEVICE_ROOT=1` to use its automatically created root.
+The default `0` requires provisioning a shared root before startup.
+Preserve the provider's key store across firmware updates. See
+[Getting Started with PSA Crypto](https://realtimelogic.com/ba/doc/en/C/reference/html/PSAIntegration.html)
+for provisioning instructions and for checking a signature through
+`ba.tpm` after restart. SPAKE2+ is a separate provider C API that uses
+P-256, SHA-256, and HMAC independently of Keccak.
 
 ### Windows
 
 Open [mako.sln](../examples/MakoServer/VcMake/mako.sln) and select Debug or Release,
 with Win32 or x64. The project uses the installed Visual Studio C++ toolset and
 Windows 10/11 SDK. All four configurations enable `BA_ENABLE_MDNS=1` and
-`BA_ENABLE_MDNS_LUA=1`, plus SharkSSL AES and SHA-256 assembly
-(`SHARKSSL_OPTIMIZED_AES_ASM=1` and `SHARKSSL_OPTIMIZED_SHA256_ASM=1`). x64 also
-enables SHA-384/SHA-512, P-256, P-384 and full BigInt assembly through the integer
+`BA_ENABLE_MDNS_LUA=1`, plus SharkSSL assembly for AES, GCM/GHASH, ChaCha20,
+Poly1305, SHA-256 and X25519. x64 also enables VAES and
+SHA-384/SHA-512, P-256, P-384 and full BigInt assembly through the integer
 options `SHARKSSL_OPTIMIZED_SHA384_ASM=1`, `SHARKSSL_ECC_P256_ASM=1`,
 `SHARKSSL_ECC_P384_ASM=1`, and `SHARKSSL_OPTIMIZED_BIGINT_ASM=1`.
-Win32 uses C for those algorithms.
+Win32 uses C for those algorithms. The x64 project also includes Keccak
+assembly for optional SHAKE/ML-KEM/ML-DSA. The optional integer MSBuild
+property `SharkSslKeccakAsm` defaults to `1`; set it to `0` for C Keccak,
+including when enabling `SHARKSSL_KECCAK_FAST_C=1`. This property does not
+enable the algorithms themselves. The x64 project also defaults `SharkSslUseMldsa=1` and
+`SharkSslMldsaAsm=$(SharkSslUseMldsa)`. These integer 0/1 properties select
+the primitive and its assembly hook; set the latter to 0 for C, or both to 0
+to omit ML-DSA. The project compiles the x64 CPUID helper once.
+Custom MASM projects must include
+`src/crypto` in their assembler include paths.
 
 The project assembles the packaged files in `src/crypto/X86_MSVC` or
 `src/crypto/X64_MSVC` using the MASM tools included with the Visual Studio C++
@@ -178,8 +309,9 @@ probe. Other SharkSSL algorithms use their C implementations.
 Set the optional MSBuild string property `SharkSslAsm` to `off` for a C build;
 omitting it enables the assembly described above. This excludes the assembly
 objects and their automatic definitions. Native assembly is also suppressed
-when the MSBuild property `SHARKSSL_PSA_CONSUMER=1` is supplied; a PSA consumer
-still requires its separate provider integration.
+when the MSBuild property `SHARKSSL_PSA_CONSUMER=1` is supplied. For a PSA
+build, also set the C preprocessor definition of the same name and integrate
+the provider as described [above](#use-a-psa-crypto-provider).
 
 ```bat
 rem Build the public x64 Mako project with C cryptography.
@@ -226,9 +358,14 @@ msbuild examples\MakoServer\VcMake\mako.sln /p:Configuration=Release /p:Platform
 For Linux and embedded Linux, see [Embedded Linux Web Interface Design](https://makoserver.net/articles/Expedite-Your-Embedded-Linux-Web-Interface-Design). You can download and compile the server as follows:
 
 ```sh
-# Run in Bash to download and execute the Linux build script.
+# Run in Bash from the directory that will contain the BAS checkout.
 bash <(wget -O - https://raw.githubusercontent.com/RealTimeLogic/BAS/main/LinuxBuild.sh)
 ```
+
+The script builds `mako.zip` from source by default. To compile the executable
+and download the ready-to-run [Developer Edition resources](https://makoserver.net/documentation/developer-package/),
+export `MAKO_ZIP_MODE=developer` in the shell that runs the script. This mode requires
+`unzip` and skips the `zip` build dependency.
 
 To manage source downloads, compilation, and installation together, use the [Ansible playbook](../Ansible.md). You can also [install the server as a systemd service](https://github.com/RealTimeLogic/MakoInstaller) using an Ansible script.
 
@@ -247,6 +384,34 @@ To cross-compile with [Lua GPIO bindings](https://github.com/vsergeev/lua-periph
 export CROSS_COMPILE=/opt/gcc-linaro-7.1.1-2017.08-x86_64_arm-linux-gnueabihf/bin/arm-linux-gnueabihf-
 bash <(wget -O - https://raw.githubusercontent.com/RealTimeLogic/BAS/main/RaspberryPiBuild.sh)
 ```
+
+#### Platforms using musl (OpenWrt and Alpine Linux)
+
+[musl](https://musl.libc.org/about.html) provides threading and dynamic-loading
+functions through libc. On systems without separate compatibility libraries,
+such as some OpenWrt installations, `mako.mk`'s default linker-library string
+`XLIB=-lpthread -lm -ldl` can produce:
+
+```text
+/usr/bin/ld: cannot find -lpthread: No such file or directory
+/usr/bin/ld: cannot find -ldl: No such file or directory
+```
+
+For direct make builds, override `XLIB` to omit those library names:
+
+```sh
+# Run from the BAS repository root with the build prerequisites prepared.
+make -f mako.mk XLIB=-lm
+```
+
+Threading and dynamic loading remain available through libc. Alpine Linux also
+uses musl, but its `musl-dev` package supplies compatibility libraries, so the
+default flags normally work there.
+
+When `XLIB` is unset, [LinuxBuild.sh](../LinuxBuild.sh) automatically tests
+`-lpthread -lm -ldl`, falls back to `-lm` if needed, and passes the working choice
+to make. An explicitly supplied `XLIB` skips detection. Direct make builds do
+not perform this automatic check.
 
 ### Generic HLOS Build
 
@@ -337,7 +502,7 @@ cd BAS-Resources/build/
 # Run the build script. If on Windows, use Xedge.cmd.
 # When prompted, initially select n for OPC UA and n for minification.
 # The native build below supplies the required embedded CA store.
-. Xedge.sh
+bash Xedge.sh
 
 # The ZIP file is converted to a C array by the build script.
 # Copy this file to the Xedge directory.
@@ -393,7 +558,7 @@ Use `inc/BaConfigOpts.h` for application overrides; it ships with comments only.
 Boolean switches accept numeric `0` or `1`. Options with several choices use the named constants in their headers. Apply shared definitions to every source file in the build.
 
 - `BA_ENABLE_LUA_DEBUGGER=1`: Include [Lua debugger support](https://makoserver.net/articles/Lua-and-LSP-Debugging).
-- `BA_ENABLE_REVERSE_CONNECTION=1`: Enable reverse connections for the connection bridge feature in [SharkTrustX](https://realtimelogic.com/products/SharkTrustX/).
+- `BA_ENABLE_REVERSE_CONNECTION=1`: Enable the connection bridge for remote access through [SharkTrustX](https://github.com/RealTimeLogic/SharkTrustX), a portal for automatic HTTPS certificate management and remote access.
 - `BA_ENABLE_LUA_OPCUA=1`: Enable OPC UA support when the build also includes the required OPC UA Lua resources and C module.
 - `BA_ENABLE_EMBEDDED_CA=1`: Required for a standalone Xedge build, in both BAS and the host sources. Uses `inc/cacert.h` without retaining a heap copy; the Xedge resource ZIP contains no `.certificate/cacert.shark`. Other BAS hosts select their own CA mode.
 - `BA_ENABLE_LUA_FORKPTY=1`: Enable the [advanced process management API](https://realtimelogic.com/ba/doc/en/lua/auxlua.html#forkptylib), available for Linux and QNX. This API is required for the [CGI plugin](https://github.com/RealTimeLogic/LSP-Examples/tree/master/CGI) and the [web shell](https://makoserver.net/articles/Linux-Web-Shell).
@@ -477,7 +642,7 @@ ccintarm -G -c99 -os_dir C:/ghs/int1144 -bsp simarm -o xedge\
     examples/xedge/XedgeZip.c\
     examples/xedge/src/XedgeInitDiskIo.c\
     examples/xedge/src/led.c\
-    -lnet -livfs -lsocket\
+    -lnet -livfs -lsocket
 ```
 
 ### VxWorks

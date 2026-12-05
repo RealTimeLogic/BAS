@@ -340,6 +340,7 @@ ESP32 boards vary. A GPIO number that is safe on one board may be connected to f
   - <a href="source/GPIO.html#gpio-object-methods" class="reference internal">GPIO Object Methods</a>
     - <a href="source/GPIO.html#gpio-value-val" class="reference internal"><span class="pre"><code class="docutils literal notranslate">gpio:value([val])</code></span></a>
     - <a href="source/GPIO.html#gpio-close" class="reference internal"><span class="pre"><code class="docutils literal notranslate">gpio:close()</code></span></a>
+  - <a href="source/GPIO.html#hardware-object-lifetime" class="reference internal">Hardware Object Lifetime</a>
   - <a href="source/GPIO.html#examples" class="reference internal">Examples</a>
     - <a href="source/GPIO.html#example-1-set-gpio-18-high" class="reference internal">Example 1: Set GPIO 18 High</a>
     - <a href="source/GPIO.html#example-2-toggle-an-led-through-garbage-collection" class="reference internal">Example 2: Toggle an LED Through Garbage Collection</a>
@@ -394,6 +395,7 @@ ESP32 boards vary. A GPIO number that is safe on one board may be connected to f
   - <a href="source/RMT.html#rmt-tx-api" class="reference internal">RMT TX API</a>
   - <a href="source/RMT.html#creating-a-tx-channel" class="reference internal">Creating a TX Channel</a>
   - <a href="source/RMT.html#tx-configuration-options" class="reference internal">TX Configuration Options</a>
+    - <a href="source/RMT.html#clock-and-carrier-limits" class="reference internal">Clock and Carrier Limits</a>
   - <a href="source/RMT.html#tx-object-methods" class="reference internal">TX Object Methods</a>
     - <a href="source/RMT.html#rmttx-enable" class="reference internal"><span class="pre"><code class="docutils literal notranslate">rmttx:enable()</code></span></a>
     - <a href="source/RMT.html#rmttx-disable" class="reference internal"><span class="pre"><code class="docutils literal notranslate">rmttx:disable()</code></span></a>
@@ -436,6 +438,9 @@ ESP32 boards vary. A GPIO number that is safe on one board may be connected to f
     - <a href="source/misc.html#default-pins" class="reference internal">Default Pins</a>
     - <a href="source/misc.html#return-behavior" class="reference internal">Return Behavior</a>
   - <a href="source/misc.html#esp32-execute-command" class="reference internal"><span class="pre"><code class="docutils literal notranslate">esp32.execute(command)</code></span></a>
+  - <a href="source/misc.html#ba-createmdns-name-compatibility" class="reference internal"><span class="pre"><code class="docutils literal notranslate">ba.createmdns(name)</code></span> compatibility</a>
+    - <a href="source/misc.html#responder-methods" class="reference internal">Responder methods</a>
+    - <a href="source/misc.html#platform-differences" class="reference internal">Platform differences</a>
   - <a href="source/misc.html#xedge-event" class="reference internal"><span class="pre"><code class="docutils literal notranslate">xedge.event()</code></span></a>
     - <a href="source/misc.html#event-types" class="reference internal">Event Types</a>
     - <a href="source/misc.html#event-examples" class="reference internal">Event Examples</a>
@@ -457,7 +462,9 @@ ESP32 boards vary. A GPIO number that is safe on one board may be connected to f
 - <a href="source/RTU.html" class="reference internal">Modbus RTU Module</a>
   - <a href="source/RTU.html#creating-an-rtu-client" class="reference internal">Creating an RTU Client</a>
     - <a href="source/RTU.html#parameters" class="reference internal">Parameters</a>
-    - <a href="source/RTU.html#return-value" class="reference internal">Return Value</a>
+    - <a href="source/RTU.html#return-values" class="reference internal">Return values</a>
+    - <a href="source/RTU.html#throws" class="reference internal">Throws</a>
+  - <a href="source/RTU.html#responses-and-closure" class="reference internal">Responses and closure</a>
   - <a href="source/RTU.html#basic-example" class="reference internal">Basic Example</a>
   - <a href="source/RTU.html#rs-232-full-duplex-rs-485-and-half-duplex-rs-485" class="reference internal">RS-232, Full-Duplex RS-485, and Half-Duplex RS-485</a>
   - <a href="source/RTU.html#modbus-test-bench" class="reference internal">Modbus Test Bench</a>
@@ -592,6 +599,8 @@ Built with [Sphinx](https://www.sphinx-doc.org/) using a [theme](https://github.
 <div id="adc-api" class="section">
 
 # ADC API<a href="#adc-api" class="headerlink" title="Link to this heading"></a>
+
+See <a href="GPIO.html#hardware-resource-lifetime" class="reference internal"><span class="std std-ref">Hardware Object Lifetime</span></a> for callback ownership, close results, and cleanup behavior.
 
 The Analog-to-Digital Converter (ADC) API lets Lua code measure analog voltages using the ESP32’s built-in ADC hardware. This is the API you use when reading potentiometers, light sensors, simple analog outputs from other circuits, and similar low-bandwidth analog signals.
 
@@ -1122,11 +1131,11 @@ Once your device runs in Station Mode, one of the following connection methods i
 
 - A DHCP reservation on your router if you want the same IP address every time.
 
-- A permanent public URL by enabling the SharkTrust Let’s Encrypt plugin from <a href="https://realtimelogic.com/ba/doc/?url=Xedge.html#cert" class="reference external">Xedge’s configuration menu</a>.
+- A trusted HTTPS hostname through Xedge’s automatic certificate management. Start with the <a href="https://realtimelogic.com/services/SharkTrust/" class="reference external">SharkTrust introduction</a> to choose public or private trust, then follow the <a href="https://realtimelogic.com/ba/doc/en/Xedge.html#cert" class="reference external">Xedge certificate manual</a>.
 
 Additional notes:
 
-- You can change the mDNS name by using <a href="misc.html#esp32-execute-label" class="reference internal"><span class="std std-ref">esp32.execute(command)</span></a>.
+- mDNS primarily supports SharkCA’s local HTTPS names. Xedge advertises the certificate’s assigned name automatically. The default <span class="pre">`xedge32.local`</span> name is also available for development; use <a href="misc.html#esp32-execute-label" class="reference internal"><span class="std std-ref">esp32.execute(command)</span></a> to change or disable that extra name.
 
 - mDNS is convenient, but it may resolve more slowly than normal DNS on some networks.
 
@@ -1492,6 +1501,7 @@ Built with [Sphinx](https://www.sphinx-doc.org/) using a [theme](https://github.
   - <a href="#gpio-object-methods" class="reference internal">GPIO Object Methods</a>
     - <a href="#gpio-value-val" class="reference internal"><span class="pre"><code class="docutils literal notranslate">gpio:value([val])</code></span></a>
     - <a href="#gpio-close" class="reference internal"><span class="pre"><code class="docutils literal notranslate">gpio:close()</code></span></a>
+  - <a href="#hardware-object-lifetime" class="reference internal">Hardware Object Lifetime</a>
   - <a href="#examples" class="reference internal">Examples</a>
     - <a href="#example-1-set-gpio-18-high" class="reference internal">Example 1: Set GPIO 18 High</a>
     - <a href="#example-2-toggle-an-led-through-garbage-collection" class="reference internal">Example 2: Toggle an LED Through Garbage Collection</a>
@@ -1639,6 +1649,19 @@ On boards where an LED is wired as active-low, <span class="pre">`false`</span> 
 Releases the GPIO object and frees the underlying hardware resources.
 
 </div>
+
+</div>
+
+<div id="hardware-object-lifetime" class="section">
+
+
+## Hardware Object Lifetime<a href="#hardware-object-lifetime" class="headerlink" title="Link to this heading"></a>
+
+Keep a Lua reference to each GPIO, ADC, PCNT, PWM, I2C, UART, or RMT object while it is in use. Queued callbacks do not keep these objects alive. Explicit <span class="pre">`object:close()`</span> is preferable to waiting for garbage collection. It returns boolean <span class="pre">`true`</span> on success, or <span class="pre">`nil`</span> and an error string. Closing an already closed object succeeds. Pending callbacks are discarded when the object is closed.
+
+I2C, UART, and PWM reject overlapping operations on the same object while a blocking call is in progress. Another thread’s <span class="pre">`close()`</span> returns an error in this case; wait for the operation to finish before closing it.
+
+If native driver cleanup fails, Xedge32 retains the object and its resources and retries cleanup automatically. Its pins remain reserved until cleanup succeeds. A failed close does not make the object available for new I/O.
 
 </div>
 
@@ -1827,6 +1850,7 @@ Built with [Sphinx](https://www.sphinx-doc.org/) using a [theme](https://github.
       - <a href="#common-flashing-issues" class="reference internal">Common Flashing Issues</a>
       - <a href="#linux-macos-and-windows-with-esptool" class="reference internal">Linux, macOS, and Windows with <span class="pre"><code class="docutils literal notranslate">esptool</code></span></a>
       - <a href="#esp32-s3-firmware-options" class="reference internal">ESP32-S3 Firmware Options</a>
+      - <a href="#esp32-p4-firmware" class="reference internal">ESP32-P4 Firmware</a>
     - <a href="#firmware-option-2-compile-the-code" class="reference internal">Firmware Option 2: Compile the Code</a>
   - <a href="#configure-the-esp32" class="reference internal">Configure the ESP32</a>
     - <a href="#using-wi-fi" class="reference internal">Using Wi-Fi</a>
@@ -1888,6 +1912,8 @@ To start using Xedge32, you first need to install the firmware on a supported ES
 
 - **ESP32-S3 boards**, with at least 8 MB flash and 8 MB RAM.
 
+- **ESP32-P4 boards matching the Function EV Board profile**, with 16 MB flash and IP101 Ethernet. See <a href="#esp32-p4-firmware" class="reference internal"><span class="std std-ref">ESP32-P4 Firmware</span></a> for installation details.
+
 If you are completely new to Xedge32, start with the precompiled firmware and the default onboarding workflow. More advanced build and upgrade paths are included later on this page.
 
 Before flashing your first board, it can also help to read <a href="https://realtimelogic.com/articles/How-Xedge32-Xedge-and-Barracuda-App-Server-Work-Together" class="reference external">How Xedge32, Xedge, and Barracuda App Server Work Together</a>. That article explains which parts are generic Xedge/BAS features and which parts are specific to ESP32 hardware.
@@ -1897,6 +1923,8 @@ Before flashing your first board, it can also help to read <a href="https://real
 ## First-Time Installers<a href="#first-time-installers" class="headerlink" title="Link to this heading"></a>
 
 For the easiest first installation, use the web installer on the <a href="https://realtimelogic.com/downloads/bas/ESP32/#install" class="reference external">Xedge32 installation page</a>. That installer is the quickest route to a working device because it avoids manual flash addresses and command-line tools.
+
+For ESP32-P4, follow <a href="#esp32-p4-firmware" class="reference internal"><span class="std std-ref">ESP32-P4 Firmware</span></a> below.
 
 If you need more control over flashing, board selection, or firmware variants, continue with the manual instructions below.
 
@@ -1942,30 +1970,32 @@ The instructions on this page cover both ESP32 and ESP32-S3 hardware. Make sure 
 
 Page contents
 
-- <a href="#firmware-option-1-use-precompiled-firmware" id="id1" class="reference internal">Firmware Option 1: Use Precompiled Firmware</a>
+- <a href="#firmware-option-1-use-precompiled-firmware" id="id2" class="reference internal">Firmware Option 1: Use Precompiled Firmware</a>
 
-  - <a href="#windows-graphical-installer" id="id2" class="reference internal">Windows Graphical Installer</a>
+  - <a href="#windows-graphical-installer" id="id3" class="reference internal">Windows Graphical Installer</a>
 
-  - <a href="#how-to-flash-the-xedge32-firmware" id="id3" class="reference internal">How to Flash the Xedge32 Firmware</a>
+  - <a href="#how-to-flash-the-xedge32-firmware" id="id4" class="reference internal">How to Flash the Xedge32 Firmware</a>
 
-  - <a href="#common-flashing-issues" id="id4" class="reference internal">Common Flashing Issues</a>
+  - <a href="#common-flashing-issues" id="id5" class="reference internal">Common Flashing Issues</a>
 
-  - <a href="#linux-macos-and-windows-with-esptool" id="id5" class="reference internal">Linux, macOS, and Windows with <span class="pre"><code class="docutils literal notranslate">esptool</code></span></a>
+  - <a href="#linux-macos-and-windows-with-esptool" id="id6" class="reference internal">Linux, macOS, and Windows with <span class="pre"><code class="docutils literal notranslate">esptool</code></span></a>
 
-  - <a href="#esp32-s3-firmware-options" id="id6" class="reference internal">ESP32-S3 Firmware Options</a>
+  - <a href="#esp32-s3-firmware-options" id="id7" class="reference internal">ESP32-S3 Firmware Options</a>
 
-- <a href="#firmware-option-2-compile-the-code" id="id7" class="reference internal">Firmware Option 2: Compile the Code</a>
+  - <a href="#esp32-p4-firmware" id="id8" class="reference internal">ESP32-P4 Firmware</a>
+
+- <a href="#firmware-option-2-compile-the-code" id="id9" class="reference internal">Firmware Option 2: Compile the Code</a>
 
 <div id="firmware-option-1-use-precompiled-firmware" class="section">
 
 
-### <a href="#id1" class="toc-backref" role="doc-backlink">Firmware Option 1: Use Precompiled Firmware</a><a href="#firmware-option-1-use-precompiled-firmware" class="headerlink" title="Link to this heading"></a>
+### <a href="#id2" class="toc-backref" role="doc-backlink">Firmware Option 1: Use Precompiled Firmware</a><a href="#firmware-option-1-use-precompiled-firmware" class="headerlink" title="Link to this heading"></a>
 
 The precompiled firmware can be flashed from Windows, macOS, or Linux. We begin with the Windows graphical workflow because it is the most approachable for many first-time users, then show the <span class="pre">`esptool`</span> command-line workflow.
 
 <div id="windows-graphical-installer" class="section">
 
-#### <a href="#id2" class="toc-backref" role="doc-backlink">Windows Graphical Installer</a><a href="#windows-graphical-installer" class="headerlink" title="Link to this heading"></a>
+#### <a href="#id3" class="toc-backref" role="doc-backlink">Windows Graphical Installer</a><a href="#windows-graphical-installer" class="headerlink" title="Link to this heading"></a>
 
 <div style="position: relative;width: 100%;height: 0;padding-bottom: 56.25%;">
 
@@ -1995,7 +2025,7 @@ Unable to execute JavaScript.
 
 <div id="how-to-flash-the-xedge32-firmware" class="section">
 
-#### <a href="#id3" class="toc-backref" role="doc-backlink">How to Flash the Xedge32 Firmware</a><a href="#how-to-flash-the-xedge32-firmware" class="headerlink" title="Link to this heading"></a>
+#### <a href="#id4" class="toc-backref" role="doc-backlink">How to Flash the Xedge32 Firmware</a><a href="#how-to-flash-the-xedge32-firmware" class="headerlink" title="Link to this heading"></a>
 
 Download the <a href="https://www.espressif.com/en/support/download/other-tools" class="reference external">ESPRESSIF Flash Tool</a> and one of the following firmware packages:
 
@@ -2003,7 +2033,9 @@ Download the <a href="https://www.espressif.com/en/support/download/other-tools"
 
 - <a href="https://realtimelogic.com/downloads/bas/Xedge32-S3-Firmware.zip" class="reference external">ESP32-S3 Xedge firmware</a> which includes two firmware variants. See <a href="#firmware-options" class="reference internal"><span class="std std-ref">ESP32-S3 Firmware Options</span></a>.
 
-After downloading, extract the flash tool archive and the firmware ZIP file.
+- <a href="https://realtimelogic.com/downloads/bas/Xedge-P4-Firmware.zip" class="reference external">ESP32-P4 Xedge firmware</a> with separate instructions under <a href="#esp32-p4-firmware" class="reference internal"><span class="std std-ref">ESP32-P4 Firmware</span></a>.
+
+For ESP32 and ESP32-S3, extract the flash tool archive and the firmware ZIP file.
 
 Then follow these steps:
 
@@ -2067,16 +2099,13 @@ Enable all three checkboxes after selecting the files.
 
 13. When <span class="pre">`LuaShell32`</span>` `<span class="pre">`ready`</span> appears, continue with <a href="#configesp32" class="reference internal"><span class="std std-ref">Configure the ESP32</span></a>.
 
-
-The screenshot above shows the flash tool on the left and a terminal window on the right. The merged firmware option is simpler because it packages the required firmware parts into a single file.
-
 </div>
 
 </div>
 
 <div id="common-flashing-issues" class="section">
 
-#### <a href="#id4" class="toc-backref" role="doc-backlink">Common Flashing Issues</a><a href="#common-flashing-issues" class="headerlink" title="Link to this heading"></a>
+#### <a href="#id5" class="toc-backref" role="doc-backlink">Common Flashing Issues</a><a href="#common-flashing-issues" class="headerlink" title="Link to this heading"></a>
 
 - Some boards require you to hold the boot button while connecting USB. Once the board is detected, you can release the button.
 
@@ -2088,7 +2117,7 @@ The screenshot above shows the flash tool on the left and a terminal window on t
 
 <div id="linux-macos-and-windows-with-esptool" class="section">
 
-#### <a href="#id5" class="toc-backref" role="doc-backlink">Linux, macOS, and Windows with <span class="pre"><code class="docutils literal notranslate">esptool</code></span></a><a href="#linux-macos-and-windows-with-esptool" class="headerlink" title="Link to this heading"></a>
+#### <a href="#id6" class="toc-backref" role="doc-backlink">Linux, macOS, and Windows with <span class="pre"><code class="docutils literal notranslate">esptool</code></span></a><a href="#linux-macos-and-windows-with-esptool" class="headerlink" title="Link to this heading"></a>
 
 The following examples use Linux syntax, but the same <span class="pre">`esptool`</span> commands can be adapted for macOS and Windows.
 
@@ -2150,7 +2179,7 @@ Upload the **ESP32-S3** firmware:
 <div id="esp32-s3-firmware-options" class="section">
 
 
-#### <a href="#id6" class="toc-backref" role="doc-backlink">ESP32-S3 Firmware Options</a><a href="#esp32-s3-firmware-options" class="headerlink" title="Link to this heading"></a>
+#### <a href="#id7" class="toc-backref" role="doc-backlink">ESP32-S3 Firmware Options</a><a href="#esp32-s3-firmware-options" class="headerlink" title="Link to this heading"></a>
 
 <img src="../_images/esp-s3-usb.jpg" class="align-right" alt="../_images/esp-s3-usb.jpg" />
 
@@ -2172,11 +2201,36 @@ If you flash <span class="pre">`xedge.bin`</span> over a USB-to-UART adapter on 
 
 </div>
 
+<div id="esp32-p4-firmware" class="section">
+
+
+#### <a href="#id8" class="toc-backref" role="doc-backlink">ESP32-P4 Firmware</a><a href="#esp32-p4-firmware" class="headerlink" title="Link to this heading"></a>
+
+Upload the **ESP32-P4** firmware:
+
+<div class="highlight-sh notranslate">
+
+<div class="highlight">
+
+    wget https://realtimelogic.com/downloads/bas/Xedge-P4-Firmware.zip
+    unzip Xedge-P4-Firmware.zip
+    cd esp32p4
+
+    # Flash the merged firmware for a first installation:
+
+    # python -m esptool --chip esp32p4 --before default_reset --after hard_reset write_flash --flash_mode dio --flash_size detect --flash_freq 80m 0x0 merged-xedge.bin
+
+</div>
+
+</div>
+
+</div>
+
 </div>
 
 <div id="firmware-option-2-compile-the-code" class="section">
 
-### <a href="#id7" class="toc-backref" role="doc-backlink">Firmware Option 2: Compile the Code</a><a href="#firmware-option-2-compile-the-code" class="headerlink" title="Link to this heading"></a>
+### <a href="#id9" class="toc-backref" role="doc-backlink">Firmware Option 2: Compile the Code</a><a href="#firmware-option-2-compile-the-code" class="headerlink" title="Link to this heading"></a>
 
 If you need to customize the firmware itself, use the source tree and build instructions in the <a href="https://github.com/RealTimeLogic/Xedge-ESP32" class="reference external">GitHub repository</a>.
 
@@ -2191,7 +2245,7 @@ Compiling the firmware is the right approach when you need custom C extensions, 
 
 ## Configure the ESP32<a href="#configure-the-esp32" class="headerlink" title="Link to this heading"></a>
 
-After flashing, reboot the ESP32. On first boot, Xedge32 starts in Access Point Mode. From there, you can either connect over serial or connect to the device’s Wi-Fi access point and use the web-based shell.
+After flashing, reboot the ESP32. On ESP32 and ESP32-S3, Xedge32 starts in Access Point Mode on first boot. From there, you can either connect over serial or connect to the device’s Wi-Fi access point and use the web-based shell. For ESP32-P4, see the network and console notes in <a href="#esp32-p4-firmware" class="reference internal"><span class="std std-ref">ESP32-P4 Firmware</span></a>.
 
 Relevant guides:
 
@@ -2230,6 +2284,21 @@ If you want the device to join your normal network instead of staying in Access 
 </div>
 
 </div>
+
+For ESP32-P4 boards with an IP101 PHY wired to the default P4 Ethernet pins:
+
+<div class="highlight-lua notranslate">
+
+<div class="highlight">
+
+    -- Use the default P4 MDC/MDIO pins without a GPIO-controlled PHY reset.
+    esp32.netconnect("IP101", {rst = -1, mdio = -1, mdc = -1})
+
+</div>
+
+</div>
+
+The <span class="pre">`-1`</span> values select the default MDC/MDIO pins and disable GPIO-controlled PHY reset; they do not autodetect the board’s wiring.
 
 On a successful connection, the configuration is stored so the device can reconnect automatically after the next restart.
 
@@ -2381,6 +2450,8 @@ Built with [Sphinx](https://www.sphinx-doc.org/) using a [theme](https://github.
 
 
 # I2C API<a href="#i2c-api" class="headerlink" title="Link to this heading"></a>
+
+See <a href="GPIO.html#hardware-resource-lifetime" class="reference internal"><span class="std std-ref">Hardware Object Lifetime</span></a> for callback ownership, close results, and cleanup behavior.
 
 The I2C API lets Xedge32 communicate with sensors, displays, EEPROMs, and other peripherals that use the I2C bus. It exposes a straightforward master-side API that is well suited for both direct register access and small driver modules written in Lua.
 
@@ -2992,6 +3063,8 @@ Built with [Sphinx](https://www.sphinx-doc.org/) using a [theme](https://github.
 
 # PCNT API<a href="#pcnt-api" class="headerlink" title="Link to this heading"></a>
 
+See <a href="GPIO.html#hardware-resource-lifetime" class="reference internal"><span class="std std-ref">Hardware Object Lifetime</span></a> for callback ownership, close results, and cleanup behavior.
+
 The PCNT API exposes the ESP32 pulse counter hardware to Lua. Pulse counters are useful when you need to count edges, track direction, or monitor quadrature signals from devices such as rotary encoders, tachometers, flow sensors, and other pulse-producing hardware.
 
 Xedge32 mirrors the underlying ESP-IDF PCNT model closely enough that the official <a href="https://docs.espressif.com/projects/esp-idf/en/latest/esp32/api-reference/peripherals/pcnt.html" class="reference external">ESP-IDF PCNT documentation</a> is still a useful reference when you need hardware-level background.
@@ -3119,6 +3192,8 @@ Each entry in <span class="pre">`channels`</span> is a table with <span class="p
 - <span class="pre">`edge`</span>: GPIO used for edge detection.
 
 - <span class="pre">`level`</span>: GPIO used for control/level detection.
+
+Use <span class="pre">`-1`</span> for an unused edge or level input. At least one physical pin is required. The object reserves every configured pin until it closes.
 
 <span class="pre">`action.edge`</span> fields:
 
@@ -3442,6 +3517,8 @@ Built with [Sphinx](https://www.sphinx-doc.org/) using a [theme](https://github.
 
 # PWM API<a href="#pwm-api" class="headerlink" title="Link to this heading"></a>
 
+See <a href="GPIO.html#hardware-resource-lifetime" class="reference internal"><span class="std std-ref">Hardware Object Lifetime</span></a> for callback ownership, close results, and cleanup behavior.
+
 The PWM API is built on top of the ESP-IDF LEDC peripheral. Although LEDC was originally designed for LED dimming, it is also a general-purpose PWM engine that works well for tasks such as:
 
 - LED brightness control,
@@ -3532,7 +3609,7 @@ Function signature:
 
 </div>
 
-This function configures a timer. Call it before opening any channel that uses that timer. A given timer only needs to be configured once.
+This function configures a timer. Call it before opening any channel that uses that timer. A given timer only needs to be configured once. A timer cannot be reconfigured while an open PWM channel uses it. Close all of its channels first. Each speed-mode/channel pair has one owner, even when another object requests a different GPIO.
 
 Required <span class="pre">`config`</span> fields:
 
@@ -3855,6 +3932,7 @@ Built with [Sphinx](https://www.sphinx-doc.org/) using a [theme](https://github.
   - <a href="#rmt-tx-api" class="reference internal">RMT TX API</a>
   - <a href="#creating-a-tx-channel" class="reference internal">Creating a TX Channel</a>
   - <a href="#tx-configuration-options" class="reference internal">TX Configuration Options</a>
+    - <a href="#clock-and-carrier-limits" class="reference internal">Clock and Carrier Limits</a>
   - <a href="#tx-object-methods" class="reference internal">TX Object Methods</a>
     - <a href="#rmttx-enable" class="reference internal"><span class="pre"><code class="docutils literal notranslate">rmttx:enable()</code></span></a>
     - <a href="#rmttx-disable" class="reference internal"><span class="pre"><code class="docutils literal notranslate">rmttx:disable()</code></span></a>
@@ -3911,6 +3989,8 @@ Built with [Sphinx](https://www.sphinx-doc.org/) using a [theme](https://github.
 <div id="rmt-api" class="section">
 
 # RMT API<a href="#rmt-api" class="headerlink" title="Link to this heading"></a>
+
+See <a href="GPIO.html#hardware-resource-lifetime" class="reference internal"><span class="std std-ref">Hardware Object Lifetime</span></a> for callback ownership, close results, and cleanup behavior.
 
 The ESP32 RMT peripheral, short for **Remote Control**, is a timing-oriented signal engine that can both transmit and receive precisely timed digital pulse sequences. It was originally introduced for infrared remote-control protocols, but it is far more general than the name suggests.
 
@@ -4120,13 +4200,13 @@ Required fields:
 
 - <span class="pre">`gpio`</span>: Output GPIO pin.
 
-- <span class="pre">`resolution`</span>: Tick resolution in Hertz.
+- <span class="pre">`resolution`</span>: Required integer tick rate in Hertz, from <span class="pre">`1`</span> to <span class="pre">`80000000`</span>, subject to the hardware limits in <a href="#rmt-clock-limits" class="reference internal"><span class="std std-ref">Clock and Carrier Limits</span></a>.
 
 Optional fields:
 
 - <span class="pre">`mem`</span>: Memory or DMA buffer sizing. Default is <span class="pre">`64`</span>.
 
-- <span class="pre">`queue`</span>: Transaction queue depth. Default is <span class="pre">`4`</span>.
+- <span class="pre">`queue`</span>: Transaction queue depth. Default is <span class="pre">`4`</span>. A depth of <span class="pre">`1`</span> allows one outstanding transmission.
 
 - <span class="pre">`invert`</span>: Invert the outgoing logic level. Default is <span class="pre">`false`</span>.
 
@@ -4138,11 +4218,24 @@ Optional fields:
 
 Optional carrier modulation fields:
 
-- <span class="pre">`dutycycle`</span>: Carrier duty cycle.
+- <span class="pre">`dutycycle`</span>: Optional number specifying the fraction of each carrier period spent high. When supplied with a nonzero <span class="pre">`frequency`</span>, it must be strictly between <span class="pre">`0`</span> and <span class="pre">`1`</span> and produce valid high/low tick counts as described below. Omitting it leaves carrier modulation disabled.
 
-- <span class="pre">`frequency`</span>: Carrier frequency in Hertz. Maximum is <span class="pre">`80000000`</span>.
+- <span class="pre">`frequency`</span>: Integer carrier frequency in Hertz, required when <span class="pre">`dutycycle`</span> is supplied. <span class="pre">`0`</span> disables modulation. Positive values must satisfy the hardware tick limits below; <span class="pre">`80000000`</span> is not a usable carrier frequency, even though the RMT source clock runs at that rate.
 
-- <span class="pre">`polaritylow`</span>: Select the logic level on which the carrier is applied.
+- <span class="pre">`polaritylow`</span>: Optional boolean, default <span class="pre">`false`</span>. Select the logic level on which the carrier is applied.
+
+<div id="clock-and-carrier-limits" class="section">
+
+
+### Clock and Carrier Limits<a href="#clock-and-carrier-limits" class="headerlink" title="Link to this heading"></a>
+
+TX and RX reject invalid resolutions with a Lua error rather than restarting the device. ESP-IDF rounds the requested resolution to a hardware divider. Classic ESP32 uses an 80 MHz source clock and a channel divider from 1 to 256, so its lowest actual tick rate is <span class="pre">`312500`</span> Hz. For example, requesting <span class="pre">`100000`</span> Hz fails. ESP32-S3 and ESP32-P4 also have a shared group divider and can support lower rates. Channels in the same group must use compatible resolutions; an existing channel can therefore limit later channel choices.
+
+Carrier modulation uses the group’s effective clock, which may differ from both 80 MHz and the TX channel’s tick rate. For a positive carrier frequency, ESP-IDF computes the total period ticks by integer division of group-clock Hz by carrier Hz, truncates <span class="pre">`total_ticks`</span>` `<span class="pre">`*`</span>` `<span class="pre">`dutycycle`</span> to obtain high ticks, and uses the remaining ticks for low ticks. Each pulse length must be from <span class="pre">`1`</span> to <span class="pre">`65536`</span> ticks. Non-finite duty cycles, zero-length pulses, and counts above that limit raise a Lua error. A rejected configuration releases its newly allocated channel, allowing a subsequent valid constructor to reuse it.
+
+For an 80 MHz group clock, <span class="pre">`frequency=38000,`</span>` `<span class="pre">`dutycycle=0.5`</span> is valid; <span class="pre">`frequency=80000000,`</span>` `<span class="pre">`dutycycle=0.5`</span> is invalid because one pulse rounds to zero ticks. The highest representable carrier frequency at that group clock is 40 MHz with a duty cycle of 0.5. Lower group clocks reduce that maximum.
+
+</div>
 
 </div>
 
@@ -4433,7 +4526,7 @@ Required fields:
 
 - <span class="pre">`gpio`</span>: Input GPIO pin.
 
-- <span class="pre">`resolution`</span>: Tick resolution in Hertz.
+- <span class="pre">`resolution`</span>: Required integer tick rate in Hertz, from <span class="pre">`1`</span> to <span class="pre">`80000000`</span>, subject to the hardware limits in <a href="#rmt-clock-limits" class="reference internal"><span class="std std-ref">Clock and Carrier Limits</span></a>.
 
 - <span class="pre">`callback`</span>: Lua function called when a receive job completes.
 
@@ -4768,7 +4861,9 @@ Built with [Sphinx](https://www.sphinx-doc.org/) using a [theme](https://github.
 - <a href="#" class="current reference internal">Modbus RTU Module</a>
   - <a href="#creating-an-rtu-client" class="reference internal">Creating an RTU Client</a>
     - <a href="#parameters" class="reference internal">Parameters</a>
-    - <a href="#return-value" class="reference internal">Return Value</a>
+    - <a href="#return-values" class="reference internal">Return values</a>
+    - <a href="#throws" class="reference internal">Throws</a>
+  - <a href="#responses-and-closure" class="reference internal">Responses and closure</a>
   - <a href="#basic-example" class="reference internal">Basic Example</a>
   - <a href="#rs-232-full-duplex-rs-485-and-half-duplex-rs-485" class="reference internal">RS-232, Full-Duplex RS-485, and Half-Duplex RS-485</a>
   - <a href="#modbus-test-bench" class="reference internal">Modbus Test Bench</a>
@@ -4829,7 +4924,7 @@ Function signature:
 
 <div class="highlight">
 
-    rtu = require"modbus.rtu".connect(port, config)
+    mb = require"modbus.rtu".connect(port [,config])
 
 </div>
 
@@ -4839,19 +4934,45 @@ Function signature:
 
 ### Parameters<a href="#parameters" class="headerlink" title="Link to this heading"></a>
 
-The <span class="pre">`port`</span> and <span class="pre">`config`</span> arguments are forwarded to <a href="UART.html#uart-func" class="reference internal"><span class="std std-ref">Creating a UART Object</span></a>. The <span class="pre">`config`</span> table also supports the Modbus TCP client’s \`\`onclose\` option \<<a href="https://realtimelogic.com/ba/doc/?url=Modbus.html#onclose" class="reference external">https://realtimelogic.com/ba/doc/?url=Modbus.html#onclose</a>\>\`\_.
+- <span class="pre">`port`</span> (integer): required UART port identifier; see <a href="UART.html#uart-func" class="reference internal"><span class="std std-ref">Creating a UART Object</span></a>.
+
+- <span class="pre">`config`</span> (table): optional UART configuration, with the additional fields below. The adapter copies the table rather than modifying it.
+
+- <span class="pre">`config.timeout`</span> (number): response timeout in milliseconds; defaults to 1000. It starts when a queued request is transmitted. The adapter separately sets the UART receive timeout to 4 symbol periods for frame collection.
+
+- <span class="pre">`config.onclose`</span> (function): optional callback receiving <span class="pre">`err`</span> (string or number) and <span class="pre">`mb`</span> (client table) when communication ends with an error. See the <a href="https://realtimelogic.com/ba/doc/?url=Modbus.html#onclose" class="reference external">Modbus client callback rules</a>.
+
+Other settings are forwarded to <a href="UART.html#uart-func" class="reference internal"><span class="std std-ref">Creating a UART Object</span></a>. The adapter supplies its own UART callback and disables pattern matching, so <span class="pre">`config.callback`</span> and <span class="pre">`config.pattern`</span> are not used by this connection.
 
 </div>
 
-<div id="return-value" class="section">
+<div id="return-values" class="section">
 
-### Return Value<a href="#return-value" class="headerlink" title="Link to this heading"></a>
+### Return values<a href="#return-values" class="headerlink" title="Link to this heading"></a>
 
-The function returns a Modbus object with the same method set as the <a href="https://realtimelogic.com/ba/doc/?url=Modbus.html" class="reference external">Modbus TCP client</a>.
+The result <span class="pre">`mb`</span> (table) is a Modbus object with the same method set as the <a href="https://realtimelogic.com/ba/doc/?url=Modbus.html" class="reference external">Modbus TCP client</a>.
 
-The returned object is preconfigured for asynchronous cosocket operation, which means you should provide a callback for each Modbus operation.
+The returned object is preconfigured for asynchronous cosocket operation, which means you should provide a callback for each Modbus operation. The adapter creates and starts its receiving coroutine internally. Its public connect() function does not return a start function.
 
 </div>
+
+<div id="throws" class="section">
+
+### Throws<a href="#throws" class="headerlink" title="Link to this heading"></a>
+
+Invalid configuration can throw in the UART constructor. Failure to create the UART or start the receiving coroutine also throws. Errors raised by a response callback are reported through Xedge’s error reporting and the client is closed. RTU request methods require a unit identifier from 1 through 247, defaulting to 1. Unit 0 broadcasts are unsupported and throw before the request is queued or transmitted. A rejected request leaves the client usable.
+
+</div>
+
+</div>
+
+<div id="responses-and-closure" class="section">
+
+## Responses and closure<a href="#responses-and-closure" class="headerlink" title="Link to this heading"></a>
+
+Requests are transmitted one at a time. After a response is validated and its callback returns, the next queued request can transmit. Closing from the callback prevents that transmission. CRC errors, short invalid replies and timeouts close the client; a valid Modbus exception response is delivered as its numeric error code. The next queued request is not transmitted after a CRC error or exception. Frames addressed to a different unit are ignored. They do not complete the pending request, release the next queued request, or restart its response timer. Replies from the requested unit must also match the requested operation and payload size. The shared Modbus client reports mismatches as <span class="pre">`invalidresponse`</span>.
+
+Calling <span class="pre">`mb:close()`</span> closes the UART, cancels the response timer, releases queued outgoing data and wakes a suspended receiver. With the updated Modbus client, pending callbacks receive <span class="pre">`nil,`</span>` `<span class="pre">`"closed",`</span>` `<span class="pre">`transaction,`</span>` `<span class="pre">`mb`</span> and <span class="pre">`onclose`</span> is suppressed for explicit closure. Here <span class="pre">`transaction`</span> is an integer identifier and <span class="pre">`mb`</span> is the client table. The receiving coroutine delivers these notifications; repeated close calls do not repeat them.
 
 </div>
 
@@ -5109,6 +5230,8 @@ Built with [Sphinx](https://www.sphinx-doc.org/) using a [theme](https://github.
 
 # UART API<a href="#uart-api" class="headerlink" title="Link to this heading"></a>
 
+See <a href="GPIO.html#hardware-resource-lifetime" class="reference internal"><span class="std std-ref">Hardware Object Lifetime</span></a> for callback ownership, close results, and cleanup behavior.
+
 The UART API provides access to the ESP32’s Universal Asynchronous Receiver/Transmitter hardware. Use it when you need serial communication with sensors, modems, external MCUs, industrial adapters, or RS-232/RS-485 transceivers.
 
 Xedge32 supports both polling and callback-driven receive handling. In most cases, the callback-based approach is preferred because it is more responsive and avoids constant polling from Lua.
@@ -5182,11 +5305,13 @@ Optional table with the following settings:
 
 - <span class="pre">`pattern`</span>: Enables pattern detection, for example <span class="pre">`"+++"`</span>. Requires a callback.
 
+With <span class="pre">`pattern`</span> enabled, received bytes remain buffered until a complete pattern is detected. The callback receives the preceding data with the pattern removed; an empty frame is returned as an empty string. Overflow is reported through the error callback.
+
 Additional options when <span class="pre">`pattern`</span> is enabled:
 
 - <span class="pre">`maxlen`</span>: Maximum number of recorded pattern positions. Default is <span class="pre">`0`</span>.
 
-- <span class="pre">`timeout`</span>: Maximum gap allowed between characters in the same pattern.
+- <span class="pre">`timeout`</span>: Maximum gap allowed between characters in the same pattern. Default is <span class="pre">`9`</span> baud-rate cycles; use a positive value for pattern detection. Default is <span class="pre">`9`</span> baud-rate cycles; use a positive value for pattern detection. Default is <span class="pre">`9`</span> baud-rate cycles; use a positive value for pattern detection.
 
 - <span class="pre">`postidle`</span>: Minimum idle time required after the pattern.
 
@@ -5727,7 +5852,7 @@ Configuration table describing the camera pin mapping and runtime options.
 
 ### <span class="pre">`cam:read()`</span><a href="#cam-read" class="headerlink" title="Link to this heading"></a>
 
-Captures and returns a new image from the camera.
+Captures a new image. On success, it returns one Lua string containing the frame. On a recoverable capture or processing failure, it returns <span class="pre">`nil`</span> and an error string. The string encoding depends on the configured <span class="pre">`format`</span>.
 
 </div>
 
@@ -5735,7 +5860,7 @@ Captures and returns a new image from the camera.
 
 ### <span class="pre">`cam:close()`</span><a href="#cam-close" class="headerlink" title="Link to this heading"></a>
 
-Closes the camera object and releases the associated hardware resources.
+Closes the camera object and releases the associated hardware resources. An explicit close returns <span class="pre">`true`</span>. Do not call <span class="pre">`read`</span> again after closing the object.
 
 </div>
 
@@ -5828,25 +5953,37 @@ The configuration table maps the camera’s parallel data bus and control signal
 
 ## ESP32-P4 Configuration<a href="#esp32-p4-configuration" class="headerlink" title="Link to this heading"></a>
 
-On ESP32-P4 builds, <span class="pre">`esp32.cam(cfg)`</span> uses a V4L2/PPA camera pipeline. The configuration is shorter because the driver negotiates the video pipeline and uses width/height settings instead of the full classic parallel pin map.
+On ESP32-P4 builds, <span class="pre">`esp32.cam(cfg)`</span> uses the ESP Video V4L2 capture path, the Pixel Processing Accelerator (PPA), and the hardware JPEG encoder. The checked-in defaults target the OV5647 camera on the ESP32-P4 Function EV Board. Only one P4 camera object can own the camera hardware at a time.
 
 Common ESP32-P4 fields:
 
-- <span class="pre">`scl`</span>: SCCB/I2C clock pin. Default is <span class="pre">`8`</span>.
+- <span class="pre">`scl`</span>: Optional integer SCCB/I2C clock GPIO. Default is <span class="pre">`8`</span>.
 
-- <span class="pre">`sda`</span>: SCCB/I2C data pin. Default is <span class="pre">`7`</span>.
+- <span class="pre">`sda`</span>: Optional integer SCCB/I2C data GPIO. Default is <span class="pre">`7`</span>.
 
-- <span class="pre">`xclk`</span>: Camera master clock pin. Default is <span class="pre">`22`</span>.
+- <span class="pre">`xclk`</span>: Optional integer camera master-clock GPIO. Default is <span class="pre">`22`</span>.
 
-- <span class="pre">`format`</span>: <span class="pre">`"JPEG"`</span>, <span class="pre">`"YUV422"`</span>, or <span class="pre">`"RGB565"`</span>.
+- <span class="pre">`format`</span>: Optional string. Accepted values are <span class="pre">`"JPEG"`</span>, <span class="pre">`"YUV422"`</span>, and <span class="pre">`"RGB565"`</span>. Default is <span class="pre">`"JPEG"`</span>.
 
-- <span class="pre">`width`</span> and <span class="pre">`height`</span>: Requested frame size in pixels.
+- <span class="pre">`width`</span>: Optional even integer output width from <span class="pre">`2`</span> through <span class="pre">`1920`</span> pixels. Default is <span class="pre">`640`</span> when <span class="pre">`frame`</span> is not used.
 
-- <span class="pre">`frame`</span>: Convenience size when width/height are not supplied. Supported values include <span class="pre">`"QVGA"`</span>, <span class="pre">`"VGA"`</span>, <span class="pre">`"SVGA"`</span>, and <span class="pre">`"HD"`</span>.
+- <span class="pre">`height`</span>: Optional even integer output height from <span class="pre">`2`</span> through <span class="pre">`1080`</span> pixels. Default is <span class="pre">`480`</span> when <span class="pre">`frame`</span> is not used.
 
-- <span class="pre">`quality`</span>: JPEG quality from <span class="pre">`1`</span> to <span class="pre">`100`</span> when JPEG output is used.
+- <span class="pre">`frame`</span>: Optional convenience-size string used only when neither <span class="pre">`width`</span> nor <span class="pre">`height`</span> is supplied. Accepted values are <span class="pre">`"QVGA"`</span> (320 by 240), <span class="pre">`"VGA"`</span> (640 by 480), <span class="pre">`"SVGA"`</span> (800 by 600), and <span class="pre">`"HD"`</span> (1280 by 720). Default is <span class="pre">`"VGA"`</span>.
 
-- <span class="pre">`vflip`</span> and <span class="pre">`hmirror`</span>: Flip or mirror the final image.
+- <span class="pre">`quality`</span>: Optional integer JPEG quality from <span class="pre">`1`</span> through <span class="pre">`100`</span>. Default is <span class="pre">`80`</span>. It is used only when <span class="pre">`format`</span> is <span class="pre">`"JPEG"`</span>.
+
+- <span class="pre">`vflip`</span>: Optional Boolean. Set it to <span class="pre">`true`</span> to flip the output vertically. Default is <span class="pre">`false`</span>.
+
+- <span class="pre">`hmirror`</span>: Optional Boolean. Set it to <span class="pre">`true`</span> to mirror the output horizontally. Default is <span class="pre">`false`</span>.
+
+The P4 <span class="pre">`read`</span> result has one of these layouts:
+
+- <span class="pre">`JPEG`</span> returns a complete JPEG byte string.
+
+- <span class="pre">`RGB565`</span> returns packed raw RGB565 data with two bytes per pixel.
+
+- <span class="pre">`YUV422`</span> returns packed raw UYVY data with two bytes per pixel.
 
 Example:
 
@@ -5864,9 +6001,13 @@ Example:
     }
 
     if cam then
-       local jpg = cam:read()
-       trace("JPEG bytes:", #jpg)
-       cam:close()
+       local jpg, readErr = cam:read()
+       if jpg then
+          trace("JPEG bytes:", #jpg)
+       else
+          trace(readErr)
+       end
+       assert(cam:close())
     else
        trace(err)
     end
@@ -5890,6 +6031,8 @@ Example:
 - Lower clock rates can sometimes improve stability during bring-up.
 
 - Camera support depends on the firmware build. If <span class="pre">`esp32.cam`</span> is not available, the current firmware was built without camera support.
+
+- A successful P4 compile does not verify the sensor, companion ESP32-C6, Ethernet PHY, or board wiring. Test those paths on the intended board.
 
 </div>
 
@@ -6078,6 +6221,9 @@ Built with [Sphinx](https://www.sphinx-doc.org/) using a [theme](https://github.
     - <a href="#default-pins" class="reference internal">Default Pins</a>
     - <a href="#return-behavior" class="reference internal">Return Behavior</a>
   - <a href="#esp32-execute-command" class="reference internal"><span class="pre"><code class="docutils literal notranslate">esp32.execute(command)</code></span></a>
+  - <a href="#ba-createmdns-name-compatibility" class="reference internal"><span class="pre"><code class="docutils literal notranslate">ba.createmdns(name)</code></span> compatibility</a>
+    - <a href="#responder-methods" class="reference internal">Responder methods</a>
+    - <a href="#platform-differences" class="reference internal">Platform differences</a>
   - <a href="#xedge-event" class="reference internal"><span class="pre"><code class="docutils literal notranslate">xedge.event()</code></span></a>
     - <a href="#event-types" class="reference internal">Event Types</a>
     - <a href="#event-examples" class="reference internal">Event Examples</a>
@@ -6306,11 +6452,11 @@ SPI Ethernet configuration fields:
 
 RMII Ethernet configuration fields:
 
-- <span class="pre">`rst`</span>: PHY reset GPIO.
+- <span class="pre">`rst`</span>: Required integer PHY reset GPIO; <span class="pre">`-1`</span> disables GPIO-controlled reset.
 
-- <span class="pre">`mdio`</span>: MDIO GPIO.
+- <span class="pre">`mdio`</span>: Required integer MDIO GPIO; <span class="pre">`-1`</span> uses the target’s default pin.
 
-- <span class="pre">`mdc`</span>: MDC GPIO.
+- <span class="pre">`mdc`</span>: Required integer MDC GPIO; <span class="pre">`-1`</span> uses the target’s default pin.
 
 If <span class="pre">`cfg`</span> is omitted while the device is already running in Wi-Fi Station Mode, the device switches back to Access Point Mode.
 
@@ -6331,6 +6477,9 @@ Examples:
 
     -- Configure RMII Ethernet with a DP83848 PHY
     esp32.netconnect("DP83848", {rst = 5, mdio = 18, mdc = 23})
+
+    -- ESP32-P4 with IP101: default MDC/MDIO pins, no GPIO-controlled PHY reset.
+    esp32.netconnect("IP101", {rst = -1, mdio = -1, mdc = -1})
 
     -- Return from Station Mode to Access Point Mode
     esp32.netconnect"wifi"
@@ -6485,7 +6634,7 @@ Supported commands:
 
 - <span class="pre">`"killmain"`</span>: Stop the main process that powers LuaShell32 and reclaim its memory.
 
-- <span class="pre">`"mdns"`</span>: Change the mDNS name.
+- <span class="pre">`"mdns"`</span>: Configure the default mDNS hostname. With a name, save it for the next restart. Without a name, disable the default hostname immediately and keep it disabled after restarts.
 
 Example:
 
@@ -6500,7 +6649,87 @@ Example:
 
 </div>
 
-After restarting, the device can be reached at <span class="pre">`http://myesp.local`</span> if mDNS is available on your network.
+After restarting, the device can be reached at <span class="pre">`http://myesp.local`</span> if mDNS is available on your network. Passing a name also re-enables a previously disabled default hostname after that restart.
+
+When SharkCA supplies a name through <span class="pre">`ba.createmdns`</span> (see below), you can disable the additional default name and its HTTP service advertisement:
+
+<div class="highlight-lua notranslate">
+
+<div class="highlight">
+
+    -- Disable the default name; the SharkCA-created name keeps working.
+    esp32.execute"mdns" -- Equivalent to esp32.execute("mdns").
+
+</div>
+
+</div>
+
+This setting is saved in non-volatile storage. It does not close existing <span class="pre">`ba.createmdns`</span> objects or prevent new ones from resolving their names for web browsers. Repeating the disable call is safe. Clients may retain the old default name in their DNS cache until it expires. The web server remains accessible by IP address and by any active <span class="pre">`ba.createmdns`</span> name.
+
+The optional second argument is a string containing 1 to 79 bytes without embedded NUL bytes. Omit it, or pass nil, to disable the default name. An empty string or a value of another type raises a Lua argument error. A successful mDNS command returns no values; a configuration or native mDNS failure returns <span class="pre">`nil,`</span>` `<span class="pre">`error`</span> with an ESP-IDF error-name string. Check the second return value when handling failures programmatically.
+
+</div>
+
+<div id="ba-createmdns-name-compatibility" class="section">
+
+## <span class="pre">`ba.createmdns(name)`</span> compatibility<a href="#ba-createmdns-name-compatibility" class="headerlink" title="Link to this heading"></a>
+
+Xedge32 uses this API primarily to advertise the local HTTPS name assigned by SharkCA. Xedge manages that registration automatically. Start with the <a href="https://realtimelogic.com/services/SharkTrust/" class="reference external">automatic certificate management introduction</a>, then follow the <a href="https://realtimelogic.com/ba/doc/en/Xedge.html#cert" class="reference external">Xedge certificate manual</a> for setup. The API below is for applications that need additional names.
+
+Xedge32 provides a compatibility implementation of the BAS <a href="https://realtimelogic.com/ba/doc/en/lua/auxlua.html#mdns" class="reference external">mDNS hostname responder API</a> when <span class="pre">`CONFIG_mDNS_ENABLED`</span> is enabled. It uses ESP-IDF’s existing multicast DNS (mDNS) responder and adds a temporary hostname that browsers can resolve. The default Xedge32 hostname can coexist with this name, or you can disable it using <span class="pre">`esp32.execute("mdns")`</span>. This is useful when SharkCA creates the hostname that clients will use. Disabling the default name keeps the shared mDNS responder available for these objects.
+
+The required <span class="pre">`name`</span> argument is a string containing one ASCII hostname label, 1 to 63 bytes, without <span class="pre">`.local`</span>. Letters, digits, and internal hyphens are allowed. Names are case-insensitive; leading or trailing hyphens and dots are invalid. Configuration tables are not accepted.
+
+Call this function after a network interface has obtained an IP address. It returns a responder userdata on success, or <span class="pre">`nil,`</span>` `<span class="pre">`error`</span> on a local setup failure. Invalid hostname strings also return <span class="pre">`nil,`</span>` `<span class="pre">`error`</span>. A missing or non-string name, or an embedded NUL byte, raises a Lua argument error. Lua allocation errors can also propagate.
+
+The name must not already belong to the local responder, including Xedge32’s configured hostname or another live compatibility object. Registration does not establish name uniqueness on the network or client reachability.
+
+<div id="responder-methods" class="section">
+
+### Responder methods<a href="#responder-methods" class="headerlink" title="Link to this heading"></a>
+
+<span class="pre">`responder:status()`</span>  
+Returns <span class="pre">`true`</span> while the object owns a registered alias. Returns <span class="pre">`nil,`</span>` `<span class="pre">`"closed"`</span> after closure, or <span class="pre">`nil,`</span>` `<span class="pre">`error`</span> if the alias is no longer registered. It does not test network connectivity or expose individual ESP-IDF socket failures.
+
+<span class="pre">`responder:close()`</span>  
+Queues removal of this object’s alias and returns no values on success. Repeated calls are safe. If ESP-IDF cannot queue removal, it returns <span class="pre">`nil,`</span>` `<span class="pre">`error`</span> and retains ownership so the caller can retry. This failure return is an ESP32 extension to the generic API.
+
+Both methods require the responder userdata as their receiver and take no additional arguments. An invalid receiver raises a Lua argument error. Keep the userdata alive while the name is needed. Garbage collection and Lua’s <span class="pre">`__close`</span> mechanism also attempt cleanup; a native cleanup failure is logged. The alias is not saved in NVRAM.
+
+<div class="highlight-lua notranslate">
+
+<div class="highlight">
+
+    -- Run after the network has obtained an IP address.
+    local responder = assert(ba.createmdns("myapp"))
+    assert(responder:status())
+
+    function onunload()
+       -- The closure keeps the responder alive for the application's lifetime.
+       responder:close()
+    end
+
+</div>
+
+</div>
+
+Clients with mDNS support can use <span class="pre">`http://myapp.local/`</span> with the existing web server. This function does not create a listener or configure HTTPS certificates.
+
+</div>
+
+<div id="platform-differences" class="section">
+
+### Platform differences<a href="#platform-differences" class="headerlink" title="Link to this heading"></a>
+
+- The alias follows the default network interface: at most one IPv4 address and, when enabled, one IPv6 address. IP acquisition/loss and interface up/down events refresh existing objects automatically; no recreation is needed after DHCP address changes or reconnection. An offline default interface clears the alias’s addresses until connectivity returns.
+
+- Address updates affect new DNS replies. ESP-IDF does not send an unsolicited announcement for these standalone aliases, so clients can retain a cached address until its TTL expires (normally 120 seconds).
+
+- ESP-IDF handles the responder’s interfaces and network behavior. The compatibility object does not own separate sockets or a separate task.
+
+- Removal is asynchronous. Immediate recreation of the same name can return an error until ESP-IDF processes the removal. Existing client caches may retain the old records until their TTL expires; alias removal does not guarantee the generic responder’s goodbye announcement.
+
+</div>
 
 </div>
 

@@ -6,32 +6,34 @@ Use this example with a C-only toolchain or when you want direct control over re
 
 ## Build and run
 
-On Linux, run from the repository root:
+On Linux, use GCC and Make. Run these commands from the repository root.
 
 ```sh
-# Build the C implementation with the supplied Makefile.
 cd examples/C-RESTful-Service
 make
 ./restservice
 ```
 
-On Windows, open `RestService.vcxproj` in Visual Studio and build the project.
+On Windows, open [RestService.vcxproj](RestService.vcxproj) in Visual Studio, select `Debug|x64` or `Release|x64`, and run the project. Both the Makefile and the Visual Studio project build the C implementation.
 
-Check the startup output for the listening port. The test script expects port 80. On Linux, `sudo ./restservice` allows the example to bind to that port; if you run it on another port, update `BASE_URL` in `TestApi.py`.
+Read the HTTP port in the startup output and open `http://localhost:<port>/api/users` in a browser. A fresh server returns `[]`, the empty list of users.
 
 For an embedded target, select the appropriate [thread and network ports](../../doc/compiling.md#porting-layers) and replace the shared host startup with your device's startup code.
 
+The example also opens an HTTPS listener when SharkSSL is enabled. Supply a
+device certificate and platform entropy before using it in a product. Both
+the C and C++ versions use the shared [example RNG helper](../HostInit/ExampleRng.h).
+
 ## Try the API
 
-Keep the server running and open another terminal in this example directory. The test script needs Python and the `requests` package:
+Keep the server running and open another terminal in this example directory. [TestApi.py](TestApi.py) uses HTTP port 80 by default. If your server chose a different port, edit the script's `BASE_URL` to match, for example `http://localhost:9357/api/users`. Run it with Python and the `requests` package.
 
 ```sh
-# Install the test dependency in your Python environment.
 python -m pip install requests
 python TestApi.py
 ```
 
-The script creates, fetches, and deletes users, and prints the responses to invalid requests and a full user table. It displays results for inspection; it does not assert that each response is correct.
+The script creates, fetches, and deletes users. Inspect the printed status codes and JSON responses to see how the service handles a missing user, an incomplete request, and a full user table.
 
 ## Find your way around the code
 

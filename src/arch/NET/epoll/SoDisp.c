@@ -6,33 +6,34 @@
  * /_/ |_|\___/\__,_/_/ /_/ /_/_/ /_/ /_/\___/_____/\____/\__, /_/\___/
  *                                                       /____/
  *
- *                  Barracuda Embedded Web-Server
+ *                 Barracuda Embedded Web-Server
  ****************************************************************************
- *            PROGRAM MODULE
+ *   PROGRAM MODULE
  *
- *   $Id: SoDisp.c 5649 2025-04-08 21:16:09Z wini $
+ *   $Id: SoDisp.c 7038 2026-11-30 20:47:21Z wini $
  *
- *   COPYRIGHT:  Real Time Logic, 2008 - 2025
+ *   COPYRIGHT:  Real Time Logic LLC, 2008 - 2026
  *
  *   This software is copyrighted by and is the sole property of Real
  *   Time Logic LLC.  All rights, title, ownership, or other interests in
- *   the software remain the property of Real Time Logic LLC.  This
+ *   the software remain the property of Real Time Logic LLC. This
  *   software may only be used in accordance with the terms and
  *   conditions stipulated in the corresponding license agreement under
- *   which the software has been supplied.  Any unauthorized use,
+ *   which the software has been supplied. Any unauthorized use,
  *   duplication, transmission, distribution, or disclosure of this
  *   software is expressly forbidden.
- *                                                                        
+ *
  *   This Copyright notice may not be removed or modified without prior
  *   written consent of Real Time Logic LLC.
- *                                                                         
+ *
  *   Real Time Logic LLC. reserves the right to modify this software
  *   without notice.
  *
- *               http://www.realtimelogic.com
+ *               https://realtimelogic.com
  ****************************************************************************
+ */
 
-
+/*
 Socket Dispatcher EPOLL implementation.
 http://linux.die.net/man/7/epoll
 
@@ -42,7 +43,7 @@ Note: Check the following on Linux kernel >= 2.6.28
 Make sure this is sufficiently large for the server's connection requirements.
 Modify by adding the following to /etc/sysctl.conf
 fs.epoll.max_user_instances = 8192
-*/
+ */
 
 #ifndef BA_LIB
 #define BA_LIB 1
@@ -235,6 +236,7 @@ SoDisp_changeConState(SoDisp* o,SoDispCon* con, int ctlType)
       baAssert( cb->con->mask == con->mask );
       baAssert( (con->mask & 0x0000FFFF) == offs );
       cb->con=0;
+      cb->mask=offs; /* Free-list entries have no live event generation. */
       con->mask=0;
       if(o->freeList)
       {
@@ -449,12 +451,35 @@ SoDisp_run(SoDisp* o, S32 timeout)
          struct epoll_event* end=ev+n;
          for(; ev < end ; ev++)
          {
+            SoDispConBucket* cb;
             SoDispCon* con;
             U16 offs;
             offs = (U16)ev->data.u32;
-            con=(*o->bucket[offs >> 8])[offs & 0xFF].con;
-            if(con && con->mask == ev->data.u32)
+            cb=&(*o->bucket[offs >> 8])[offs & 0xFF];
+            con=cb->con;
+            /* A free bucket uses con as a free-list link, not a connection.
+               Check the bucket's event generation before reading con->mask. */
+            if(con && cb->mask == ev->data.u32 && con->mask == ev->data.u32)
             {
+               if(con->streamIo)
+               {
+                  /* Explicit stream users own EOF/error handling and close.
+                     Revalidate after a callback that may free or reuse con. */
+                  if(SoDispCon_sendEvActive(con) &&
+                     (ev->events & (EPOLLOUT | EPOLLHUP | EPOLLERR)))
+                  {
+                     SoDispCon_dispSendEvent(con);
+                  }
+                  if(con == cb->con && cb->mask == ev->data.u32 &&
+                     con->mask == ev->data.u32 &&
+                     SoDispCon_recEvActive(con) &&
+                     (ev->events & (EPOLLIN | EPOLLHUP | EPOLLERR)))
+                  {
+                     SoDispCon_setDispHasRecData(con);
+                     SoDispCon_dispRecEvent(con);
+                  }
+                  continue;
+               }
                if((ev->events&(EPOLLHUP|EPOLLERR)) || !SoDispCon_isValid(con))
                {
                   if(SoDispCon_sendEvActive(con))
@@ -464,8 +489,7 @@ SoDisp_run(SoDisp* o, S32 timeout)
                      SoDispCon_setDispHasRecData(con);
                      SoDispCon_dispRecEvent(con);
                   }
-                  if(con == (*o->bucket[offs >> 8])[offs & 0xFF].con &&
-                     SoDispCon_isValid(con))
+                  if(con == cb->con && SoDispCon_isValid(con))
                   {
                      SoDispCon_closeCon(con);
                      goto L_rec;
@@ -477,7 +501,7 @@ SoDisp_run(SoDisp* o, S32 timeout)
                   {
                      SoDispCon_dispSendEvent(con);
                      if( (ev->events & EPOLLIN) &&
-                         con == (*o->bucket[offs >> 8])[offs & 0xFF].con )
+                         con == cb->con )
                      {
                         goto L_rec;
                      }
@@ -494,7 +518,7 @@ SoDisp_run(SoDisp* o, S32 timeout)
             {
 #ifdef BA_DEBUG
                if(con)
-                  TRPR(("EVNF %x:%x\n",ev->data.u32,con->mask));
+                  TRPR(("EVNF %x:%x\n",ev->data.u32,cb->mask));
                else
                   TRPR(("EVNF %x\n",ev->data.u32));
 #endif

@@ -18,25 +18,19 @@ dispatch. It needs no regular-expression engine, run-time type information
 
 ## Files
 
-- `inc/bas/rest/Rest.h`: public declarations and storage for route handlers.
-- `src/Rest.cpp`: BAS/BWS integration, route matching, parameter parsing,
-  and response helpers.
-- `../../examples/Modern-Cpp-REST-Service`: complete native BWS example.
+- [Rest.h](inc/bas/rest/Rest.h) declares the public API and defines the router's storage limits.
+- [Rest.cpp](src/Rest.cpp) implements route matching, parameter parsing, and response helpers.
 
 Add both `cpp/rest/inc` and the normal BAS/BWS include directories to the
 C++ include path. Compile `cpp/rest/src/Rest.cpp` as C++11 or newer. Compile
 the selected BAS/BWS amalgamation and porting layers as C, then link the final
 program with a C++ linker.
 
-Include the public header as follows:
+With `cpp/rest/inc` on the include path, include the public header in your application.
 
 ```cpp
-// Add cpp/rest/inc to the compiler include path.
 #include <bas/rest/Rest.h>
 ```
-
-The include path is `cpp/rest/inc`. The compiler finds `bas/rest/Rest.h`
-beneath it; do not add `cpp/rest/inc/bas/rest` instead.
 
 ## Minimal use
 
@@ -77,9 +71,11 @@ static void installApi(HttpServer& server)
 }
 ```
 
-Check each `RestRouteStatus` during startup; the shortened example omits those checks. Constructing
-`RestService` freezes its router; later registration returns
-`RestRouteStatus_Frozen`. The router and service objects must persist for the duration of the running application.
+Register every route before constructing `RestService`. Its constructor
+freezes the router, and later registration returns `RestRouteStatus_Frozen`.
+The router and service must live as long as the server uses them. The
+[complete example](../../examples/Modern-Cpp-REST-Service/src/RestExample.cpp)
+checks each registration and stops startup if a route cannot be installed.
 
 ## Routing contract
 
@@ -98,13 +94,18 @@ independent of registration order. Duplicate routes and same-method numeric
 ambiguities are rejected during registration.
 
 The supported methods are `GET`, `HEAD`, `POST`, `PUT`, `PATCH`, and `DELETE`.
-`OPTIONS` is reserved for automatic handling. 
+`RestService` handles `OPTIONS` automatically.
 
 Trailing slashes are strict: `/health` and `/health/` are different. A `HEAD`
 request falls back to its matching `GET` handler, and BAS/BWS suppresses the
-body while calculating the length. `OPTIONS` is automatic. A path match with
-the wrong method returns `405` with `Allow`; unknown paths return `404`;
-malformed typed parameters return `400`.
+body while calculating the length.
+
+| Request | Response |
+| --- | --- |
+| Recognized path with an unsupported method | `405` with the supported methods in the `Allow` header |
+| Unknown path | `404` |
+| Malformed typed parameter with no other matching route | `400` |
+| Request path exceeds `BAS_REST_MAX_REQUEST_PATH` | `414` |
 
 BAS/BWS percent-decodes and performs its dot-segment processing before calling
 an `HttpDir_Service`. It rejects malformed escapes and encoded NUL/control
@@ -132,23 +133,23 @@ BAS/BWS may allocate while processing its normal server features, including
 header storage, cookie parsing, sessions, and response header growth. The REST
 layer does not change those existing policies.
 
-These optional integer macros set the router's capacities. Define them
-consistently across the build before including `Rest.h`:
+Size each router for the routes your application registers. The first four
+limits below affect route registration. The next two bound incoming requests,
+and the last sets the storage available for a handler.
 
-| Macro | Default | When and how to use it |
+| Macro | Default | What the limit controls |
 | --- | ---: | --- |
-| `BAS_REST_MAX_ROUTES` | 8 | Maximum number of routes registered in one `RestRouter`; each HTTP method and pattern combination consumes one slot. Set it to the largest router in the application. Increasing it grows every `RestRouter` by one complete route slot per added route, so keep it close to the actual route count. Registration beyond the limit returns `RestRouteStatus_RouteCapacity`. |
-| `BAS_REST_MAX_SEGMENTS` | 8 | Maximum number of slash-separated components in a route pattern. For example, `/devices/{id}/outputs/{pin}` uses four segments. Increase it only when the deepest registered pattern needs more components. Each additional segment increases every route slot and therefore the persistent size of every router. Registration of a deeper pattern returns `RestRouteStatus_SegmentCapacity`. |
-| `BAS_REST_MAX_PARAMS` | 4 | Maximum number of named parameters in one pattern, including `{name}`, `{name:int}`, `{name:uint}`, and `{name:path}`. Set it to the most parameters used by any single route. Increasing it enlarges stack-local matching/request state; it does not increase the route-pattern buffer. Registration with too many parameters returns `RestRouteStatus_ParameterCapacity`. |
-| `BAS_REST_MAX_PATTERN_LENGTH` | 96 | Maximum route-pattern length in bytes, excluding the terminating NUL. Set it to the longest pattern passed to `get()`, `post()`, or another registration function. The implementation uses one fixed pattern buffer per route, so increasing this value increases persistent router RAM by about one buffer per route. The current compact offset representation imposes a hard maximum of 255. An oversized pattern returns `RestRouteStatus_PatternTooLong`. |
-| `BAS_REST_MAX_REQUEST_PATH` | 256 | Maximum decoded, normalized relative request-path length inspected by the router. Increase it when valid deployed URLs can exceed this length; reduce it to reject unexpectedly long paths earlier. This is a scan limit rather than a path-buffer allocation, so changing it does not directly enlarge `RestRouter` or `RestRequest`. An oversized request is answered with `414 URI Too Long`. BAS/BWS may impose an earlier request-line limit. |
-| `BAS_REST_MAX_PARAMETER_LENGTH` | 64 | Maximum byte length accepted for one captured parameter value. It applies to string, numeric, and `{name:path}` values; the latter may contain the complete remaining path. Increase it for legitimate long identifiers or path remainders, or reduce it as an application input bound. Values are borrowed rather than copied, so this limit does not reserve a buffer of the same size. Exceeding it makes the route input malformed and produces `400`. |
-| `BAS_REST_HANDLER_SIZE` | 24 | Inline storage, in bytes, reserved in every route slot for a capturing lambda or other callable. Use the smallest value that holds the application's largest stored handler. Increasing it grows persistent router RAM once per route. If a capture does not fit, compilation fails; prefer the function-pointer-plus-context overload for large application-owned state instead of inflating every route slot. |
+| `BAS_REST_MAX_ROUTES` | 8 | One slot per HTTP method and pattern. Each added slot increases every router's size. A full router returns `RestRouteStatus_RouteCapacity`. |
+| `BAS_REST_MAX_SEGMENTS` | 8 | Components per pattern. For example, `/devices/{id}/outputs/{pin}` uses four. Each extra component reserves space in every route slot. Exceeding the limit returns `RestRouteStatus_SegmentCapacity`. |
+| `BAS_REST_MAX_PARAMS` | 4 | Named parameters per pattern. Increasing this limit grows the matching state on the stack. Exceeding it returns `RestRouteStatus_ParameterCapacity`. |
+| `BAS_REST_MAX_PATTERN_LENGTH` | 96 | Pattern bytes, excluding the terminating NUL, stored in every route slot. The maximum setting is 255. A longer pattern returns `RestRouteStatus_PatternTooLong`. |
+| `BAS_REST_MAX_REQUEST_PATH` | 256 | Bytes inspected in the decoded path relative to the service. Longer paths return `414`. This scan limit requires no path buffer. The server may enforce a smaller request-line limit. |
+| `BAS_REST_MAX_PARAMETER_LENGTH` | 64 | Bytes in one captured value, including a `{name:path}` remainder. An oversized value is malformed (`400` if no route matches). The router borrows the value from the request. |
+| `BAS_REST_HANDLER_SIZE` | 24 | Bytes reserved per route slot for a callable such as a capturing lambda. A larger capture fails to compile. Use the function-pointer and context overload for larger application-owned state. |
 
-Define overrides consistently in the build before `Rest.h` is included, for
-example with compiler options such as `-DBAS_REST_MAX_ROUTES=12` and
-`-DBAS_REST_MAX_REQUEST_PATH=192`, or in one project configuration header that
-is force-included before `Rest.h`. 
+Apply the same settings when compiling the library and its callers. Pass
+options such as `-DBAS_REST_MAX_ROUTES=12` and `-DBAS_REST_MAX_REQUEST_PATH=192`
+to the compiler, or include a shared configuration header before `Rest.h`.
 
 ## Dispatcher mutex and application concurrency
 

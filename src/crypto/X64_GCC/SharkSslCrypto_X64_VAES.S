@@ -11,7 +11,7 @@
  ****************************************************************************
  *   PROGRAM MODULE
  *
- *   $Id: SharkSslCrypto_X64_VAES.S 6818 2026-11-08 21:18:02Z gianluca $
+ *   $Id: SharkSslCrypto_X64_VAES.S 6876 2026-11-21 13:52:32Z wini $
  *
  *   COPYRIGHT:  Real Time Logic LLC, 2010 - 2026
  *
@@ -66,7 +66,7 @@
 
 /*  The context layout is the same as the AES-NI backend, extended so that */
 /*  M0[0..7] holds reflected H^1..H^8 (prepared by sharkssl_gcm_prepare64M0). */
-/*  M0[0..3] keeps the exact layout the AES-NI backend expects (H^1..H^4). */
+/*  This differs from the byte-reversed table of the AES-NI backend. */
 
 
 #ifndef SHARKSSL_GCM_M0
@@ -193,8 +193,7 @@ sharkssl_x86_64_vaes_layout_180:
 
 /*  Replace the nibble table with reflected H^1..H^8 in M0[0..7]. Called once */
 /*  by SharkSslAesGcmCtx_constructor when the VAES kernel is selected. The */
-/*  first four entries are identical to sharkssl_gcm_prepare32M0 so the */
-/*  single-block and four-block AES-NI GHASH paths keep working. */
+/*  common single-block path must use sharkssl_gcm_gmult64M0 with this table. */
 .globl sharkssl_gcm_prepare64M0
 .type sharkssl_gcm_prepare64M0, @function
 sharkssl_gcm_prepare64M0:
@@ -340,6 +339,23 @@ sharkssl_gcm_prepare64M0:
     ret
 .cfi_endproc
 .size .Lsharkssl_gcm_gmult4_pclmul_vaes, .-.Lsharkssl_gcm_gmult4_pclmul_vaes
+
+/*  SysV entry for the reflected VAES table. Clear volatile vector state on exit. */
+.globl sharkssl_gcm_gmult64M0
+.type sharkssl_gcm_gmult64M0, @function
+sharkssl_gcm_gmult64M0:
+.cfi_startproc
+    sub rsp, 40
+.cfi_adjust_cfa_offset 40
+    mov rcx, rdi
+    mov rdx, rsi
+    call .Lsharkssl_gcm_gmult32M0_vaes
+    vzeroall
+    add rsp, 40
+.cfi_adjust_cfa_offset -40
+    ret
+.cfi_endproc
+.size sharkssl_gcm_gmult64M0, .-sharkssl_gcm_gmult64M0
 
 /*  Multiply x by the reflected H stored in M0[0]. */
 .type .Lsharkssl_gcm_gmult32M0_vaes, @function

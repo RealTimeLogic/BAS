@@ -6,41 +6,45 @@
  * /_/ |_|\___/\__,_/_/ /_/ /_/_/ /_/ /_/\___/_____/\____/\__, /_/\___/
  *                                                       /____/
  *
- *                  Barracuda Embedded Web-Server
+ *                 Barracuda Embedded Web-Server
  ****************************************************************************
- *            PROGRAM MODULE
+ *   PROGRAM MODULE
  *
- *   $Id: bin2c.c 5284 2022-10-03 09:13:56Z wini $
+ *   $Id: bin2c.c 7080 2026-12-03 19:45:48Z wini $
  *
- *   COPYRIGHT:  Real Time Logic, 2022
+ *   COPYRIGHT:  Real Time Logic LLC, 2022 - 2026
  *
  *   This software is copyrighted by and is the sole property of Real
  *   Time Logic LLC.  All rights, title, ownership, or other interests in
- *   the software remain the property of Real Time Logic LLC.  This
+ *   the software remain the property of Real Time Logic LLC. This
  *   software may only be used in accordance with the terms and
  *   conditions stipulated in the corresponding license agreement under
- *   which the software has been supplied.  Any unauthorized use,
+ *   which the software has been supplied. Any unauthorized use,
  *   duplication, transmission, distribution, or disclosure of this
  *   software is expressly forbidden.
- *                                                                        
+ *
  *   This Copyright notice may not be removed or modified without prior
  *   written consent of Real Time Logic LLC.
- *                                                                         
+ *
  *   Real Time Logic LLC. reserves the right to modify this software
  *   without notice.
  *
- *               http://www.realtimelogic.com
+ *               https://realtimelogic.com
  ****************************************************************************
- 
-
- Download precompiled versions from:
- https://realtimelogic.com/downloads/bin2c/
-
  */
+
+/*
+ Turn a binary resource into a C byte array. The optional reader wraps that
+ array for use as CSP data, a ZIP archive or a web directory.
+ Prebuilt tools are available at
+ https://realtimelogic.com/downloads/bin2c/
+ */
+
 #include <stdio.h>
 #include <stdlib.h>
 
 
+/* Generate a ZipReader that reads compressed bytes directly from the array. */
 static const char fmtZipReader[] = {
    "#include <barracuda.h>\n"
    "static int\n"
@@ -52,7 +56,7 @@ static const char fmtZipReader[] = {
    "   memcpy(data, cspPages+offset, size);\n"
    "   return 0;\n"
    "}\n"
-   "#ifdef __cplusplus\nextern \"C\"\n#endif\n" /* For SMX */
+   "#ifdef __cplusplus\nextern \"C\"\n#endif\n"
    "ZipReader* %s(void);\n"
    "ZipReader* %s(void)\n"
    "{\n"
@@ -64,8 +68,9 @@ static const char fmtZipReader[] = {
 };
 
 
+/* Mount the embedded ZIP as a read-only HTTP directory. */
 static const char fmtZipDir[] = {
-   "#ifdef __cplusplus\nextern \"C\"\n#endif\n" /* For SMX */
+   "#ifdef __cplusplus\nextern \"C\"\n#endif\n"
    "HttpDir* %s(const char* name, AllocatorIntf* alloc);\n"
    "HttpDir* %s(const char* name, AllocatorIntf* alloc)\n"
    "{\n"
@@ -82,6 +87,7 @@ static const char fmtZipDir[] = {
 };
 
 
+/* Read linked CSP blocks from memory and check their signatures in debug builds. */
 static const char fmtCspReader[] = {
    "#include <CspRunTm.h>\n"
    "static int\n"
@@ -99,7 +105,7 @@ static const char fmtCspReader[] = {
    "   memcpy(data, cspPages+offset, size); \n"
    "   return 0;\n"
    "}\n"
-   "#ifdef __cplusplus\nextern \"C\"\n#endif\n" /* For SMX */
+   "#ifdef __cplusplus\nextern \"C\"\n#endif\n"
    "CspReader* %s(void);\n"
    "CspReader* %s(void)\n"
    "{\n"
@@ -111,6 +117,7 @@ static const char fmtCspReader[] = {
 };
 
 
+/* Print the BAS error and terminate the tool with exit status 1. */
 void baFatalEf(int ecode1, unsigned int ecode2,
                const char* file, int line)
 {
@@ -119,6 +126,8 @@ void baFatalEf(int ecode1, unsigned int ecode2,
 }
 
 
+/* Write the input bytes as a C array, optionally with a CSP reader, ZIP reader or
+ * directory getter. */
 int
 main(int argc, char* argv[])
 {

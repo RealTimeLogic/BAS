@@ -1,8 +1,8 @@
-/**
+/*
  *     ____             _________                __                _
  *    / __ \___  ____ _/ /_  __(_)___ ___  ___  / /   ____  ____ _(_)____
  *   / /_/ / _ \/ __ `/ / / / / / __ `__ \/ _ \/ /   / __ \/ __ `/ / ___/
- *  / _, _/  __/ /_/ / / / / / / / / / /  __/ /___/ /_/ / /_/ / /__
+ *  / _, _/  __/ /_/ / / / / / / / / / / /  __/ /___/ /_/ / /_/ / / /__
  * /_/ |_|\___/\__,_/_/ /_/ /_/_/ /_/ /_/\___/_____/\____/\__, /_/\___/
  *                                                       /____/
  *
@@ -10,16 +10,16 @@
  ****************************************************************************
  *   PROGRAM MODULE
  *
- *   $Id: SharkSslPSAConsumerEdDSA.h 6818 2026-11-08 21:18:02Z gianluca $
+ *   $Id: SharkSslPSAConsumerEdDSA.h 7039 2026-11-30 20:47:43Z wini $
  *
  *   COPYRIGHT:  Real Time Logic LLC, 2010 - 2026
  *
  *   This software is copyrighted by and is the sole property of Real
  *   Time Logic LLC.  All rights, title, ownership, or other interests in
- *   the software remain the property of Real Time Logic LLC.  This
+ *   the software remain the property of Real Time Logic LLC. This
  *   software may only be used in accordance with the terms and
  *   conditions stipulated in the corresponding license agreement under
- *   which the software has been supplied.  Any unauthorized use,
+ *   which the software has been supplied. Any unauthorized use,
  *   duplication, transmission, distribution, or disclosure of this
  *   software is expressly forbidden.
  *
@@ -29,8 +29,7 @@
  *   Real Time Logic LLC. reserves the right to modify this software
  *   without notice.
  *
- *               http://www.realtimelogic.com
- *               http://www.sharkssl.com
+ *               https://realtimelogic.com
  ****************************************************************************
  */
 
@@ -43,8 +42,12 @@
 #error SharkSslPSAConsumerEdDSA.h requires SHARKSSL_PSA_CONSUMER
 #endif
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 /**
- * A volatile PSA Ed25519 or Ed448 key. PureEdDSA signs the message;
+ * A PSA Ed25519 or Ed448 key. PureEdDSA signs the message;
  * HashEdDSA uses SHA-512 for Ed25519ph and SHAKE256-512 for Ed448ph.
  * Signatures are the RFC 8032 raw R||S encoding.
  */
@@ -54,6 +57,7 @@ typedef struct SharkSslPSAEdDSAKey
    U16 bits;
    U8 prehash;
    U8 publicOnly;
+   U8 ownsHandle;
 } SharkSslPSAEdDSAKey;
 
 SHARKSSL_API int SharkSslPSAEdDSAKey_generate(SharkSslPSAEdDSAKey *o, U16 bits, int prehash);
@@ -61,6 +65,11 @@ SHARKSSL_API int SharkSslPSAEdDSAKey_importPrivate(SharkSslPSAEdDSAKey *o, const
                                                    U16 seedLen, U16 bits, int prehash);
 SHARKSSL_API int SharkSslPSAEdDSAKey_importPublic(SharkSslPSAEdDSAKey *o, const U8 *publicKey,
                                                   U16 publicKeyLen, U16 bits, int prehash);
+/** Bind a caller-owned Ed25519 or Ed448 key for PureEdDSA or the selected prehash variant.
+ * The provider enforces the policy of the supplied handle.
+ * Keep the handle valid until the context is destroyed. The caller destroys the key.
+ */
+SHARKSSL_API int SharkSslPSAEdDSAKey_bind(SharkSslPSAEdDSAKey *o, psa_key_id_t handle, int prehash);
 SHARKSSL_API int SharkSslPSAEdDSAKey_exportPublic(const SharkSslPSAEdDSAKey *o, U8 *publicKey,
                                                   U16 publicKeySize, U16 *publicKeyLen);
 SHARKSSL_API int SharkSslPSAEdDSAKey_sign(const SharkSslPSAEdDSAKey *o, const U8 *message,
@@ -81,5 +90,9 @@ SHARKSSL_API int SharkSslASN1Create_CSRWithPSAEdDSAKey(struct SharkSslASN1Create
                                                        struct SharkSslBitExtReq *nsCertType);
 #endif
 SHARKSSL_API int SharkSslPSAEdDSAKey_destructor(SharkSslPSAEdDSAKey *o);
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif

@@ -6,36 +6,37 @@
  * /_/ |_|\___/\__,_/_/ /_/ /_/_/ /_/ /_/\___/_____/\____/\__, /_/\___/
  *                                                       /____/
  *
- *                  Barracuda Embedded Web-Server
- *
+ *                 Barracuda Embedded Web-Server
  ****************************************************************************
- *			      HEADER
+ *   PROGRAM MODULE
  *
- *   $Id: HttpCfg.h 6657 2026-10-28 18:19:39Z wini $
+ *   $Id: HttpCfg.h 7038 2026-11-30 20:47:21Z wini $
  *
- *   COPYRIGHT:  Real Time Logic, 2002 - 2026
+ *   COPYRIGHT:  Real Time Logic LLC, 2002 - 2026
  *
  *   This software is copyrighted by and is the sole property of Real
  *   Time Logic LLC.  All rights, title, ownership, or other interests in
- *   the software remain the property of Real Time Logic LLC.  This
+ *   the software remain the property of Real Time Logic LLC. This
  *   software may only be used in accordance with the terms and
  *   conditions stipulated in the corresponding license agreement under
- *   which the software has been supplied.  Any unauthorized use,
+ *   which the software has been supplied. Any unauthorized use,
  *   duplication, transmission, distribution, or disclosure of this
  *   software is expressly forbidden.
- *                                                                        
+ *
  *   This Copyright notice may not be removed or modified without prior
  *   written consent of Real Time Logic LLC.
- *                                                                         
+ *
  *   Real Time Logic LLC. reserves the right to modify this software
  *   without notice.
  *
- *               http://www.realtimelogic.com
+ *               https://realtimelogic.com
  ****************************************************************************
- *
- *
+ */
+
+/*
  *  Windows
  */
+
 #ifndef _HttpConfig_h
 #define _HttpConfig_h
 
@@ -91,6 +92,36 @@
 #define socketWouldBlock(s) (WSAEWOULDBLOCK == WSAGetLastError())
 #define socketClose closesocket
 #define socketIoctl ioctlsocket
+
+/* Lossless, nonblocking stream hooks. Capture WSAGetLastError before any
+   other call. These hooks never close the socket or release the BAS mutex. */
+#define BA_HAVE_SOCKET_STREAM_IO 1
+#define HttpSocket_streamError(e) \
+   ((e) == WSAEWOULDBLOCK ? SoDispCon_IoWouldBlock : \
+    (e) == WSAEINTR ? SoDispCon_IoInterrupted : \
+    (e) == WSAETIMEDOUT ? SoDispCon_IoTimeout : SoDispCon_IoError)
+#define HttpSocket_readSome(o, data, len, info, status) do { \
+   int count = recv((o)->hndl, (char*)(data), (len), 0); \
+   if(count > 0) { \
+      (info)->bytes = count; *(status) = SoDispCon_IoData; \
+   } else if(count == 0) { \
+      *(status) = SoDispCon_IoEof; \
+   } else { \
+      (info)->nativeError = WSAGetLastError(); \
+      *(status) = HttpSocket_streamError((info)->nativeError); \
+   } \
+} while(0)
+#define HttpSocket_writeSome(o, data, len, info, status) do { \
+   int count = send((o)->hndl, (const char*)(data), (len), 0); \
+   if(count > 0) { \
+      (info)->bytes = count; *(status) = SoDispCon_IoData; \
+   } else if(count == 0) { \
+      *(status) = SoDispCon_IoWouldBlock; \
+   } else { \
+      (info)->nativeError = WSAGetLastError(); \
+      *(status) = HttpSocket_streamError((info)->nativeError); \
+   } \
+} while(0)
 /* #define HttpSocket_soReuseaddr(o,status) */
 
 #if _M_X64 == 100

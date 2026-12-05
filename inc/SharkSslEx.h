@@ -10,16 +10,16 @@
  ****************************************************************************
  *   PROGRAM MODULE
  *
- *   $Id: SharkSslEx.h 6818 2026-11-08 21:18:02Z gianluca $
+ *   $Id: SharkSslEx.h 7039 2026-11-30 20:47:43Z wini $
  *
  *   COPYRIGHT:  Real Time Logic LLC, 2013 - 2026
  *
  *   This software is copyrighted by and is the sole property of Real
  *   Time Logic LLC.  All rights, title, ownership, or other interests in
- *   the software remain the property of Real Time Logic LLC.  This
+ *   the software remain the property of Real Time Logic LLC. This
  *   software may only be used in accordance with the terms and
  *   conditions stipulated in the corresponding license agreement under
- *   which the software has been supplied.  Any unauthorized use,
+ *   which the software has been supplied. Any unauthorized use,
  *   duplication, transmission, distribution, or disclosure of this
  *   software is expressly forbidden.
  *
@@ -29,22 +29,24 @@
  *   Real Time Logic LLC. reserves the right to modify this software
  *   without notice.
  *
- *               http://www.realtimelogic.com
- *               http://www.sharkssl.com
+ *               https://realtimelogic.com
  ****************************************************************************
- *
  */
 #ifndef _SharkSslEx_h
 #define _SharkSslEx_h
 
 #include "SharkSSL.h"
 
-/* Macro set if compiled together with BAS */
+/* Macro set for the host-integrated build */
 #ifndef ThreadLib_hpp
 #ifndef BaTime
 #include <time.h>
 typedef time_t BaTime;
 #endif
+#endif
+
+#ifdef __cplusplus
+extern "C" {
 #endif
 
 /** SubjectAltName Iterator */
@@ -183,5 +185,9 @@ SHARKSSL_API SharkSslConTrust SharkSslCon_trusted(
    SharkSslCon *o, const char *name, SharkSslCertInfo **cPtr);
 
 /** @} */ /* end group SharkSslApi */ 
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif

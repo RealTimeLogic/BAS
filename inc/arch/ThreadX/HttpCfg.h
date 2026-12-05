@@ -1,38 +1,39 @@
 /*
- *     ____             _________                __                _     
+ *     ____             _________                __                _
  *    / __ \___  ____ _/ /_  __(_)___ ___  ___  / /   ____  ____ _(_)____
  *   / /_/ / _ \/ __ `/ / / / / / __ `__ \/ _ \/ /   / __ \/ __ `/ / ___/
- *  / _, _/  __/ /_/ / / / / / / / / / / /  __/ /___/ /_/ / /_/ / / /__  
- * /_/ |_|\___/\__,_/_/ /_/ /_/_/ /_/ /_/\___/_____/\____/\__, /_/\___/  
- *                                                       /____/          
+ *  / _, _/  __/ /_/ / / / / / / / / / / /  __/ /___/ /_/ / /_/ / / /__
+ * /_/ |_|\___/\__,_/_/ /_/ /_/_/ /_/ /_/\___/_____/\____/\__, /_/\___/
+ *                                                       /____/
  *
- *                  Barracuda Embedded Web-Server
- *
+ *                 Barracuda Embedded Web-Server
  ****************************************************************************
- *                            HEADER
+ *   PROGRAM MODULE
  *
- *   $Id: HttpCfg.h 6761 2026-11-06 00:38:14Z wini $
- *   COPYRIGHT:  Real Time Logic, 2009 - 2026
+ *   $Id: HttpCfg.h 7038 2026-11-30 20:47:21Z wini $
+ *
+ *   COPYRIGHT:  Real Time Logic LLC, 2009 - 2026
  *
  *   This software is copyrighted by and is the sole property of Real
  *   Time Logic LLC.  All rights, title, ownership, or other interests in
- *   the software remain the property of Real Time Logic LLC.  This
+ *   the software remain the property of Real Time Logic LLC. This
  *   software may only be used in accordance with the terms and
  *   conditions stipulated in the corresponding license agreement under
- *   which the software has been supplied.  Any unauthorized use,
+ *   which the software has been supplied. Any unauthorized use,
  *   duplication, transmission, distribution, or disclosure of this
  *   software is expressly forbidden.
- *                                                                        
+ *
  *   This Copyright notice may not be removed or modified without prior
  *   written consent of Real Time Logic LLC.
- *                                                                         
+ *
  *   Real Time Logic LLC. reserves the right to modify this software
  *   without notice.
  *
- *               http://www.realtimelogic.com
+ *               https://realtimelogic.com
  ****************************************************************************
- *
- *
+ */
+
+/*
  * Platform: ThreadX.
  */
 
@@ -192,6 +193,19 @@ void HttpSocket_getSockName(HttpSocket*,HttpSockaddr*,U16*,BaBool,int*);
 void HttpSocket_move(HttpSocket*,HttpSocket* newS);
 void HttpSocket_send(HttpSocket*, struct ThreadMutex* m,
                      BaBool* isTerminated, const void*,int,int*);
+#if BA_HAVE_SOCKET_WRITE_EVENTS
+/* The explicit stream API keeps BAS ownership and never waits for network
+   progress. Its enum is declared after this port header in SoDispCon.h. */
+#define BA_HAVE_SOCKET_STREAM_IO 1
+int HttpSocket_nxReadSome(HttpSocket*,void*,int,int*,int*);
+int HttpSocket_nxWriteSome(HttpSocket*,const void*,int,int*,int*);
+#define HttpSocket_readSome(o,data,len,info,status) \
+   (*(status)=(SoDispCon_IoStatus)HttpSocket_nxReadSome( \
+      (o),(data),(len),&(info)->bytes,&(info)->nativeError))
+#define HttpSocket_writeSome(o,data,len,info,status) \
+   (*(status)=(SoDispCon_IoStatus)HttpSocket_nxWriteSome( \
+      (o),(data),(len),&(info)->bytes,&(info)->nativeError))
+#endif
 void HttpSockaddr_inetAddr(
    HttpSockaddr* o, const char* host, BaBool useIp6, int* status);
 

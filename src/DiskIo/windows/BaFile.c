@@ -6,32 +6,31 @@
  * /_/ |_|\___/\__,_/_/ /_/ /_/_/ /_/ /_/\___/_____/\____/\__, /_/\___/
  *                                                       /____/
  *
- *                  Barracuda Embedded Web-Server
+ *                 Barracuda Embedded Web-Server
  ****************************************************************************
- *            PROGRAM MODULE
+ *   PROGRAM MODULE
  *
- *   $Id: BaFile.c 6657 2026-10-28 18:19:39Z wini $
+ *   $Id: BaFile.c 7038 2026-11-30 20:47:21Z wini $
  *
- *   COPYRIGHT:  Real Time Logic, 2006 - 2026
+ *   COPYRIGHT:  Real Time Logic LLC, 2006 - 2026
  *
  *   This software is copyrighted by and is the sole property of Real
  *   Time Logic LLC.  All rights, title, ownership, or other interests in
- *   the software remain the property of Real Time Logic LLC.  This
+ *   the software remain the property of Real Time Logic LLC. This
  *   software may only be used in accordance with the terms and
  *   conditions stipulated in the corresponding license agreement under
- *   which the software has been supplied.  Any unauthorized use,
+ *   which the software has been supplied. Any unauthorized use,
  *   duplication, transmission, distribution, or disclosure of this
  *   software is expressly forbidden.
- *                                                                        
+ *
  *   This Copyright notice may not be removed or modified without prior
  *   written consent of Real Time Logic LLC.
- *                                                                         
+ *
  *   Real Time Logic LLC. reserves the right to modify this software
  *   without notice.
  *
- *               http://www.realtimelogic.com
+ *               https://realtimelogic.com
  ****************************************************************************
- *
  */
 
 
@@ -132,8 +131,6 @@ setErrCode(int* status, const char** emsg)
             *status = IOINTF_NOACCESS;
       }
    }
-   else
-      *status = IOINTF_NOACCESS;
    if(savedEmsg)
    {
       LocalFree(savedEmsg);
@@ -206,6 +203,7 @@ unicodeToUtf8(const WCHAR* wname)
   char *name;
 
   nByte = WideCharToMultiByte(CP_UTF8, 0, wname, -1, 0, 0, 0, 0);
+  if(nByte <= 0) return 0;
   name = baMalloc(nByte);
   if(name)
   {
@@ -400,7 +398,8 @@ DiskRes_read(ResIntfPtr super, void* buf, size_t maxSize, size_t* size)
 {
    DiskRes* o = (DiskRes*)super; /* upcast */
    DWORD s;
-   if( ! ReadFile(o->hndl, buf, (DWORD)maxSize, &s, 0) )
+   if( ! ReadFile(o->hndl, buf,
+                  maxSize > (size_t)MAXDWORD ? MAXDWORD : (DWORD)maxSize, &s, 0) )
    {
       int status;
       setErrCode(&status, 0);
@@ -444,9 +443,13 @@ DiskRes_seek(ResIntfPtr super, BaFileSize offset)
    DiskRes* o = (DiskRes*)super; /* upcast */
 #if BA_FILE_OFFSET_BITS == 64
    LONG offsHigh = (LONG)(offset >> 32);
-   if(SetFilePointer(o->hndl,(DWORD)offset,&offsHigh,FILE_BEGIN) == 0xFFFFFFFF)
+   SetLastError(NO_ERROR);
+   if(SetFilePointer(o->hndl,(DWORD)offset,&offsHigh,FILE_BEGIN) == 0xFFFFFFFF &&
+      GetLastError() != NO_ERROR)
 #else
-   if(SetFilePointer(o->hndl,(DWORD)offset,NULL,FILE_BEGIN) == 0xFFFFFFFF)
+   SetLastError(NO_ERROR);
+   if(SetFilePointer(o->hndl,(DWORD)offset,NULL,FILE_BEGIN) == 0xFFFFFFFF &&
+      GetLastError() != NO_ERROR)
 #endif
    {
       int status;
@@ -555,7 +558,14 @@ DiskIo_mkAbsPath(DiskIo* o, const char* name, int extraChars, int* status)
          wptr[0]=name[0]; /* Set drive */
          wptr[1]=L':';
          wptr[2]=0;
-         MultiByteToWideChar(CP_UTF8, 0, ptr, -1, wptr+2, (int)len-2);
+         if(!MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS,
+                                ptr, -1, wptr+2, (int)len-2))
+         {
+            baFree(wptr);
+            *status=IOINTF_INVALIDNAME;
+            return 0;
+         }
+         *status=0;
          return unix2DosPath(wptr);
       }
       *status=IOINTF_MEM;
@@ -572,6 +582,7 @@ DiskIo_mkAbsPath(DiskIo* o, const char* name, int extraChars, int* status)
                                name,-1,wptr+o->rootPathLen,(int)len);
       if(wlen > 0 && ! wcsstr(wptr+o->rootPathLen, L"..")) /* Security  check */
       {
+         *status=0;
          return unix2DosPath(wptr);
       }
       baFree(wptr);
@@ -632,6 +643,7 @@ DiskIo_openDir(IoIntfPtr super, const char* dirname,
       if(di)
       {
          DriveIter_constructor(di);
+         *status=0;
          return (DirIntfPtr)di;
       }
       *status=IOINTF_MEM;
@@ -664,8 +676,6 @@ DiskIo_openDir(IoIntfPtr super, const char* dirname,
          baFree(wname);
          return (DirIntfPtr)di;
       }
-      else
-         *status=IOINTF_MEM;
    }
    return 0;
 }
@@ -866,7 +876,8 @@ DiskIo_openRes(IoIntfPtr super, const char* name, U32 mode,
             NULL);
          if(hndl == (HANDLE)-1)
          {
-            if(! failedOnce && ! removeReadOnlyFlag(wname) )
+            if(!failedOnce && (mode & (OpenRes_WRITE | OpenRes_APPEND)) &&
+               GetLastError() == ERROR_ACCESS_DENIED && !removeReadOnlyFlag(wname))
             {
                failedOnce=TRUE;
                goto L_retry;
@@ -893,7 +904,7 @@ static int
 DiskIo_closeDir(IoIntfPtr super, DirIntfPtr* dirIntf)
 {
    (void)super;
-   if(dirIntf)
+   if(dirIntf && *dirIntf)
    {
       if((*dirIntf)->readFp == DirIter_read)
       {
@@ -1011,13 +1022,6 @@ DiskIo_property(IoIntfPtr super,const char* name,void* a,void* b)
          {
             status=DiskIo_setRootDir(di, name);
             baFree(name);
-            if(status == IOINTF_NOTFOUND)
-            {
-               /* The path could be an absolute path */
-               status=DiskIo_setRootDir(di, (const char*)b);
-               if(status)
-                  status = IOINTF_NOTFOUND; /* Set to original error */
-            }
          }
          else
             status=E_MALLOC;
@@ -1049,6 +1053,7 @@ BA_API void DiskIo_constructor(DiskIo* o)
                         DiskIo_rmDir,
                         DiskIo_stat);
    o->rootPath=0;
+   o->rootPathLen=0;
 }
 
 
@@ -1061,6 +1066,7 @@ BA_API void DiskIo_destructor(DiskIo* o)
    {
       baFree(o->rootPath);
       o->rootPath=0;
+      o->rootPathLen=0;
    }
 }
 
@@ -1070,25 +1076,28 @@ static WCHAR* elideDotDotW(WCHAR* wdir)
    size_t len;
    WCHAR* ptr1;
    WCHAR* ptr2;
-   unsigned i;
-   for(i = 0 ; i < wcslen(wdir) ; i++)
-      if(wdir[i] == L'\\') wdir[i]=L'/';
+   for(ptr1=wdir; *ptr1; ptr1++)
+      if(*ptr1 == L'\\')
+         *ptr1=L'/';
    while( ( ptr1 = wcsstr( wdir, L"/../" ) ) != 0 )
    {
-      for( ptr2 = ptr1 - 1; ptr2 >= wdir && *ptr2 != L'/'; --ptr2 )
-         continue;
-      if( ptr2 < wdir )
+      ptr2=ptr1;
+      while(ptr2 > wdir && ptr2[-1] != L'/')
+         ptr2--;
+      if(ptr2 == wdir)
          break;
-      wcscpy( ptr2, ptr1 + 3 );
+      ptr2--;
+      wmemmove(ptr2, ptr1+3, wcslen(ptr1+3)+1);
    }
    while( (len = wcslen( wdir )) > 3 &&
           wcscmp((ptr1 = wdir + len - 3), L"/.." ) == 0 )
    {
-      for(ptr2 = ptr1 - 1; ptr2 >= wdir && *ptr2 != L'/'; --ptr2)
-         continue;
-      if(ptr2 < wdir)
+      ptr2=ptr1;
+      while(ptr2 > wdir && ptr2[-1] != L'/')
+         ptr2--;
+      if(ptr2 == wdir)
          break;
-      *ptr2 = 0;
+      ptr2[-1]=0;
    }
    return wdir;
 }
@@ -1129,9 +1138,8 @@ BA_API int DiskIo_setRootDir(DiskIo* o, const char* root)
    }
 
 
-   len = (strlen(root)+2)*sizeof(WCHAR) +
-      (wcurDir ? wcslen(wcurDir)*sizeof(WCHAR) : 0) ;
-   wdir = baMalloc(len);
+   len = strlen(root)+2+(wcurDir ? wcslen(wcurDir) : 0);
+   wdir = baMalloc(len*sizeof(WCHAR));
    if(wdir)
    {
       DWORD ftype;
@@ -1143,13 +1151,19 @@ BA_API int DiskIo_setRootDir(DiskIo* o, const char* root)
       }
       else
          wname = wdir;
-      MultiByteToWideChar(CP_UTF8, 0, root, -1, wname, (int)len-1);
+      if(!MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, root, -1,
+                             wname, (int)(len-(wname-wdir))))
+      {
+         baFree(wdir);
+         if(wcurDir) baFree(wcurDir);
+         return IOINTF_INVALIDNAME;
+      }
       if(wcurDir)
          wname=elideDotDotW(wdir);
       else if(strlen(root) == 2 && root[1] == ':')
          wcscat(wname, L"/");
 
-      if(wname[0] == L'/' && wname[2] == L'/')
+      if(wname[0] == L'/' && wname[1] && wname[2] == L'/')
       {
          //Translate path of form /c/mydir to c:/mydir
          wname[0] = wname[1];
@@ -1195,7 +1209,7 @@ BA_API int DiskIo_getRootDir(DiskIo* o, char* buf, int len)
    int plen;
    char* path;
    int retVal=-1;
-   if(len < o->rootPathLen || len < 2)
+   if(len <= o->rootPathLen || len < 2)
    {
       return -1;
    }

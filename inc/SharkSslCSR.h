@@ -2,7 +2,7 @@
  *     ____             _________                __                _
  *    / __ \___  ____ _/ /_  __(_)___ ___  ___  / /   ____  ____ _(_)____
  *   / /_/ / _ \/ __ `/ / / / / / __ `__ \/ _ \/ /   / __ \/ __ `/ / ___/
- *  / _, _/  __/ /_/ / / / / / / / / / /  __/ /___/ /_/ / /_/ / /__
+ *  / _, _/  __/ /_/ / / / / / / / / / / /  __/ /___/ /_/ / /_/ / / /__
  * /_/ |_|\___/\__,_/_/ /_/ /_/_/ /_/ /_/\___/_____/\____/\__, /_/\___/
  *                                                       /____/
  *
@@ -10,14 +10,16 @@
  ****************************************************************************
  *   PROGRAM MODULE
  *
+ *   $Id: SharkSslCSR.h 7086 2026-12-04 00:00:25Z gianluca $
+ *
  *   COPYRIGHT:  Real Time Logic LLC, 2026
  *
  *   This software is copyrighted by and is the sole property of Real
  *   Time Logic LLC.  All rights, title, ownership, or other interests in
- *   the software remain the property of Real Time Logic LLC.  This
+ *   the software remain the property of Real Time Logic LLC. This
  *   software may only be used in accordance with the terms and
  *   conditions stipulated in the corresponding license agreement under
- *   which the software has been supplied.  Any unauthorized use,
+ *   which the software has been supplied. Any unauthorized use,
  *   duplication, transmission, distribution, or disclosure of this
  *   software is expressly forbidden.
  *
@@ -27,23 +29,60 @@
  *   Real Time Logic LLC. reserves the right to modify this software
  *   without notice.
  *
- *               http://www.realtimelogic.com
- *               http://www.sharkssl.com
+ *               https://realtimelogic.com
  ****************************************************************************
- *
  */
 
 #ifndef _SharkSslCSR_h
 #define _SharkSslCSR_h
 
 /*! \file SharkSslCSR.h
-    \brief Issuer policy for CSR signing
+    \brief Certificate path verification and issuer policy for CSR signing
 */
 
 #include "SharkSSL.h"
 
 #ifdef __cplusplus
 extern "C" {
+#endif
+
+#if (SHARKSSL_ENABLE_CSR_SIGNING || SHARKSSL_ENABLE_SIGNER_CHAIN)
+/** A borrowed DER certificate and its actual byte length. */
+typedef struct SharkSslCertDER
+{
+   const U8 *data;
+   U16 length;
+} SharkSslCertDER;
+#endif
+
+#if SHARKSSL_ENABLE_SIGNER_CHAIN
+#define SHARKSSL_SIGNER_CHAIN_MAX_DEPTH          8
+#define SHARKSSL_SIGNER_CHAIN_MAX_INTERMEDIATES  32
+
+/**
+ * Build a path from signer through unordered, untrusted intermediates to a
+ * self-issued CA in trustedRoots. Only the caller's local roots can terminate
+ * the path. Root trust comes from the keyring.
+ * utcNow is a NUL-terminated YYYYMMDDHHMMSS UTC verification time.
+ * Set codeSigning to 1 to require the signer's codeSigning EKU and, when
+ * present, digitalSignature KU. Every CA with an EKU must allow codeSigning.
+ * Set it to 0 for path validation without an application-purpose check.
+ *
+ * Returns the number of certificates on success. path receives borrowed DER
+ * views in signer-to-root order, including the selected local root. Keep the
+ * input DER alive while using the result. A negative return leaves path
+ * untouched. pathCapacity counts entries. Use a separate output array.
+ *
+ * This offline profile requires an end-entity signer. It accepts X.509 v3
+ * certificates up to 32767 bytes, exact DER name matches and enabled SHA-2
+ * certificate signatures. It checks validity, CA constraints, key usage and
+ * authority key identifiers. Certificates requiring name-constraint or
+ * certificate-policy processing are rejected. Supply at most 32
+ * intermediates. Paths contain up to eight certificates and the
+ * search permits 128 signature checks. Revocation and CMS signature checks
+ * belong to the caller.
+ */
+SHARKSSL_API int SharkSslCert_verifySignerChain(const SharkSslCertDER *signer, const SharkSslCertDER *intermediates, const SharkSslCertDER *trustedRoots, const char *utcNow, SharkSslCertDER *path, U16 intermediateCount, U16 rootCount, U16 pathCapacity, U8 codeSigning);
 #endif
 
 #if (SHARKSSL_ENABLE_CSR_SIGNING)
@@ -79,13 +118,6 @@ typedef struct SharkSslCertProfile
    U16 pathLenConstraint;
    U8 type;
 } SharkSslCertProfile;
-
-/** One bounded DER certificate; a chain runs from operational CA to root. */
-typedef struct SharkSslCertDER
-{
-   const U8 *data;
-   U16 length;
-} SharkSslCertDER;
 
 /**
  * Validate an imported CA chain before enabling its issuing key. chain[0]

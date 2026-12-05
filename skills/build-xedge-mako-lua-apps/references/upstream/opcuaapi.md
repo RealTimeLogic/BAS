@@ -188,8 +188,8 @@ Built with [Sphinx](https://www.sphinx-doc.org/) using a [theme](https://github.
 - <a href="logging.html" class="reference internal">Logging subsystem</a>
 - <a href="secure_policy.html" class="reference internal">Secure Policy</a>
 - <a href="#" class="current reference internal">Application Certificate</a>
-  - <a href="#creating-certificate-with-xlua" class="reference internal">Creating certificate with xlua</a>
-  - <a href="#creating-openssl-certificate" class="reference internal">Creating OpenSSL certificate</a>
+  - <a href="#creating-a-certificate-with-mako" class="reference internal">Creating a certificate with Mako</a>
+  - <a href="#creating-a-certificate-with-openssl" class="reference internal">Creating a certificate with OpenSSL</a>
 - <a href="types.html" class="reference internal">Data Types</a>
 - <a href="interoperability_notes.html" class="reference internal">OPC UA interoperability notes</a>
 
@@ -223,63 +223,85 @@ Built with [Sphinx](https://www.sphinx-doc.org/) using a [theme](https://github.
 
 # Application Certificate<a href="#application-certificate" class="headerlink" title="Link to this heading"></a>
 
-OPC UA applications use certificates to store the public keys needed for asymmetric cryptography operations. All security protocols use X.509 v3 certificates (see X.509 v3) encoded using the DER format (see X690). The server certificate and client certificate are used in the abstract OpenSecureChannel service.
+OPC UA applications use X.509 v3 certificates to identify themselves and provide public keys for secure communication. Each application certificate must contain exactly one URI Subject Alternative Name (SAN) equal to its <span class="pre">`applicationUri`</span>. Server certificates must also contain a DNS name or static IP address identifying the server; client certificates do not require one.
+
+The subject Common Name identifies the application. The helpers below use <span class="pre">`applicationName`</span> for this field. See <a href="https://reference.opcfoundation.org/specs/OPC-10000-6/6.2.2" class="reference external">OPC UA Part 6, section 6.2.2</a> for the full certificate requirements.
 
 <div class="admonition note">
 
 Note
 
-See the tutorial <a href="https://realtimelogic.com/articles/Certificate-Management-for-Embedded-Systems" class="reference external">An Introduction to Public Key Infrastructure</a> if you are new to X.509 certificate management.
+See <a href="https://realtimelogic.com/articles/Certificate-Management-for-Embedded-Systems" class="reference external">An Introduction to Public Key Infrastructure</a> for an introduction to certificate management.
 
 </div>
 
-The OPC UA Application Instance certificate **must include a URI** in the SubjectAltNames along with a hostname. The Application URI is used during the opening of a secure channel and checked to ensure it is present in the application certificate. Without this, the certificate will be rejected.
+<div id="creating-a-certificate-with-mako" class="section">
 
-<div id="creating-certificate-with-xlua" class="section">
+## Creating a certificate with Mako<a href="#creating-a-certificate-with-mako" class="headerlink" title="Link to this heading"></a>
 
-## Creating certificate with xlua<a href="#creating-certificate-with-xlua" class="headerlink" title="Link to this heading"></a>
+Import <span class="pre">`opcua.init`</span> to generate example self-signed certificates:
 
-The following shows how to create a certificate programmatically:
+| Function                                        | Arguments                                                                                                                      | Requested SANs |
+|-------------------------------------------------|--------------------------------------------------------------------------------------------------------------------------------|----------------|
+| <span class="pre">`genClientCertificate`</span> | <span class="pre">`applicationName,`</span>` `<span class="pre">`applicationUri`</span>                                        | URI only       |
+| <span class="pre">`genServerCertificate`</span> | <span class="pre">`hostname,`</span>` `<span class="pre">`applicationName,`</span>` `<span class="pre">`applicationUri`</span> | DNS and URI    |
+
+<span class="caption-text">Certificate generators</span><a href="#id1" class="headerlink" title="Link to this table"></a>
+
+Both functions return the application certificate and private key as PEM strings, or raise an error if generation fails. They request RSA-2048 keys, SHA-256 signatures, a validity start one day before the current UTC time, and a fixed 3,650-day lifetime from the current time. The server helper requires a nonempty hostname.
+
+The example uses the server generator:
 
 <div class="highlight-lua notranslate">
 
 <div class="highlight">
 
-    local ua = require("opcua.api")
+    local init = require("opcua.init")
     local hostname = "localhost"
+    local applicationName = "RealTimeLogic OPC UA Server"
     local applicationUri = "urn:localhost:RealTimeLogic"
 
     print("generating private key")
-    local basic128rsa15Cert, basic128rsa15Key = ua.Init.genServerCertificate(hostname, applicationUri)
+    local certificate, key = init.genServerCertificate(hostname, applicationName, applicationUri)
 
-    print(basic128rsa15Key)
-    print(basic128rsa15Cert)
-
-</div>
+    print(key)
+    print(certificate)
 
 </div>
 
-<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/create_certificate_basic128rsa15.lua" class="reference external">Full source</a>
+</div>
 
-The following command will execute the script that will print out the private key and self-signed certificate:
+<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/create_certificate_aes128_rsa_oaep.lua" class="example-link reference download external" rel="noopener noreferrer" target="_blank"><span class="xref example">Full source</span></a>
+
+Run it with:
 
 <div class="highlight-sh notranslate">
 
 <div class="highlight">
 
-    xlua create_certificate_basic128rsa15.lua
+    mako create_certificate_aes128_rsa_oaep.lua
 
 </div>
 
 </div>
 
+The script prints the private key and certificate for inspection. These helpers are examples; applications can supply their own certificates and private keys.
+
+<div class="admonition important">
+
+Important
+
+The helpers require Mako signing profiles <span class="pre">`opcuaClient`</span> and <span class="pre">`opcuaServer`</span> with self-signing support. They sign with the application’s own key and create no CA certificate. The resulting application certificate has <span class="pre">`CA:FALSE`</span> and includes <span class="pre">`keyCertSign`</span> for self-signing. They approve only the requested application URI and, for servers, hostname. Peers must trust the application certificate directly. Signing errors are reported before initialization writes files. The example subject uses organization <span class="pre">`RealTimeLogic`</span>. See the <a href="https://realtimelogic.com/ba/doc/en/lua/auxlua.html#ba_create_certificate" class="reference external">Mako certificate API</a>.
+
 </div>
 
-<div id="creating-openssl-certificate" class="section">
+</div>
 
-## Creating OpenSSL certificate<a href="#creating-openssl-certificate" class="headerlink" title="Link to this heading"></a>
+<div id="creating-a-certificate-with-openssl" class="section">
 
-To create an SSL certificate, you need to create a configuration file. The uniqueness of OPC UA certificate creation is that SubjectAltNames contains a URI extension specifying the Application URI, which clients use to validate the peer application.
+## Creating a certificate with OpenSSL<a href="#creating-a-certificate-with-openssl" class="headerlink" title="Link to this heading"></a>
+
+Save this server example as <span class="pre">`aes128_rsa_oaep.conf`</span>. For a client certificate, use <span class="pre">`extendedKeyUsage`</span>` `<span class="pre">`=`</span>` `<span class="pre">`clientAuth`</span> and omit <span class="pre">`DNS.1`</span>. Set the subject and SAN values to identify your application and server.
 
 <div class="highlight-ini notranslate">
 
@@ -289,39 +311,40 @@ To create an SSL certificate, you need to create a configuration file. The uniqu
     default_bits = 2048
     prompt = no
     default_md = sha256
-    encrypt_key = no
-    x509_extensions = v3_req
     distinguished_name = dn
+    x509_extensions = v3_req
 
     [dn]
-    C = US
-    ST = Washington
-    L = NY
-    O = RealTimeLogic
-    emailAddress = example@email.com
-    CN = localhost
+    O = Example Organization
+    CN = Example OPC UA Server
 
     [v3_req]
-    subjectAltName = URI:urn:localhost:RealTimeLogic
+    basicConstraints = critical,CA:FALSE
+    keyUsage = critical,digitalSignature,nonRepudiation,keyEncipherment,dataEncipherment,keyCertSign
+    extendedKeyUsage = serverAuth,clientAuth
+    subjectAltName = @alt_names
 
     [alt_names]
+    URI.1 = urn:localhost:RealTimeLogic
     DNS.1 = localhost
 
 </div>
 
 </div>
 
-The following OpenSSL command will generate an OPCUA Application Certificate that can be used with the basic128rsa15 security policy.
+Generate a self-signed RSA application certificate suitable for the <span class="pre">`Aes128_Sha256_RsaOaep`</span> security policy:
 
 <div class="highlight-sh notranslate">
 
 <div class="highlight">
 
-    openssl req -config basic128rsa15.conf -newkey rsa -x509 -days 365 -keyout basic128rsa15_server.key -out basic128rsa15_client.pem
+    openssl req -config aes128_rsa_oaep.conf -newkey rsa:2048 -sha256 -x509 -days 365 -nodes -keyout aes128_rsa_oaep.key -out aes128_rsa_oaep.pem
 
 </div>
 
 </div>
+
+This writes an unencrypted example private key. The peer application must be configured to trust the certificate.
 
 </div>
 
@@ -386,6 +409,7 @@ Built with [Sphinx](https://www.sphinx-doc.org/) using a [theme](https://github.
   - <a href="authentication.html" class="reference internal">Client Authentication</a>
   - <a href="browsing.html" class="reference internal">Address Space Browsing</a>
   - <a href="read_write_data.html" class="reference internal">Reading and Writing Data</a>
+  - <a href="subscriptions.html" class="reference internal">Subscriptions and Monitored Items</a>
   - <a href="#" class="current reference internal">Adding Nodes</a>
     - <a href="#node-attributes" class="reference internal">Node attributes</a>
     - <a href="#folder-and-variable-nodes" class="reference internal">Folder and Variable nodes</a>
@@ -396,7 +420,7 @@ Built with [Sphinx](https://www.sphinx-doc.org/) using a [theme](https://github.
     - <a href="#object-nodeattributes" class="reference internal">Object NodeAttributes</a>
       - <a href="#object-nodeattributes-example" class="reference internal">Object NodeAttributes example</a>
   - <a href="http_client.html" class="reference internal">HTTP Client</a>
-  - <a href="init.html" class="reference internal">OPC UA Project Code Generator</a>
+  - <a href="init.html" class="reference internal">OPC UA Client Project Code Generator</a>
   - <a href="client_api.html" class="reference internal">Client API</a>
 - <a href="../server/index.html" class="reference internal">Server</a>
 - <a href="../pubsub/index.html" class="reference internal">Publish Subscribe API</a>
@@ -552,7 +576,7 @@ A Variable in OPC-UA is a node in the address space with a set of predefined att
 >
 > </div>
 >
-> <a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/client/client_add_nodes.lua" class="reference external">Full source</a>
+> <a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/client/client_add_nodes.lua" class="example-link reference download external" rel="noopener noreferrer" target="_blank"><span class="xref example">Full source</span></a>
 >
 > </div>
 
@@ -663,7 +687,7 @@ Event notifier.
 
 <div class="rst-footer-buttons" role="navigation" aria-label="Footer">
 
-<a href="read_write_data.html" class="btn btn-neutral float-left" accesskey="p" rel="prev" title="Reading and Writing Data"><span class="fa fa-arrow-circle-left" aria-hidden="true"></span> Previous</a> <a href="http_client.html" class="btn btn-neutral float-right" accesskey="n" rel="next" title="HTTP Client">Next <span class="fa fa-arrow-circle-right" aria-hidden="true"></span></a>
+<a href="subscriptions.html" class="btn btn-neutral float-left" accesskey="p" rel="prev" title="Subscriptions and Monitored Items"><span class="fa fa-arrow-circle-left" aria-hidden="true"></span> Previous</a> <a href="http_client.html" class="btn btn-neutral float-right" accesskey="n" rel="next" title="HTTP Client">Next <span class="fa fa-arrow-circle-right" aria-hidden="true"></span></a>
 
 </div>
 
@@ -721,9 +745,10 @@ Built with [Sphinx](https://www.sphinx-doc.org/) using a [theme](https://github.
     - <a href="#jwt-oauth2-azure" class="reference internal">JWT, OAuth2, Azure</a>
   - <a href="browsing.html" class="reference internal">Address Space Browsing</a>
   - <a href="read_write_data.html" class="reference internal">Reading and Writing Data</a>
+  - <a href="subscriptions.html" class="reference internal">Subscriptions and Monitored Items</a>
   - <a href="adding_nodes.html" class="reference internal">Adding Nodes</a>
   - <a href="http_client.html" class="reference internal">HTTP Client</a>
-  - <a href="init.html" class="reference internal">OPC UA Project Code Generator</a>
+  - <a href="init.html" class="reference internal">OPC UA Client Project Code Generator</a>
   - <a href="client_api.html" class="reference internal">Client API</a>
 - <a href="../server/index.html" class="reference internal">Server</a>
 - <a href="../pubsub/index.html" class="reference internal">Publish Subscribe API</a>
@@ -808,7 +833,7 @@ After opening a secure channel, the client needs to create a session. The client
 
 </div>
 
-<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/client/client_auth_username.lua" class="reference external">Full source</a>
+<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/client/client_auth_username.lua" class="example-link reference download external" rel="noopener noreferrer" target="_blank"><span class="xref example">Full source</span></a>
 
 Each token policy contains several fields. These fields are common to all policy types:
 
@@ -859,7 +884,7 @@ You can pass the identifier of the anonymous policy, which is taken from the res
 
 </div>
 
-<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/client/client_auth_anonymous.lua" class="reference external">Full source</a>
+<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/client/client_auth_anonymous.lua" class="example-link reference download external" rel="noopener noreferrer" target="_blank"><span class="xref example">Full source</span></a>
 
 </div>
 
@@ -916,7 +941,7 @@ The following example demonstrates how to authenticate with a server using a use
 
 </div>
 
-<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/client/client_auth_username.lua" class="reference external">Full source</a>
+<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/client/client_auth_username.lua" class="example-link reference download external" rel="noopener noreferrer" target="_blank"><span class="xref example">Full source</span></a>
 
 </div>
 
@@ -980,7 +1005,7 @@ The following example shows how to authenticate using a certificate:
 
 </div>
 
-<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/client/client_auth_x509.lua" class="reference external">Full source</a>
+<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/client/client_auth_x509.lua" class="example-link reference download external" rel="noopener noreferrer" target="_blank"><span class="xref example">Full source</span></a>
 
 </div>
 
@@ -1043,7 +1068,7 @@ The following example shows how to authenticate with issued token:
 
 </div>
 
-<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/client/client_auth_issued_token.lua" class="reference external">Full source</a>
+<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/client/client_auth_issued_token.lua" class="example-link reference download external" rel="noopener noreferrer" target="_blank"><span class="xref example">Full source</span></a>
 
 </div>
 
@@ -1110,9 +1135,10 @@ Built with [Sphinx](https://www.sphinx-doc.org/) using a [theme](https://github.
     - <a href="#browsing-by-string-nodeid" class="reference internal">Browsing by String NodeID</a>
     - <a href="#detailed-parameters" class="reference internal">Detailed Parameters</a>
   - <a href="read_write_data.html" class="reference internal">Reading and Writing Data</a>
+  - <a href="subscriptions.html" class="reference internal">Subscriptions and Monitored Items</a>
   - <a href="adding_nodes.html" class="reference internal">Adding Nodes</a>
   - <a href="http_client.html" class="reference internal">HTTP Client</a>
-  - <a href="init.html" class="reference internal">OPC UA Project Code Generator</a>
+  - <a href="init.html" class="reference internal">OPC UA Client Project Code Generator</a>
   - <a href="client_api.html" class="reference internal">Client API</a>
 - <a href="../server/index.html" class="reference internal">Server</a>
 - <a href="../pubsub/index.html" class="reference internal">Publish Subscribe API</a>
@@ -1186,7 +1212,7 @@ To browse a single node, you need to pass a string with node ID into the browse 
 
 </div>
 
-<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/client/client_browse.lua" class="reference external">Full source</a>
+<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/client/client_browse.lua" class="example-link reference download external" rel="noopener noreferrer" target="_blank"><span class="xref example">Full source</span></a>
 
 To browse several nodes at once, you can pass an array of nodeIDs as follows:
 
@@ -1201,7 +1227,7 @@ To browse several nodes at once, you can pass an array of nodeIDs as follows:
 
 </div>
 
-<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/client/client_browse.lua" class="reference external">Full source</a>
+<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/client/client_browse.lua" class="example-link reference download external" rel="noopener noreferrer" target="_blank"><span class="xref example">Full source</span></a>
 
 Browsing a node by ID sends a request to the server with the following parameters:
 
@@ -1266,7 +1292,7 @@ For special cases, you can manually set the <a href="../types.html#browseparamet
 
 </div>
 
-<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/client/client_browse.lua" class="reference external">Full source</a>
+<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/client/client_browse.lua" class="example-link reference download external" rel="noopener noreferrer" target="_blank"><span class="xref example">Full source</span></a>
 
 </div>
 
@@ -1331,9 +1357,10 @@ Built with [Sphinx](https://www.sphinx-doc.org/) using a [theme](https://github.
   - <a href="authentication.html" class="reference internal">Client Authentication</a>
   - <a href="browsing.html" class="reference internal">Address Space Browsing</a>
   - <a href="read_write_data.html" class="reference internal">Reading and Writing Data</a>
+  - <a href="subscriptions.html" class="reference internal">Subscriptions and Monitored Items</a>
   - <a href="adding_nodes.html" class="reference internal">Adding Nodes</a>
   - <a href="http_client.html" class="reference internal">HTTP Client</a>
-  - <a href="init.html" class="reference internal">OPC UA Project Code Generator</a>
+  - <a href="init.html" class="reference internal">OPC UA Client Project Code Generator</a>
   - <a href="#" class="current reference internal">Client API</a>
     - <a href="#constructor" class="reference internal">Constructor</a>
       - <a href="#ua.newClient" class="reference internal"><span class="pre"><code class="docutils literal notranslate">ua.newClient()</code></span></a>
@@ -1350,6 +1377,15 @@ Built with [Sphinx](https://www.sphinx-doc.org/) using a [theme](https://github.
     - <a href="#client-addnodes" class="reference internal">client:addNodes</a>
     - <a href="#client-translatebrowsepaths" class="reference internal">client:translateBrowsePaths</a>
     - <a href="#client-createsubscription" class="reference internal">client:createSubscription</a>
+    - <a href="#client-modifysubscription" class="reference internal">client:modifySubscription</a>
+    - <a href="#client-deletesubscriptions" class="reference internal">client:deleteSubscriptions</a>
+    - <a href="#client-setpublishingmode" class="reference internal">client:setPublishingMode</a>
+    - <a href="#client-createmonitoreditems" class="reference internal">client:createMonitoredItems</a>
+    - <a href="#client-modifymonitoreditems" class="reference internal">client:modifyMonitoredItems</a>
+    - <a href="#client-setmonitoringmode" class="reference internal">client:setMonitoringMode</a>
+    - <a href="#client-deletemonitoreditems" class="reference internal">client:deleteMonitoredItems</a>
+    - <a href="#client-publish" class="reference internal">client:publish</a>
+    - <a href="#client-republish" class="reference internal">client:republish</a>
     - <a href="#client-call" class="reference internal">client:call</a>
     - <a href="#client-renewsecurechannel" class="reference internal">client:renewSecureChannel</a>
     - <a href="#client-checksecurechannel" class="reference internal">client:checkSecureChannel</a>
@@ -1441,7 +1477,7 @@ Example:
 
 </div>
 
-<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/client/client_connect.lua" class="reference external">Full source</a>
+<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/client/client_connect.lua" class="example-link reference download external" rel="noopener noreferrer" target="_blank"><span class="xref example">Full source</span></a>
 
 <div id="client-configuration-table" class="section">
 
@@ -1490,7 +1526,7 @@ Example:
 
 </div>
 
-<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/client/client_connect.lua" class="reference external">Full source</a>
+<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/client/client_connect.lua" class="example-link reference download external" rel="noopener noreferrer" target="_blank"><span class="xref example">Full source</span></a>
 
 </div>
 
@@ -1565,7 +1601,7 @@ Example:
 
 </div>
 
-<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/client/client_connect_callback.lua" class="reference external">Full source</a>
+<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/client/client_connect_callback.lua" class="example-link reference download external" rel="noopener noreferrer" target="_blank"><span class="xref example">Full source</span></a>
 
 Example without callback:
 
@@ -1587,7 +1623,7 @@ Example without callback:
 
 </div>
 
-<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/client/client_connect.lua" class="reference external">Full source</a>
+<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/client/client_connect.lua" class="example-link reference download external" rel="noopener noreferrer" target="_blank"><span class="xref example">Full source</span></a>
 
 Example of connecting to server over HTTP and with JSON encoding:
 
@@ -1606,7 +1642,7 @@ Example of connecting to server over HTTP and with JSON encoding:
 
 </div>
 
-<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/client/client_connect_https_json.lua" class="reference external">Full source</a>
+<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/client/client_connect_https_json.lua" class="example-link reference download external" rel="noopener noreferrer" target="_blank"><span class="xref example">Full source</span></a>
 
 </div>
 
@@ -1673,7 +1709,7 @@ Callback example:
 
 </div>
 
-<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/client/client_open_secure_channel_callback.lua" class="reference external">Full source</a>
+<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/client/client_open_secure_channel_callback.lua" class="example-link reference download external" rel="noopener noreferrer" target="_blank"><span class="xref example">Full source</span></a>
 
 Blocking example (no callback):
 
@@ -1692,7 +1728,7 @@ Blocking example (no callback):
 
 </div>
 
-<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/client/client_open_secure_channel.lua" class="reference external">Full source</a>
+<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/client/client_open_secure_channel.lua" class="example-link reference download external" rel="noopener noreferrer" target="_blank"><span class="xref example">Full source</span></a>
 
 </div>
 
@@ -1757,7 +1793,7 @@ Example:
 
 </div>
 
-<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/client/client_find_servers.lua" class="reference external">Full source</a>
+<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/client/client_find_servers.lua" class="example-link reference download external" rel="noopener noreferrer" target="_blank"><span class="xref example">Full source</span></a>
 
 </div>
 
@@ -1816,7 +1852,7 @@ Example:
 
 </div>
 
-<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/client/client_get_endpoints.lua" class="reference external">Full source</a>
+<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/client/client_get_endpoints.lua" class="example-link reference download external" rel="noopener noreferrer" target="_blank"><span class="xref example">Full source</span></a>
 
 </div>
 
@@ -1888,7 +1924,7 @@ Example:
 
 </div>
 
-<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/client/client_create_session.lua" class="reference external">Full source</a>
+<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/client/client_create_session.lua" class="example-link reference download external" rel="noopener noreferrer" target="_blank"><span class="xref example">Full source</span></a>
 
 </div>
 
@@ -1939,7 +1975,7 @@ Example:
 
 </div>
 
-<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/client/client_create_session.lua" class="reference external">Full source</a>
+<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/client/client_create_session.lua" class="example-link reference download external" rel="noopener noreferrer" target="_blank"><span class="xref example">Full source</span></a>
 
 </div>
 
@@ -1992,7 +2028,7 @@ Example:
 
 </div>
 
-<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/client/client_browse.lua" class="reference external">Full source</a>
+<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/client/client_browse.lua" class="example-link reference download external" rel="noopener noreferrer" target="_blank"><span class="xref example">Full source</span></a>
 
 </div>
 
@@ -2045,7 +2081,7 @@ Example:
 
 </div>
 
-<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/client/client_read.lua" class="reference external">Full source</a>
+<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/client/client_read.lua" class="example-link reference download external" rel="noopener noreferrer" target="_blank"><span class="xref example">Full source</span></a>
 
 </div>
 
@@ -2111,7 +2147,7 @@ Example:
 
 </div>
 
-<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/client/client_write.lua" class="reference external">Full source</a>
+<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/client/client_write.lua" class="example-link reference download external" rel="noopener noreferrer" target="_blank"><span class="xref example">Full source</span></a>
 
 </div>
 
@@ -2164,7 +2200,7 @@ Example:
 
 </div>
 
-<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/client/client_add_nodes.lua" class="reference external">Full source</a>
+<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/client/client_add_nodes.lua" class="example-link reference download external" rel="noopener noreferrer" target="_blank"><span class="xref example">Full source</span></a>
 
 </div>
 
@@ -2194,13 +2230,513 @@ Create a subscription on the active session.
 
 <span class="sig-name descname"><span class="pre">client:createSubscription(params\[,</span> <span class="pre">msgCallback\])</span></span>  
 Params<span class="colon">:</span>  
-(table) CreateSubscription request parameters.
+(table)
+
+**RequestedPublishingInterval** (Double)  
+Requested publishing interval in milliseconds. The Server returns the interval it can support in <a href="#create-subscription-revised-publishing-interval" class="reference internal"><span class="std std-ref">RevisedPublishingInterval</span></a>.
+
+**RequestedLifetimeCount** (UInt32)  
+Requested number of publishing cycles without an available Publish request before the Subscription expires. The Server returns the supported value in <a href="#create-subscription-revised-lifetime-count" class="reference internal"><span class="std std-ref">RevisedLifetimeCount</span></a>.
+
+**RequestedMaxKeepAliveCount** (UInt32)  
+Requested maximum number of publishing cycles without a notification before the Server sends a keep-alive. The Server returns the supported value in <a href="#create-subscription-revised-keep-alive-count" class="reference internal"><span class="std std-ref">RevisedMaxKeepAliveCount</span></a>.
+
+**MaxNotificationsPerPublish** (UInt32)  
+Maximum notifications to return in one Publish response. <span class="pre">`0`</span> requests no limit.
+
+**PublishingEnabled** (boolean)  
+<span class="pre">`true`</span> to publish queued notifications. <span class="pre">`false`</span> creates the Subscription with publishing disabled.
+
+**Priority** (Byte)  
+Relative publishing priority when several Subscriptions are ready. <span class="pre">`0`</span> is the lowest priority.
 
 MsgCallback<span class="colon">:</span>  
 <a href="#message-callback" class="reference internal">Message callback</a>
 
 Returns<span class="colon">:</span>  
-CreateSubscription response, error
+**Response, error**
+
+The response table:
+
+> <div>
+>
+> **ResponseHeader** (<a href="../types.html#response-header-type" class="reference internal"><span class="std std-ref">ResponseHeader</span></a>)  
+> Service-level status and diagnostic information.
+>
+> **SubscriptionId** (UInt32)  
+> Server-assigned identifier used by subsequent Subscription and MonitoredItem calls.
+>
+> <!-- -->
+>
+> **RevisedPublishingInterval** (Double)  
+> Publishing interval selected by the Server, in milliseconds.
+>
+> <!-- -->
+>
+> **RevisedLifetimeCount** (UInt32)  
+> Lifetime count selected by the Server.
+>
+> <!-- -->
+>
+> **RevisedMaxKeepAliveCount** (UInt32)  
+> Keep-alive count selected by the Server.
+>
+> </div>
+
+<span class="pre">`error`</span> is <span class="pre">`nil`</span> on success. A service-level failure is returned as an OPC UA StatusCode in <span class="pre">`error`</span>.
+
+</div>
+
+<div id="client-modifysubscription" class="section">
+
+## client:modifySubscription<a href="#client-modifysubscription" class="headerlink" title="Link to this heading"></a>
+
+Modify the publishing parameters of an existing Subscription.
+
+<span class="sig-name descname"><span class="pre">client:modifySubscription(params\[,</span> <span class="pre">msgCallback\])</span></span>  
+Params<span class="colon">:</span>  
+(table)
+
+**SubscriptionId** (UInt32)  
+Identifier returned by <a href="#client-createsubscription" class="reference internal"><span class="std std-ref">createSubscription</span></a>.
+
+**RequestedPublishingInterval** (Double)  
+New requested publishing interval in milliseconds.
+
+**RequestedLifetimeCount** (UInt32)  
+New requested lifetime count in publishing cycles.
+
+**RequestedMaxKeepAliveCount** (UInt32)  
+New requested keep-alive count in publishing cycles.
+
+**MaxNotificationsPerPublish** (UInt32)  
+New maximum notifications per Publish response. <span class="pre">`0`</span> requests no limit.
+
+**Priority** (Byte)  
+New relative publishing priority.
+
+MsgCallback<span class="colon">:</span>  
+<a href="#message-callback" class="reference internal">Message callback</a>
+
+Returns<span class="colon">:</span>  
+Response table and error. The response contains:
+
+**ResponseHeader** (<a href="../types.html#response-header-type" class="reference internal"><span class="std std-ref">ResponseHeader</span></a>)  
+Service-level status and diagnostic information.
+
+**RevisedPublishingInterval** (Double)  
+Publishing interval selected by the Server, in milliseconds.
+
+**RevisedLifetimeCount** (UInt32)  
+Lifetime count selected by the Server.
+
+**RevisedMaxKeepAliveCount** (UInt32)  
+Keep-alive count selected by the Server.
+
+<span class="pre">`error`</span> is <span class="pre">`nil`</span> on success or contains a service-level StatusCode.
+
+</div>
+
+<div id="client-deletesubscriptions" class="section">
+
+## client:deleteSubscriptions<a href="#client-deletesubscriptions" class="headerlink" title="Link to this heading"></a>
+
+Delete one or more Subscriptions from the active Session.
+
+<span class="sig-name descname"><span class="pre">client:deleteSubscriptions(subscriptionId</span> <span class="pre">\|</span> <span class="pre">subscriptionIds\[,</span> <span class="pre">msgCallback\])</span></span>  
+SubscriptionId<span class="colon">:</span>  
+(UInt32) Identifier of one Subscription to delete.
+
+SubscriptionIds<span class="colon">:</span>  
+(UInt32 array) Identifiers of multiple Subscriptions to delete.
+
+MsgCallback<span class="colon">:</span>  
+<a href="#message-callback" class="reference internal">Message callback</a>
+
+Returns<span class="colon">:</span>  
+Response table and error. The response contains:
+
+**ResponseHeader** (<a href="../types.html#response-header-type" class="reference internal"><span class="std std-ref">ResponseHeader</span></a>)  
+Service-level status and diagnostic information.
+
+**Results\[\]** (<a href="../types.html#statuscode" class="reference internal"><span class="std std-ref">StatusCode</span></a> array)  
+One StatusCode for the single <span class="pre">`subscriptionId`</span>, or one for each entry in <span class="pre">`subscriptionIds`</span> in the same order. A result can fail even when the service call succeeds.
+
+**DiagnosticInfos\[\]** (array)  
+Optional diagnostic information corresponding to <span class="pre">`Results`</span>.
+
+<span class="pre">`error`</span> is <span class="pre">`nil`</span> on success or contains a service-level StatusCode.
+
+</div>
+
+<div id="client-setpublishingmode" class="section">
+
+## client:setPublishingMode<a href="#client-setpublishingmode" class="headerlink" title="Link to this heading"></a>
+
+Enable or disable publishing for one or more Subscriptions.
+
+<span class="sig-name descname"><span class="pre">client:setPublishingMode(params\[,</span> <span class="pre">msgCallback\])</span></span>  
+Params<span class="colon">:</span>  
+(table)
+
+**PublishingEnabled** (boolean)  
+<span class="pre">`true`</span> to enable publishing or <span class="pre">`false`</span> to stop publishing queued notifications. Sampling is not disabled.
+
+**SubscriptionIds\[\]** (UInt32 array)  
+Identifiers of the Subscriptions to update.
+
+MsgCallback<span class="colon">:</span>  
+<a href="#message-callback" class="reference internal">Message callback</a>
+
+Returns<span class="colon">:</span>  
+Response table and error. The response contains:
+
+**ResponseHeader** (<a href="../types.html#response-header-type" class="reference internal"><span class="std std-ref">ResponseHeader</span></a>)  
+Service-level status and diagnostic information.
+
+**Results\[\]** (<a href="../types.html#statuscode" class="reference internal"><span class="std std-ref">StatusCode</span></a> array)  
+One StatusCode for each requested SubscriptionId, in the same order.
+
+**DiagnosticInfos\[\]** (array)  
+Optional diagnostic information corresponding to <span class="pre">`Results`</span>.
+
+<span class="pre">`error`</span> is <span class="pre">`nil`</span> on success or contains a service-level StatusCode.
+
+</div>
+
+<div id="client-createmonitoreditems" class="section">
+
+## client:createMonitoredItems<a href="#client-createmonitoreditems" class="headerlink" title="Link to this heading"></a>
+
+Create one or more MonitoredItems in a Subscription.
+
+<span class="sig-name descname"><span class="pre">client:createMonitoredItems(params\[,</span> <span class="pre">msgCallback\])</span></span>  
+Params<span class="colon">:</span>  
+(table)
+
+**SubscriptionId** (UInt32)  
+Identifier of the Subscription that will own the MonitoredItems.
+
+**TimestampsToReturn** (<a href="../types.html#timestamps-to-return-type" class="reference internal"><span class="std std-ref">TimestampsToReturn</span></a>)  
+Timestamps requested in returned DataValues. Use <span class="pre">`Source`</span>, <span class="pre">`Server`</span>, <span class="pre">`Both`</span>, or <span class="pre">`Neither`</span>.
+
+**ItemsToCreate\[\]** (array)  
+MonitoredItems to create. Each element contains the following fields.
+
+**ItemToMonitor** (table)  
+Node and Attribute to monitor.
+
+**NodeId** (<a href="../types.html#node-id-type" class="reference internal"><span class="std std-ref">NodeId</span></a>)  
+Identifier of the Node to monitor.
+
+**AttributeId** (<a href="read_write_data.html#attribute" class="reference internal"><span class="std std-ref">Node Attribute</span></a>)  
+Attribute to sample, normally <span class="pre">`ua.AttributeId.Value`</span>.
+
+**IndexRange** (string, optional)  
+Numeric range within an array value. The default is an empty string, which selects the complete value.
+
+**DataEncoding** (<a href="../types.html#qualified-name-type" class="reference internal"><span class="std std-ref">QualifiedName</span></a>, optional)  
+Requested data encoding. Omit it to use the default encoding.
+
+**MonitoringMode** (<a href="../types.html#monitoring-mode-type" class="reference internal"><span class="std std-ref">MonitoringMode</span></a>)  
+Initial mode: <span class="pre">`Disabled`</span>, <span class="pre">`Sampling`</span>, or <span class="pre">`Reporting`</span>.
+
+**RequestedParameters** (table)  
+Requested sampling, filter, and queue parameters.
+
+**ClientHandle** (UInt32)  
+Application-defined identifier returned in every data-change notification for this MonitoredItem.
+
+**SamplingInterval** (Double)  
+Requested sampling interval in milliseconds. <span class="pre">`0`</span> requests the fastest practical sampling. A negative value requests the Subscription publishing interval.
+
+**Filter** (<a href="../types.html#extension-object-type" class="reference internal"><span class="std std-ref">ExtensionObject</span></a>, optional)  
+Monitoring filter. When omitted, the Client sends a null filter and the default StatusValue trigger is used. A DataChangeFilter uses <span class="pre">`TypeId`</span>` `<span class="pre">`=`</span>` `<span class="pre">`"i=724"`</span> and a <span class="pre">`Body`</span> with these fields:
+
+**Trigger** (<a href="../types.html#data-change-trigger-type" class="reference internal"><span class="std std-ref">DataChangeTrigger</span></a>)  
+<span class="pre">`Status`</span>, <span class="pre">`StatusValue`</span>, or <span class="pre">`StatusValueTimestamp`</span> selects which changes produce notifications.
+
+**DeadbandType** (<a href="../types.html#deadband-type" class="reference internal"><span class="std std-ref">DeadbandType</span></a>)  
+<span class="pre">`None`</span>, <span class="pre">`Absolute`</span>, or <span class="pre">`Percent`</span> selects how value changes are filtered. The compact Server does not support percent deadband.
+
+**DeadbandValue** (Double)  
+Absolute value difference or percentage required to produce a notification. It is ignored when <span class="pre">`DeadbandType`</span> is <span class="pre">`None`</span>.
+
+**QueueSize** (UInt32)  
+Requested number of notifications retained for this item.
+
+**DiscardOldest** (boolean)  
+When the queue is full, <span class="pre">`true`</span> discards its oldest value; <span class="pre">`false`</span> discards the newest value.
+
+MsgCallback<span class="colon">:</span>  
+<a href="#message-callback" class="reference internal">Message callback</a>
+
+Returns<span class="colon">:</span>  
+Response table and error. The response contains:
+
+**ResponseHeader** (<a href="../types.html#response-header-type" class="reference internal"><span class="std std-ref">ResponseHeader</span></a>)  
+Service-level status and diagnostic information.
+
+**Results\[\]** (array)  
+One result for each entry in <a href="#create-monitored-items-items-to-create" class="reference internal"><span class="std std-ref">ItemsToCreate</span></a>, in the same order.
+
+**StatusCode** (<a href="../types.html#statuscode" class="reference internal"><span class="std std-ref">StatusCode</span></a>)  
+Result of creating this MonitoredItem.
+
+**MonitoredItemId** (UInt32)  
+Server-assigned identifier for the corresponding <a href="#create-monitored-items-items-to-create" class="reference internal"><span class="std std-ref">ItemsToCreate</span></a> entry. It is valid when <span class="pre">`StatusCode`</span> is <span class="pre">`ua.StatusCode.Good`</span> and is passed to <a href="#client-modifymonitoreditems" class="reference internal"><span class="std std-ref">modifyMonitoredItems</span></a>, <a href="#client-setmonitoringmode" class="reference internal"><span class="std std-ref">setMonitoringMode</span></a>, or <a href="#client-deletemonitoreditems" class="reference internal"><span class="std std-ref">deleteMonitoredItems</span></a> to identify the created item.
+
+**RevisedSamplingInterval** (Double)  
+Sampling interval selected by the Server, in milliseconds.
+
+**RevisedQueueSize** (UInt32)  
+Queue size selected by the Server.
+
+**FilterResult** (<a href="../types.html#extension-object-type" class="reference internal"><span class="std std-ref">ExtensionObject</span></a>)  
+Filter-specific result returned by the Server. No result structure is defined for no filter or a DataChangeFilter, so the compact Server returns a null ExtensionObject with <span class="pre">`TypeId`</span>` `<span class="pre">`=`</span>` `<span class="pre">`"i=0"`</span>. Servers supporting other filters can return the corresponding result structure, such as an EventFilterResult or AggregateFilterResult.
+
+**DiagnosticInfos\[\]** (array)  
+Optional diagnostic information corresponding to <span class="pre">`Results`</span>.
+
+<span class="pre">`error`</span> is <span class="pre">`nil`</span> when the service call succeeds. Inspect every <span class="pre">`Results[].StatusCode`</span> for per-item failures.
+
+</div>
+
+<div id="client-modifymonitoreditems" class="section">
+
+## client:modifyMonitoredItems<a href="#client-modifymonitoreditems" class="headerlink" title="Link to this heading"></a>
+
+Modify the sampling and queue parameters of existing MonitoredItems.
+
+<span class="sig-name descname"><span class="pre">client:modifyMonitoredItems(params\[,</span> <span class="pre">msgCallback\])</span></span>  
+Params<span class="colon">:</span>  
+(table)
+
+**SubscriptionId** (UInt32)  
+Identifier of the Subscription that owns the MonitoredItems.
+
+**TimestampsToReturn** (<a href="../types.html#timestamps-to-return-type" class="reference internal"><span class="std std-ref">TimestampsToReturn</span></a>)  
+Timestamps requested in subsequently reported DataValues. Use <span class="pre">`Source`</span>, <span class="pre">`Server`</span>, <span class="pre">`Both`</span>, or <span class="pre">`Neither`</span>.
+
+**ItemsToModify\[\]** (array)  
+MonitoredItems to modify. Each element contains:
+
+**MonitoredItemId** (UInt32)  
+<a href="#create-monitored-items-monitored-item-id" class="reference internal"><span class="std std-ref">createMonitoredItems.Results[].MonitoredItemId</span></a>.
+
+**RequestedParameters** (table)  
+New sampling, filter, and queue parameters. This table replaces the existing settings; it is not a partial update. All fields below except <span class="pre">`Filter`</span> must be supplied.
+
+**ClientHandle** (UInt32)  
+Application-defined identifier to return in subsequent notifications. This replaces the previous ClientHandle.
+
+**SamplingInterval** (Double)  
+New requested sampling interval in milliseconds. <span class="pre">`0`</span> requests the fastest practical sampling. A negative value requests the Subscription publishing interval.
+
+**Filter** (<a href="../types.html#extension-object-type" class="reference internal"><span class="std std-ref">ExtensionObject</span></a>, optional)  
+New monitoring filter. Omit it to use the default StatusValue trigger. A DataChangeFilter uses <span class="pre">`TypeId`</span>` `<span class="pre">`=`</span>` `<span class="pre">`"i=724"`</span> and a <span class="pre">`Body`</span> containing <a href="../types.html#data-change-trigger-type" class="reference internal"><span class="std std-ref">DataChangeTrigger</span></a>, <a href="../types.html#deadband-type" class="reference internal"><span class="std std-ref">DeadbandType</span></a>, and <span class="pre">`DeadbandValue`</span>.
+
+**QueueSize** (UInt32)  
+New requested number of notifications retained for this MonitoredItem.
+
+**DiscardOldest** (boolean)  
+When the queue is full, <span class="pre">`true`</span> discards its oldest value; <span class="pre">`false`</span> discards the newest value.
+
+MsgCallback<span class="colon">:</span>  
+<a href="#message-callback" class="reference internal">Message callback</a>
+
+Returns<span class="colon">:</span>  
+Response table and error. The response contains:
+
+**ResponseHeader** (<a href="../types.html#response-header-type" class="reference internal"><span class="std std-ref">ResponseHeader</span></a>)  
+Service-level status and diagnostic information.
+
+**Results\[\]** (array)  
+One result for each entry in <a href="#modify-monitored-items-items-to-modify" class="reference internal"><span class="std std-ref">ItemsToModify</span></a>, in the same order.
+
+**StatusCode** (<a href="../types.html#statuscode" class="reference internal"><span class="std std-ref">StatusCode</span></a>)  
+Result of modifying this MonitoredItem.
+
+**RevisedSamplingInterval** (Double)  
+Sampling interval selected by the Server, in milliseconds.
+
+**RevisedQueueSize** (UInt32)  
+Queue size selected by the Server.
+
+**FilterResult** (<a href="../types.html#extension-object-type" class="reference internal"><span class="std std-ref">ExtensionObject</span></a>)  
+Filter-specific result returned by the Server. No result structure is defined for no filter or a DataChangeFilter, so the compact Server returns a null ExtensionObject with <span class="pre">`TypeId`</span>` `<span class="pre">`=`</span>` `<span class="pre">`"i=0"`</span>. Servers supporting other filters can return the corresponding result structure, such as an EventFilterResult or AggregateFilterResult.
+
+**DiagnosticInfos\[\]** (array)  
+Optional diagnostic information corresponding to <span class="pre">`Results`</span>.
+
+<span class="pre">`error`</span> is <span class="pre">`nil`</span> when the service call succeeds. Inspect every <span class="pre">`Results[].StatusCode`</span> for per-item failures.
+
+</div>
+
+<div id="client-setmonitoringmode" class="section">
+
+## client:setMonitoringMode<a href="#client-setmonitoringmode" class="headerlink" title="Link to this heading"></a>
+
+Set the monitoring mode of one or more MonitoredItems.
+
+<span class="sig-name descname"><span class="pre">client:setMonitoringMode(params\[,</span> <span class="pre">msgCallback\])</span></span>  
+Params<span class="colon">:</span>  
+(table)
+
+**SubscriptionId** (UInt32)  
+Identifier of the Subscription that owns the MonitoredItems.
+
+**MonitoringMode** (<a href="../types.html#monitoring-mode-type" class="reference internal"><span class="std std-ref">MonitoringMode</span></a>)  
+New mode for every requested item: <span class="pre">`Disabled`</span> stops sampling, <span class="pre">`Sampling`</span> samples without reporting, and <span class="pre">`Reporting`</span> samples and reports queued notifications.
+
+**MonitoredItemIds\[\]** (UInt32 array)  
+Identifiers of the MonitoredItems to update. Each value comes from <a href="#create-monitored-items-monitored-item-id" class="reference internal"><span class="std std-ref">createMonitoredItems.Results[].MonitoredItemId</span></a>.
+
+MsgCallback<span class="colon">:</span>  
+<a href="#message-callback" class="reference internal">Message callback</a>
+
+Returns<span class="colon">:</span>  
+Response table and error. The response contains:
+
+**ResponseHeader** (<a href="../types.html#response-header-type" class="reference internal"><span class="std std-ref">ResponseHeader</span></a>)  
+Service-level status and diagnostic information.
+
+**Results\[\]** (<a href="../types.html#statuscode" class="reference internal"><span class="std std-ref">StatusCode</span></a> array)  
+One StatusCode for each entry in <a href="#set-monitoring-mode-monitored-item-ids" class="reference internal"><span class="std std-ref">MonitoredItemIds</span></a>, in the same order.
+
+**DiagnosticInfos\[\]** (array)  
+Optional diagnostic information corresponding to <span class="pre">`Results`</span>.
+
+<span class="pre">`error`</span> is <span class="pre">`nil`</span> on success or contains a service-level StatusCode.
+
+</div>
+
+<div id="client-deletemonitoreditems" class="section">
+
+## client:deleteMonitoredItems<a href="#client-deletemonitoreditems" class="headerlink" title="Link to this heading"></a>
+
+Delete one or more MonitoredItems from a Subscription.
+
+<span class="sig-name descname"><span class="pre">client:deleteMonitoredItems(params\[,</span> <span class="pre">msgCallback\])</span></span>  
+Params<span class="colon">:</span>  
+(table)
+
+**SubscriptionId** (UInt32)  
+Identifier of the Subscription that owns the MonitoredItems.
+
+**MonitoredItemIds\[\]** (UInt32 array)  
+Identifiers of the MonitoredItems to delete. Each value comes from <a href="#create-monitored-items-monitored-item-id" class="reference internal"><span class="std std-ref">createMonitoredItems.Results[].MonitoredItemId</span></a>.
+
+MsgCallback<span class="colon">:</span>  
+<a href="#message-callback" class="reference internal">Message callback</a>
+
+Returns<span class="colon">:</span>  
+Response table and error. The response contains:
+
+**ResponseHeader** (<a href="../types.html#response-header-type" class="reference internal"><span class="std std-ref">ResponseHeader</span></a>)  
+Service-level status and diagnostic information.
+
+**Results\[\]** (<a href="../types.html#statuscode" class="reference internal"><span class="std std-ref">StatusCode</span></a> array)  
+One StatusCode for each entry in <a href="#delete-monitored-items-monitored-item-ids" class="reference internal"><span class="std std-ref">MonitoredItemIds</span></a>, in the same order.
+
+**DiagnosticInfos\[\]** (array)  
+Optional diagnostic information corresponding to <span class="pre">`Results`</span>.
+
+<span class="pre">`error`</span> is <span class="pre">`nil`</span> on success or contains a service-level StatusCode.
+
+</div>
+
+<div id="client-publish" class="section">
+
+## client:publish<a href="#client-publish" class="headerlink" title="Link to this heading"></a>
+
+Submit acknowledgements and wait for a notification or keep-alive from a Subscription in the active Session.
+
+<span class="sig-name descname"><span class="pre">client:publish(params\[,</span> <span class="pre">msgCallback\])</span></span>  
+Params<span class="colon">:</span>  
+(table)
+
+**SubscriptionAcknowledgements\[\]** (array)  
+NotificationMessages successfully processed by the application. Use an empty array when there is nothing to acknowledge. Each acknowledgement contains:
+
+**SubscriptionId** (UInt32)  
+Identifier of the Subscription that produced the message.
+
+**SequenceNumber** (UInt32)  
+<a href="#publish-notification-message-sequence-number" class="reference internal"><span class="std std-ref">NotificationMessage.SequenceNumber</span></a> being acknowledged.
+
+**TimeoutHint** (UInt32, optional)  
+Maximum time in milliseconds that the request should wait for a notification or keep-alive. The Client places this value in the OPC UA RequestHeader.
+
+MsgCallback<span class="colon">:</span>  
+<a href="#message-callback" class="reference internal">Message callback</a>
+
+Returns<span class="colon">:</span>  
+Response table and error. The response contains:
+
+**ResponseHeader** (<a href="../types.html#response-header-type" class="reference internal"><span class="std std-ref">ResponseHeader</span></a>)  
+Service-level status and diagnostic information.
+
+**SubscriptionId** (UInt32)  
+Identifier of the Subscription that supplied the response.
+
+**AvailableSequenceNumbers\[\]** (UInt32 array)  
+Sequence numbers still retained by the Server for <a href="#client-republish" class="reference internal"><span class="std std-ref">Republish</span></a>.
+
+**MoreNotifications** (boolean)  
+<span class="pre">`true`</span> when more notifications are queued for the Subscription.
+
+**NotificationMessage** (table)  
+Notification or keep-alive message.
+
+**SequenceNumber** (UInt32)  
+Sequence number used for acknowledgement and <a href="#client-republish" class="reference internal"><span class="std std-ref">Republish</span></a>.
+
+**PublishTime** (DateTime)  
+Time at which the Server prepared the message.
+
+**NotificationData\[\]** (<a href="../types.html#notification-data-type" class="reference internal"><span class="std std-ref">NotificationData</span></a>)  
+Notification payloads, or an empty array for a keep-alive.
+
+**Results\[\]** (<a href="../types.html#statuscode" class="reference internal"><span class="std std-ref">StatusCode</span></a> array)  
+One result for every entry in <a href="#publish-subscription-acknowledgements" class="reference internal"><span class="std std-ref">SubscriptionAcknowledgements</span></a>, in the same order.
+
+**DiagnosticInfos\[\]** (array)  
+Optional diagnostic information corresponding to <span class="pre">`Results`</span>.
+
+<span class="pre">`error`</span> is <span class="pre">`nil`</span> on success or contains a service-level StatusCode.
+
+</div>
+
+<div id="client-republish" class="section">
+
+## client:republish<a href="#client-republish" class="headerlink" title="Link to this heading"></a>
+
+Request a retained NotificationMessage by sequence number.
+
+<span class="sig-name descname"><span class="pre">client:republish(params\[,</span> <span class="pre">msgCallback\])</span></span>  
+Params<span class="colon">:</span>  
+(table)
+
+**SubscriptionId** (UInt32)  
+Identifier of the Subscription that produced the missing message.
+
+**RetransmitSequenceNumber** (UInt32)  
+<a href="#publish-notification-message-sequence-number" class="reference internal"><span class="std std-ref">NotificationMessage.SequenceNumber</span></a> of the retained message to retrieve.
+
+MsgCallback<span class="colon">:</span>  
+<a href="#message-callback" class="reference internal">Message callback</a>
+
+Returns<span class="colon">:</span>  
+Response table and error. The response contains:
+
+**ResponseHeader** (<a href="../types.html#response-header-type" class="reference internal"><span class="std std-ref">ResponseHeader</span></a>)  
+Service-level status and diagnostic information.
+
+**NotificationMessage** (table)  
+Retained message. It contains <a href="#publish-notification-message-sequence-number" class="reference internal"><span class="std std-ref">SequenceNumber</span></a> (UInt32), <span class="pre">`PublishTime`</span> (DateTime), and <a href="../types.html#notification-data-type" class="reference internal"><span class="std std-ref">NotificationData</span></a>, with the same layout as a <a href="#client-publish" class="reference internal"><span class="std std-ref">publish</span></a> response.
+
+<span class="pre">`error`</span> is <span class="pre">`nil`</span> on success or contains a service-level StatusCode, such as the code returned when the sequence number is no longer available.
 
 </div>
 
@@ -2298,7 +2834,7 @@ Example:
 
 </div>
 
-<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/client/client_create_session.lua" class="reference external">Full source</a>
+<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/client/client_create_session.lua" class="example-link reference download external" rel="noopener noreferrer" target="_blank"><span class="xref example">Full source</span></a>
 
 </div>
 
@@ -2352,7 +2888,7 @@ Any error that occurred during processing of request.
 
 <div class="rst-footer-buttons" role="navigation" aria-label="Footer">
 
-<a href="init.html" class="btn btn-neutral float-left" accesskey="p" rel="prev" title="OPC UA Project Code Generator"><span class="fa fa-arrow-circle-left" aria-hidden="true"></span> Previous</a> <a href="../server/index.html" class="btn btn-neutral float-right" accesskey="n" rel="next" title="Server">Next <span class="fa fa-arrow-circle-right" aria-hidden="true"></span></a>
+<a href="init.html" class="btn btn-neutral float-left" accesskey="p" rel="prev" title="OPC UA Client Project Code Generator"><span class="fa fa-arrow-circle-left" aria-hidden="true"></span> Previous</a> <a href="../server/index.html" class="btn btn-neutral float-right" accesskey="n" rel="next" title="Server">Next <span class="fa fa-arrow-circle-right" aria-hidden="true"></span></a>
 
 </div>
 
@@ -2410,9 +2946,10 @@ Built with [Sphinx](https://www.sphinx-doc.org/) using a [theme](https://github.
   - <a href="authentication.html" class="reference internal">Client Authentication</a>
   - <a href="browsing.html" class="reference internal">Address Space Browsing</a>
   - <a href="read_write_data.html" class="reference internal">Reading and Writing Data</a>
+  - <a href="subscriptions.html" class="reference internal">Subscriptions and Monitored Items</a>
   - <a href="adding_nodes.html" class="reference internal">Adding Nodes</a>
   - <a href="http_client.html" class="reference internal">HTTP Client</a>
-  - <a href="init.html" class="reference internal">OPC UA Project Code Generator</a>
+  - <a href="init.html" class="reference internal">OPC UA Client Project Code Generator</a>
   - <a href="client_api.html" class="reference internal">Client API</a>
 - <a href="../server/index.html" class="reference internal">Server</a>
 - <a href="../pubsub/index.html" class="reference internal">Publish Subscribe API</a>
@@ -2487,7 +3024,7 @@ A client is created by first loading the OPC-UA stack and then creating a client
 
 </div>
 
-<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/client/client_create_session.lua" class="reference external">Full source</a>
+<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/client/client_create_session.lua" class="example-link reference download external" rel="noopener noreferrer" target="_blank"><span class="xref example">Full source</span></a>
 
 Next, connect to the server, open an OPC-UA channel and finally create an OPC-UA session:
 
@@ -2506,7 +3043,7 @@ Next, connect to the server, open an OPC-UA channel and finally create an OPC-UA
 
 </div>
 
-<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/client/client_create_session.lua" class="reference external">Full source</a>
+<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/client/client_create_session.lua" class="example-link reference download external" rel="noopener noreferrer" target="_blank"><span class="xref example">Full source</span></a>
 
 You can start browsing the address space as soon as a session has been established.
 
@@ -2556,7 +3093,7 @@ Call the ‘browse’ method to browse the server’s address space.
 
 </div>
 
-<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/client/client_browse.lua" class="reference external">Full source</a>
+<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/client/client_browse.lua" class="example-link reference download external" rel="noopener noreferrer" target="_blank"><span class="xref example">Full source</span></a>
 
 The <a href="browsing.html#browsing" class="reference internal"><span class="std std-ref">Address Space Browsing</span></a> user guide has a detailed overview of all parameters.
 
@@ -2597,7 +3134,7 @@ The <a href="browsing.html#browsing" class="reference internal"><span class="std
 
 </div>
 
-<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/client/client_read.lua" class="reference external">Full source</a>
+<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/client/client_read.lua" class="example-link reference download external" rel="noopener noreferrer" target="_blank"><span class="xref example">Full source</span></a>
 
 See <a href="read_write_data.html#read-write-data" class="reference internal"><span class="std std-ref">Reading and Writing Data</span></a> for parameters and detailed information.
 
@@ -2620,7 +3157,7 @@ When finished using the server, close the server connection as follows:
 
 </div>
 
-<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/client/client_create_session.lua" class="reference external">Full source</a>
+<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/client/client_create_session.lua" class="example-link reference download external" rel="noopener noreferrer" target="_blank"><span class="xref example">Full source</span></a>
 
 </div>
 
@@ -2631,7 +3168,7 @@ When finished using the server, close the server connection as follows:
 
 Clients, by default, use blocking sockets. However, a client can be configured to operate in cosocket mode, a lightweight Lua coroutine socket thread. All client methods can accept a callback that will be called when the corresponding request completes. The OPC UA methods can also be called without providing a callback when running in cosocket mode if the caller is running in the context of another cosocket. When another cosocket calls an OPC UA client in cosocket mode without providing a callback, the calling cosocket will block. Not having to provide a callback when operating in cosocket mode makes designing OPC UA clients easier.
 
-We recommend reading the Barracuda App Server’s <a href="../doc/?url=SockLib.html" class="reference external">Socket Design User Guide</a> for an introduction to cosockets and for details on the various socket modes.
+We recommend reading the Barracuda App Server’s <a href="../../doc/en/lua/SockLib.html" class="reference external">Socket Design User Guide</a> for an introduction to cosockets and for details on the various socket modes.
 
 The cosocket mode is set in the configuration table with the flag ‘cosocketMode’.
 
@@ -2658,7 +3195,7 @@ The cosocket mode is set in the configuration table with the flag ‘cosocketMod
 
 </div>
 
-<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/client/client_cosock_callback.lua" class="reference external">Full source</a>
+<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/client/client_cosock_callback.lua" class="example-link reference download external" rel="noopener noreferrer" target="_blank"><span class="xref example">Full source</span></a>
 
 All callbacks, except for the connect method, must accept two arguments. The connect method receives one argument as shown in the two examples below.
 
@@ -2673,7 +3210,7 @@ All callbacks, except for the connect method, must accept two arguments. The con
 
 </div>
 
-<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/client/client_cosock_callback.lua" class="reference external">Full source</a>
+<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/client/client_cosock_callback.lua" class="example-link reference download external" rel="noopener noreferrer" target="_blank"><span class="xref example">Full source</span></a>
 
 The connect method’s error argument is nil if the connection succeeded.
 
@@ -2696,7 +3233,7 @@ The connect method’s error argument is nil if the connection succeeded.
 
 </div>
 
-<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/client/client_cosock_callback.lua" class="reference external">Full source</a>
+<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/client/client_cosock_callback.lua" class="example-link reference download external" rel="noopener noreferrer" target="_blank"><span class="xref example">Full source</span></a>
 
 All other callbacks receive two arguments: the response and an error code. This corresponds to the two return values returned when operating in blocking mode (when not providing a callback). The methods return <span class="pre">`response,`</span>` `<span class="pre">`nil`</span> on success and <span class="pre">`nil,`</span>` `<span class="pre">`error`</span> on failure.
 
@@ -2719,7 +3256,7 @@ All other callbacks receive two arguments: the response and an error code. This 
 
 </div>
 
-<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/client/client_cosock_callback.lua" class="reference external">Full source</a>
+<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/client/client_cosock_callback.lua" class="example-link reference download external" rel="noopener noreferrer" target="_blank"><span class="xref example">Full source</span></a>
 
 </div>
 
@@ -2784,12 +3321,13 @@ Built with [Sphinx](https://www.sphinx-doc.org/) using a [theme](https://github.
   - <a href="authentication.html" class="reference internal">Client Authentication</a>
   - <a href="browsing.html" class="reference internal">Address Space Browsing</a>
   - <a href="read_write_data.html" class="reference internal">Reading and Writing Data</a>
+  - <a href="subscriptions.html" class="reference internal">Subscriptions and Monitored Items</a>
   - <a href="adding_nodes.html" class="reference internal">Adding Nodes</a>
   - <a href="#" class="current reference internal">HTTP Client</a>
     - <a href="#http-examples" class="reference internal">HTTP Examples</a>
       - <a href="#binary-encoding" class="reference internal">Binary Encoding</a>
       - <a href="#json-encoding" class="reference internal">JSON Encoding</a>
-  - <a href="init.html" class="reference internal">OPC UA Project Code Generator</a>
+  - <a href="init.html" class="reference internal">OPC UA Client Project Code Generator</a>
   - <a href="client_api.html" class="reference internal">Client API</a>
 - <a href="../server/index.html" class="reference internal">Server</a>
 - <a href="../pubsub/index.html" class="reference internal">Publish Subscribe API</a>
@@ -2870,7 +3408,7 @@ The following example shows how to connect to a server using binary encoding ove
 
 </div>
 
-<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/client/client_connect_http_binary.lua" class="reference external">Full source</a>
+<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/client/client_connect_http_binary.lua" class="example-link reference download external" rel="noopener noreferrer" target="_blank"><span class="xref example">Full source</span></a>
 
 You can also omit the second parameter; the client will try to connect using binary encoding.
 
@@ -2906,7 +3444,7 @@ To connect to a server over HTTPS, you need to pass URL with opc.https:// scheme
 
 </div>
 
-<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/client/client_connect_https_binary.lua" class="reference external">Full source</a>
+<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/client/client_connect_https_binary.lua" class="example-link reference download external" rel="noopener noreferrer" target="_blank"><span class="xref example">Full source</span></a>
 
 </div>
 
@@ -2933,7 +3471,7 @@ The following example shows how to connect to a server using JSON encoding over 
 
 </div>
 
-<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/client/client_connect_https_json.lua" class="reference external">Full source</a>
+<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/client/client_connect_https_json.lua" class="example-link reference download external" rel="noopener noreferrer" target="_blank"><span class="xref example">Full source</span></a>
 
 </div>
 
@@ -2947,7 +3485,7 @@ The following example shows how to connect to a server using JSON encoding over 
 
 <div class="rst-footer-buttons" role="navigation" aria-label="Footer">
 
-<a href="adding_nodes.html" class="btn btn-neutral float-left" accesskey="p" rel="prev" title="Adding Nodes"><span class="fa fa-arrow-circle-left" aria-hidden="true"></span> Previous</a> <a href="init.html" class="btn btn-neutral float-right" accesskey="n" rel="next" title="OPC UA Project Code Generator">Next <span class="fa fa-arrow-circle-right" aria-hidden="true"></span></a>
+<a href="adding_nodes.html" class="btn btn-neutral float-left" accesskey="p" rel="prev" title="Adding Nodes"><span class="fa fa-arrow-circle-left" aria-hidden="true"></span> Previous</a> <a href="init.html" class="btn btn-neutral float-right" accesskey="n" rel="next" title="OPC UA Client Project Code Generator">Next <span class="fa fa-arrow-circle-right" aria-hidden="true"></span></a>
 
 </div>
 
@@ -3000,9 +3538,10 @@ Built with [Sphinx](https://www.sphinx-doc.org/) using a [theme](https://github.
   - <a href="authentication.html" class="reference internal">Client Authentication</a>
   - <a href="browsing.html" class="reference internal">Address Space Browsing</a>
   - <a href="read_write_data.html" class="reference internal">Reading and Writing Data</a>
+  - <a href="subscriptions.html" class="reference internal">Subscriptions and Monitored Items</a>
   - <a href="adding_nodes.html" class="reference internal">Adding Nodes</a>
   - <a href="http_client.html" class="reference internal">HTTP Client</a>
-  - <a href="init.html" class="reference internal">OPC UA Project Code Generator</a>
+  - <a href="init.html" class="reference internal">OPC UA Client Project Code Generator</a>
   - <a href="client_api.html" class="reference internal">Client API</a>
 - <a href="../server/index.html" class="reference internal">Server</a>
 - <a href="../pubsub/index.html" class="reference internal">Publish Subscribe API</a>
@@ -3084,6 +3623,14 @@ The OPC UA client can operate in standard blocking socket call (default) or nonb
     - <a href="read_write_data.html#method-node-attribute-numbers" class="reference internal">Method node attribute numbers</a>
     - <a href="read_write_data.html#view-node-attribute-numbers" class="reference internal">View node attribute numbers</a>
     - <a href="read_write_data.html#list-of-all-attribute-numbers" class="reference internal">List of all attribute numbers</a>
+- <a href="subscriptions.html" class="reference internal">Subscriptions and Monitored Items</a>
+  - <a href="subscriptions.html#subscribe-to-server-time" class="reference internal">Subscribe to Server Time</a>
+    - <a href="subscriptions.html#create-a-subscription" class="reference internal">Create a Subscription</a>
+    - <a href="subscriptions.html#create-a-monitoreditem" class="reference internal">Create a MonitoredItem</a>
+    - <a href="subscriptions.html#receive-changed-values" class="reference internal">Receive Changed Values</a>
+    - <a href="subscriptions.html#delete-the-resources" class="reference internal">Delete the Resources</a>
+  - <a href="subscriptions.html#manage-subscriptions" class="reference internal">Manage Subscriptions</a>
+  - <a href="subscriptions.html#manage-monitored-items" class="reference internal">Manage Monitored Items</a>
 - <a href="adding_nodes.html" class="reference internal">Adding Nodes</a>
   - <a href="adding_nodes.html#node-attributes" class="reference internal">Node attributes</a>
   - <a href="adding_nodes.html#folder-and-variable-nodes" class="reference internal">Folder and Variable nodes</a>
@@ -3097,8 +3644,7 @@ The OPC UA client can operate in standard blocking socket call (default) or nonb
   - <a href="http_client.html#http-examples" class="reference internal">HTTP Examples</a>
     - <a href="http_client.html#binary-encoding" class="reference internal">Binary Encoding</a>
     - <a href="http_client.html#json-encoding" class="reference internal">JSON Encoding</a>
-- <a href="init.html" class="reference internal">OPC UA Project Code Generator</a>
-  - <a href="init.html#initializing-a-client" class="reference internal">Initializing a client</a>
+- <a href="init.html" class="reference internal">OPC UA Client Project Code Generator</a>
 - <a href="client_api.html" class="reference internal">Client API</a>
   - <a href="client_api.html#constructor" class="reference internal">Constructor</a>
     - <a href="client_api.html#ua.newClient" class="reference internal"><span class="pre"><code class="docutils literal notranslate">ua.newClient()</code></span></a>
@@ -3115,6 +3661,15 @@ The OPC UA client can operate in standard blocking socket call (default) or nonb
   - <a href="client_api.html#client-addnodes" class="reference internal">client:addNodes</a>
   - <a href="client_api.html#client-translatebrowsepaths" class="reference internal">client:translateBrowsePaths</a>
   - <a href="client_api.html#client-createsubscription" class="reference internal">client:createSubscription</a>
+  - <a href="client_api.html#client-modifysubscription" class="reference internal">client:modifySubscription</a>
+  - <a href="client_api.html#client-deletesubscriptions" class="reference internal">client:deleteSubscriptions</a>
+  - <a href="client_api.html#client-setpublishingmode" class="reference internal">client:setPublishingMode</a>
+  - <a href="client_api.html#client-createmonitoreditems" class="reference internal">client:createMonitoredItems</a>
+  - <a href="client_api.html#client-modifymonitoreditems" class="reference internal">client:modifyMonitoredItems</a>
+  - <a href="client_api.html#client-setmonitoringmode" class="reference internal">client:setMonitoringMode</a>
+  - <a href="client_api.html#client-deletemonitoreditems" class="reference internal">client:deleteMonitoredItems</a>
+  - <a href="client_api.html#client-publish" class="reference internal">client:publish</a>
+  - <a href="client_api.html#client-republish" class="reference internal">client:republish</a>
   - <a href="client_api.html#client-call" class="reference internal">client:call</a>
   - <a href="client_api.html#client-renewsecurechannel" class="reference internal">client:renewSecureChannel</a>
   - <a href="client_api.html#client-checksecurechannel" class="reference internal">client:checkSecureChannel</a>
@@ -3188,10 +3743,10 @@ Built with [Sphinx](https://www.sphinx-doc.org/) using a [theme](https://github.
   - <a href="authentication.html" class="reference internal">Client Authentication</a>
   - <a href="browsing.html" class="reference internal">Address Space Browsing</a>
   - <a href="read_write_data.html" class="reference internal">Reading and Writing Data</a>
+  - <a href="subscriptions.html" class="reference internal">Subscriptions and Monitored Items</a>
   - <a href="adding_nodes.html" class="reference internal">Adding Nodes</a>
   - <a href="http_client.html" class="reference internal">HTTP Client</a>
-  - <a href="#" class="current reference internal">OPC UA Project Code Generator</a>
-    - <a href="#initializing-a-client" class="reference internal">Initializing a client</a>
+  - <a href="#" class="current reference internal">OPC UA Client Project Code Generator</a>
   - <a href="client_api.html" class="reference internal">Client API</a>
 - <a href="../server/index.html" class="reference internal">Server</a>
 - <a href="../pubsub/index.html" class="reference internal">Publish Subscribe API</a>
@@ -3218,7 +3773,7 @@ Built with [Sphinx](https://www.sphinx-doc.org/) using a [theme](https://github.
 
 - <a href="../index.html" class="icon icon-home" aria-label="Home"></a>
 - [Client](index.html)
-- OPC UA Project Code Generator
+- OPC UA Client Project Code Generator
 - <a href="../_sources/client/init.rst.txt" rel="nofollow">View page source</a>
 
 ------------------------------------------------------------------------
@@ -3229,23 +3784,15 @@ Built with [Sphinx](https://www.sphinx-doc.org/) using a [theme](https://github.
 
 <div itemprop="articleBody">
 
-<div id="opc-ua-project-code-generator" class="section">
+<div id="opc-ua-client-project-code-generator" class="section">
 
-# OPC UA Project Code Generator<a href="#opc-ua-project-code-generator" class="headerlink" title="Link to this heading"></a>
+# OPC UA Client Project Code Generator<a href="#opc-ua-client-project-code-generator" class="headerlink" title="Link to this heading"></a>
 
-To help you with the initial configuration of your OPC UA client, you can use a script that will perform the initialization of a sample application with all required files. Initial configuration includes:
+<span class="pre">`opcua.init.initializeClient`</span> generates example configuration and certificate files. It configures <span class="pre">`None`</span> and <span class="pre">`Aes128_Sha256_RsaOaep`</span> with <span class="pre">`SignAndEncrypt`</span> for the secure endpoint. It is a starting point for examples; applications can supply their own certificates.
 
-- Full configuration file
+Call <span class="pre">`initializeClient(hostname,`</span>` `<span class="pre">`applicationName,`</span>` `<span class="pre">`applicationUri,`</span>` `<span class="pre">`outputDirectory)`</span>. The example passes <span class="pre">`localhost`</span> as the hostname. The client certificate requests only the application URI SAN.
 
-- Generate self-signed certificates for all secure policies
-
-- Lua script for starting OPC UA client
-
-<div id="initializing-a-client" class="section">
-
-## Initializing a client<a href="#initializing-a-client" class="headerlink" title="Link to this heading"></a>
-
-Create a Lua file with the following content:
+<span class="pre">`applicationName`</span> becomes the certificate Common Name. If <span class="pre">`outputDirectory`</span> is omitted, the helper uses the <span class="pre">`PWD`</span> environment variable.
 
 <div class="highlight-lua notranslate">
 
@@ -3256,22 +3803,31 @@ Create a Lua file with the following content:
     local applicationUri = 'urn:realtimelogic.com:opcua:client'
 
     local initClient = require('opcua.init').initializeClient
-    initClient(hostname, applicationName, applicationUri)
+    initClient(hostname, applicationName, applicationUri, testOutputDirectory)
 
 </div>
 
 </div>
 
-<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/client/init_client.lua" class="reference external">Full source</a>
+<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/client/init_client.lua" class="example-link reference download external" rel="noopener noreferrer" target="_blank"><span class="xref example">Full source</span></a>
 
-After running the script, you will see the following files:  
-- config.lua - configuration file for OPC UA client
+On successful generation, the helper writes:
 
-- basic128rsa15.key - private key for security policy Basic128rsa15
+- <span class="pre">`config.lua`</span>: application configuration.
 
-- basic128rsa15.pem - self-signed certificate for security policy Basic128rsa15
+- <span class="pre">`aes128_rsa_oaep.key`</span>: RSA private key.
 
-- main.lua - Lua script that contains a sample of the OPC UA client application.
+- <span class="pre">`aes128_rsa_oaep.pem`</span>: self-signed application certificate.
+
+- <span class="pre">`main.lua`</span>: generated server startup script.
+
+The client helper currently emits the same server startup template as the server helper; write your client application using the generated configuration.
+
+<div class="admonition important">
+
+Important
+
+Certificate generation requires Mako with self-signing support for the <span class="pre">`opcuaClient`</span> and <span class="pre">`opcuaServer`</span> profiles. The helper reports signing errors before writing files. Peers must trust the generated application certificate directly. See <a href="../application_certificate.html" class="reference internal"><span class="doc">Application Certificate</span></a> for details and the validity period.
 
 </div>
 
@@ -3355,9 +3911,10 @@ Built with [Sphinx](https://www.sphinx-doc.org/) using a [theme](https://github.
       - <a href="#method-node-attribute-numbers" class="reference internal">Method node attribute numbers</a>
       - <a href="#view-node-attribute-numbers" class="reference internal">View node attribute numbers</a>
       - <a href="#list-of-all-attribute-numbers" class="reference internal">List of all attribute numbers</a>
+  - <a href="subscriptions.html" class="reference internal">Subscriptions and Monitored Items</a>
   - <a href="adding_nodes.html" class="reference internal">Adding Nodes</a>
   - <a href="http_client.html" class="reference internal">HTTP Client</a>
-  - <a href="init.html" class="reference internal">OPC UA Project Code Generator</a>
+  - <a href="init.html" class="reference internal">OPC UA Client Project Code Generator</a>
   - <a href="client_api.html" class="reference internal">Client API</a>
 - <a href="../server/index.html" class="reference internal">Server</a>
 - <a href="../pubsub/index.html" class="reference internal">Publish Subscribe API</a>
@@ -3452,7 +4009,7 @@ With these parameters, you can read exact attributes of a node, for example, the
 
 </div>
 
-<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/client/client_read.lua" class="reference external">Full source</a>
+<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/client/client_read.lua" class="example-link reference download external" rel="noopener noreferrer" target="_blank"><span class="xref example">Full source</span></a>
 
 </div>
 
@@ -3483,7 +4040,7 @@ With these parameters, you can read exact attributes of a node, for example, the
 
 </div>
 
-<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/client/client_read.lua" class="reference external">Full source</a>
+<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/client/client_read.lua" class="example-link reference download external" rel="noopener noreferrer" target="_blank"><span class="xref example">Full source</span></a>
 
 </div>
 
@@ -3525,7 +4082,7 @@ Variables in OPC UA hold valuable data in the attribute Value. It is possible to
 
 </div>
 
-<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/client/client_read.lua" class="reference external">Full source</a>
+<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/client/client_read.lua" class="example-link reference download external" rel="noopener noreferrer" target="_blank"><span class="xref example">Full source</span></a>
 
 </div>
 
@@ -3586,7 +4143,7 @@ Changing the values of attributes is done with the Write method.
 
 </div>
 
-<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/client/client_write.lua" class="reference external">Full source</a>
+<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/client/client_write.lua" class="example-link reference download external" rel="noopener noreferrer" target="_blank"><span class="xref example">Full source</span></a>
 
 </div>
 
@@ -4016,7 +4573,472 @@ Every node in the address space is represented by a set of attributes.
 
 <div class="rst-footer-buttons" role="navigation" aria-label="Footer">
 
-<a href="browsing.html" class="btn btn-neutral float-left" accesskey="p" rel="prev" title="Address Space Browsing"><span class="fa fa-arrow-circle-left" aria-hidden="true"></span> Previous</a> <a href="adding_nodes.html" class="btn btn-neutral float-right" accesskey="n" rel="next" title="Adding Nodes">Next <span class="fa fa-arrow-circle-right" aria-hidden="true"></span></a>
+<a href="browsing.html" class="btn btn-neutral float-left" accesskey="p" rel="prev" title="Address Space Browsing"><span class="fa fa-arrow-circle-left" aria-hidden="true"></span> Previous</a> <a href="subscriptions.html" class="btn btn-neutral float-right" accesskey="n" rel="next" title="Subscriptions and Monitored Items">Next <span class="fa fa-arrow-circle-right" aria-hidden="true"></span></a>
+
+</div>
+
+------------------------------------------------------------------------
+
+<div role="contentinfo">
+
+© Copyright 2026, Real Time Logic.
+
+</div>
+
+Built with [Sphinx](https://www.sphinx-doc.org/) using a [theme](https://github.com/readthedocs/sphinx_rtd_theme) provided by [Read the Docs](https://readthedocs.org).
+
+</div>
+
+</div>
+
+</div>
+
+</div>
+
+
+---
+
+# Source: opcua/client/subscriptions.html
+
+<div class="wy-grid-for-nav">
+
+<div class="wy-side-scroll">
+
+<div class="wy-side-nav-search">
+
+<a href="../index.html" class="icon icon-home">opcua-lua</a>
+
+<div role="search">
+
+</div>
+
+</div>
+
+<div class="wy-menu wy-menu-vertical" spy="affix" role="navigation" aria-label="Navigation menu">
+
+<span class="caption-text">Documentation</span>
+
+- <a href="../about.html" class="reference internal">About opcua-lua</a>
+- <a href="../opcua_overview.html" class="reference internal">OPC UA overview</a>
+- <a href="../model/index.html" class="reference internal">Address Space API</a>
+- <a href="index.html" class="reference internal">Client</a>
+  - <a href="getting_started.html" class="reference internal">Getting Started</a>
+  - <a href="authentication.html" class="reference internal">Client Authentication</a>
+  - <a href="browsing.html" class="reference internal">Address Space Browsing</a>
+  - <a href="read_write_data.html" class="reference internal">Reading and Writing Data</a>
+  - <a href="#" class="current reference internal">Subscriptions and Monitored Items</a>
+    - <a href="#subscribe-to-server-time" class="reference internal">Subscribe to Server Time</a>
+      - <a href="#create-a-subscription" class="reference internal">Create a Subscription</a>
+      - <a href="#create-a-monitoreditem" class="reference internal">Create a MonitoredItem</a>
+      - <a href="#receive-changed-values" class="reference internal">Receive Changed Values</a>
+      - <a href="#delete-the-resources" class="reference internal">Delete the Resources</a>
+    - <a href="#manage-subscriptions" class="reference internal">Manage Subscriptions</a>
+    - <a href="#manage-monitored-items" class="reference internal">Manage Monitored Items</a>
+  - <a href="adding_nodes.html" class="reference internal">Adding Nodes</a>
+  - <a href="http_client.html" class="reference internal">HTTP Client</a>
+  - <a href="init.html" class="reference internal">OPC UA Client Project Code Generator</a>
+  - <a href="client_api.html" class="reference internal">Client API</a>
+- <a href="../server/index.html" class="reference internal">Server</a>
+- <a href="../pubsub/index.html" class="reference internal">Publish Subscribe API</a>
+- <a href="../integrations/index.html" class="reference internal">Examples</a>
+- <a href="../logging.html" class="reference internal">Logging subsystem</a>
+- <a href="../secure_policy.html" class="reference internal">Secure Policy</a>
+- <a href="../application_certificate.html" class="reference internal">Application Certificate</a>
+- <a href="../types.html" class="reference internal">Data Types</a>
+- <a href="../interoperability_notes.html" class="reference internal">OPC UA interoperability notes</a>
+
+</div>
+
+</div>
+
+<div class="section wy-nav-content-wrap" toggle="wy-nav-shift">
+
+[opcua-lua](../index.html)
+
+<div class="wy-nav-content">
+
+<div class="rst-content">
+
+<div role="navigation" aria-label="Page navigation">
+
+- <a href="../index.html" class="icon icon-home" aria-label="Home"></a>
+- [Client](index.html)
+- Subscriptions and Monitored Items
+- <a href="../_sources/client/subscriptions.rst.txt" rel="nofollow">View page source</a>
+
+------------------------------------------------------------------------
+
+</div>
+
+<div class="document" role="main" itemscope="itemscope" itemtype="http://schema.org/Article">
+
+<div itemprop="articleBody">
+
+<div id="subscriptions-and-monitored-items" class="section">
+
+
+# Subscriptions and Monitored Items<a href="#subscriptions-and-monitored-items" class="headerlink" title="Link to this heading"></a>
+
+An OPC UA Subscription lets a Client receive changes without repeatedly calling <a href="client_api.html#client-read" class="reference internal"><span class="std std-ref">client:read</span></a>. A Subscription defines when the Server may publish notifications. One or more MonitoredItems select the nodes and attributes to sample and report.
+
+Use a Subscription for values that must be observed continuously, such as temperatures, counters, alarms, or server status. Use Read when only a current snapshot is needed. Classic Subscriptions are part of the Client/Server model; they are different from OPC UA PubSub over MQTT.
+
+The Lua client exposes the Subscription and MonitoredItem services directly. The application therefore manages this lifecycle:
+
+1.  Create a Subscription in an active Session.
+
+2.  Create one or more MonitoredItems in that Subscription.
+
+3.  Keep sending Publish requests and process the returned notifications.
+
+4.  Acknowledge notification sequence numbers so the Server can release them.
+
+5.  Delete MonitoredItems and the Subscription when they are no longer needed.
+
+The current compact implementation supports data-change notifications. Event MonitoredItems are not supported.
+
+<div id="subscribe-to-server-time" class="section">
+
+## Subscribe to Server Time<a href="#subscribe-to-server-time" class="headerlink" title="Link to this heading"></a>
+
+Every OPC UA Server exposes <span class="pre">`ServerStatus.CurrentTime`</span> as NodeId <span class="pre">`i=2258`</span>. The following example creates a Subscription and monitors the Value attribute of that node.
+
+<div id="create-a-subscription" class="section">
+
+### Create a Subscription<a href="#create-a-subscription" class="headerlink" title="Link to this heading"></a>
+
+Create the Subscription after connecting, opening a SecureChannel, and activating a Session. The Server may revise the requested publishing interval, lifetime count, and keep-alive count. Their revised values are returned in the CreateSubscription response.
+
+<div class="highlight-lua notranslate">
+
+<div class="highlight">
+
+    -- Create a Subscription that publishes at most once every 250 milliseconds.
+    response, err = client:createSubscription({
+      RequestedPublishingInterval = 250,
+      RequestedLifetimeCount = 60,
+      RequestedMaxKeepAliveCount = 10,
+      MaxNotificationsPerPublish = 10,
+      PublishingEnabled = true,
+      Priority = 0,
+    })
+    checkError("CreateSubscription", err)
+
+    local subscriptionId = response.SubscriptionId
+
+</div>
+
+</div>
+
+<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/client/client_subscribe_current_time.lua" class="example-link reference download external" rel="noopener noreferrer" target="_blank"><span class="xref example">Full source</span></a>
+
+The most important settings are:
+
+<span class="pre">`RequestedPublishingInterval`</span>  
+Minimum interval, in milliseconds, between publishing cycles.
+
+<span class="pre">`RequestedMaxKeepAliveCount`</span>  
+Number of publishing cycles without notifications before the Server sends a keep-alive response.
+
+<span class="pre">`RequestedLifetimeCount`</span>  
+Number of publishing cycles without an available Publish request before the Subscription expires. The Server revises this to at least three times the revised keep-alive count.
+
+<span class="pre">`MaxNotificationsPerPublish`</span>  
+Maximum number of notifications in one Publish response. Zero means no client-requested limit.
+
+<span class="pre">`PublishingEnabled`</span>  
+Whether the Server may report queued notifications.
+
+</div>
+
+<div id="create-a-monitoreditem" class="section">
+
+### Create a MonitoredItem<a href="#create-a-monitoreditem" class="headerlink" title="Link to this heading"></a>
+
+A MonitoredItem identifies an attribute to sample. <span class="pre">`ClientHandle`</span> is chosen by the application and is returned with each value, allowing notifications to be associated with application state without comparing NodeIds.
+
+<div class="highlight-lua notranslate">
+
+<div class="highlight">
+
+    local currentTimeNodeId = "i=2258"
+
+    -- Monitor the Value attribute of the standard ServerStatus.CurrentTime node.
+    response, err = client:createMonitoredItems({
+      SubscriptionId = subscriptionId,
+      TimestampsToReturn = ua.TimestampsToReturn.Both,
+      ItemsToCreate = {
+        {
+          ItemToMonitor = {
+            NodeId = currentTimeNodeId,
+            AttributeId = ua.AttributeId.Value,
+          },
+          MonitoringMode = ua.MonitoringMode.Reporting,
+          RequestedParameters = {
+            ClientHandle = 1,
+            SamplingInterval = 250,
+            QueueSize = 2,
+            DiscardOldest = true,
+          },
+        },
+      },
+    })
+    checkError("CreateMonitoredItems", err)
+    checkStatus("CreateMonitoredItems", response.Results[1].StatusCode)
+
+    local monitoredItemId = response.Results[1].MonitoredItemId
+
+</div>
+
+</div>
+
+<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/client/client_subscribe_current_time.lua" class="example-link reference download external" rel="noopener noreferrer" target="_blank"><span class="xref example">Full source</span></a>
+
+<span class="pre">`SamplingInterval`</span> is the requested interval, in milliseconds, at which the Server checks the value. Zero requests the fastest practical sampling, and a negative value requests the Subscription publishing interval. <span class="pre">`QueueSize`</span> controls how many changed values the Server retains, and <span class="pre">`DiscardOldest`</span> selects which value is removed if that queue is full.
+
+<a href="../types.html#timestamps-to-return-type" class="reference internal"><span class="std std-ref">TimestampsToReturn</span></a> selects the timestamps included in each DataValue. Use <span class="pre">`ua.TimestampsToReturn.Source`</span>, <span class="pre">`Server`</span>, <span class="pre">`Both`</span>, or <span class="pre">`Neither`</span>.
+
+When no filter is supplied, a value is queued when its StatusCode or value changes. A <span class="pre">`DataChangeFilter`</span> can instead select status-only or status/value/timestamp triggering and can apply an absolute deadband. Percent deadband and event filters are not supported by the compact server.
+
+<a href="../types.html#monitoring-mode-type" class="reference internal"><span class="std std-ref">MonitoringMode</span></a> controls sampling and reporting:
+
+<span class="pre">`ua.MonitoringMode.Disabled`</span>  
+Do not sample or report the item.
+
+<span class="pre">`ua.MonitoringMode.Sampling`</span>  
+Sample and queue changes, but do not add them to Publish responses.
+
+<span class="pre">`ua.MonitoringMode.Reporting`</span>  
+Sample, queue, and report changes through Publish responses.
+
+Always inspect each entry in <span class="pre">`response.Results`</span>. A service call can succeed while an individual MonitoredItem fails, for example because its NodeId or AttributeId is invalid.
+
+</div>
+
+<div id="receive-changed-values" class="section">
+
+### Receive Changed Values<a href="#receive-changed-values" class="headerlink" title="Link to this heading"></a>
+
+Publish is initiated by the Client. The Server holds a Publish request until a notification or keep-alive is ready. A synchronous client normally sends the next request after processing the previous response. Applications using callback mode can keep multiple Publish requests outstanding.
+
+<div class="highlight-lua notranslate">
+
+<div class="highlight">
+
+    -- Send Publish requests and acknowledge the previous notification message.
+    local acknowledgements = {}
+    local receivedValues = 0
+    while receivedValues < 3 do
+      -- Wait for the next data-change notification or keep-alive.
+      response, err = client:publish({
+        TimeoutHint = 5000,
+        SubscriptionAcknowledgements = acknowledgements,
+      })
+      checkError("Publish", err)
+
+      local message = response.NotificationMessage
+      local notification = message.NotificationData[1]
+      acknowledgements = {}
+
+      if notification then
+        local monitoredItem = notification.Body.MonitoredItems[1]
+        trace("Server time: " .. tostring(monitoredItem.Value.Value))
+        receivedValues = receivedValues + 1
+        acknowledgements[1] = {
+          SubscriptionId = subscriptionId,
+          SequenceNumber = message.SequenceNumber,
+        }
+      end
+    end
+
+</div>
+
+</div>
+
+<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/client/client_subscribe_current_time.lua" class="example-link reference download external" rel="noopener noreferrer" target="_blank"><span class="xref example">Full source</span></a>
+
+<span class="pre">`NotificationData`</span> is empty for a keep-alive. A data-change notification contains <span class="pre">`Body.MonitoredItems`</span>. Each entry contains the configured <span class="pre">`ClientHandle`</span> and a <span class="pre">`Value`</span> DataValue.
+
+A non-empty NotificationMessage has a sequence number. Include that number in <span class="pre">`SubscriptionAcknowledgements`</span> on a later Publish request. Until it is acknowledged, the message may be recovered with <a href="client_api.html#client-republish" class="reference internal"><span class="std std-ref">client:republish</span></a> if it was lost in transit.
+
+</div>
+
+<div id="delete-the-resources" class="section">
+
+### Delete the Resources<a href="#delete-the-resources" class="headerlink" title="Link to this heading"></a>
+
+Delete MonitoredItems when the application no longer needs their values, then delete the Subscription. Closing a Session with subscriptions deleted also releases them, but explicit deletion makes the resource lifetime clear.
+
+<div class="highlight-lua notranslate">
+
+<div class="highlight">
+
+    -- Delete the MonitoredItem when its values are no longer needed.
+    response, err = client:deleteMonitoredItems({
+      SubscriptionId = subscriptionId,
+      MonitoredItemIds = {monitoredItemId},
+    })
+    checkError("DeleteMonitoredItems", err)
+    checkStatus("DeleteMonitoredItems", response.Results[1])
+
+    -- Delete the now-empty Subscription.
+    response, err = client:deleteSubscriptions(subscriptionId)
+    checkError("DeleteSubscriptions", err)
+    checkStatus("DeleteSubscriptions", response.Results[1])
+
+    -- Close the active Session and release its Server resources.
+    client:closeSession()
+
+    -- Disconnect the Client transport.
+    client:disconnect()
+
+</div>
+
+</div>
+
+<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/client/client_subscribe_current_time.lua" class="example-link reference download external" rel="noopener noreferrer" target="_blank"><span class="xref example">Full source</span></a>
+
+</div>
+
+</div>
+
+<div id="manage-subscriptions" class="section">
+
+## Manage Subscriptions<a href="#manage-subscriptions" class="headerlink" title="Link to this heading"></a>
+
+Change the negotiated parameters with <a href="client_api.html#client-modifysubscription" class="reference internal"><span class="std std-ref">modifySubscription</span></a>. The response contains the revised values:
+
+<div class="highlight-lua notranslate">
+
+<div class="highlight">
+
+    -- Change the publishing parameters of the Subscription.
+    response, err = client:modifySubscription({
+      SubscriptionId = subscriptionId,
+      RequestedPublishingInterval = 500,
+      RequestedLifetimeCount = 60,
+      RequestedMaxKeepAliveCount = 10,
+      MaxNotificationsPerPublish = 20,
+      Priority = 0,
+    })
+    checkError("ModifySubscription", err)
+
+</div>
+
+</div>
+
+<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/client/client_subscribe_current_time.lua" class="example-link reference download external" rel="noopener noreferrer" target="_blank"><span class="xref example">Full source</span></a>
+
+Temporarily stop or resume notification publishing with <a href="client_api.html#client-setpublishingmode" class="reference internal"><span class="std std-ref">setPublishingMode</span></a> without deleting queued MonitoredItem values:
+
+<div class="highlight-lua notranslate">
+
+<div class="highlight">
+
+    -- Pause notification publishing without stopping MonitoredItem sampling.
+    response, err = client:setPublishingMode({
+      PublishingEnabled = false,
+      SubscriptionIds = {subscriptionId},
+    })
+    checkError("SetPublishingMode", err)
+    checkStatus("SetPublishingMode", response.Results[1])
+
+    -- Resume notification publishing for the Subscription.
+    response, err = client:setPublishingMode({
+      PublishingEnabled = true,
+      SubscriptionIds = {subscriptionId},
+    })
+    checkError("SetPublishingMode", err)
+    checkStatus("SetPublishingMode", response.Results[1])
+
+</div>
+
+</div>
+
+<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/client/client_subscribe_current_time.lua" class="example-link reference download external" rel="noopener noreferrer" target="_blank"><span class="xref example">Full source</span></a>
+
+Delete one or more Subscriptions with <a href="client_api.html#client-deletesubscriptions" class="reference internal"><span class="std std-ref">deleteSubscriptions</span></a>. Its <span class="pre">`Results`</span> array contains one StatusCode for every requested SubscriptionId.
+
+</div>
+
+<div id="manage-monitored-items" class="section">
+
+## Manage Monitored Items<a href="#manage-monitored-items" class="headerlink" title="Link to this heading"></a>
+
+Change sampling and queue parameters with <a href="client_api.html#client-modifymonitoreditems" class="reference internal"><span class="std std-ref">modifyMonitoredItems</span></a> without recreating a MonitoredItem:
+
+<div class="highlight-lua notranslate">
+
+<div class="highlight">
+
+    -- Change the sampling and queue parameters of the MonitoredItem.
+    response, err = client:modifyMonitoredItems({
+      SubscriptionId = subscriptionId,
+      TimestampsToReturn = ua.TimestampsToReturn.Both,
+      ItemsToModify = {
+        {
+          MonitoredItemId = monitoredItemId,
+          RequestedParameters = {
+            ClientHandle = 1,
+            SamplingInterval = 500,
+            QueueSize = 4,
+            DiscardOldest = true,
+          },
+        },
+      },
+    })
+    checkError("ModifyMonitoredItems", err)
+    checkStatus("ModifyMonitoredItems", response.Results[1].StatusCode)
+
+</div>
+
+</div>
+
+<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/client/client_subscribe_current_time.lua" class="example-link reference download external" rel="noopener noreferrer" target="_blank"><span class="xref example">Full source</span></a>
+
+Pause sampling or reporting with <a href="client_api.html#client-setmonitoringmode" class="reference internal"><span class="std std-ref">setMonitoringMode</span></a>:
+
+<div class="highlight-lua notranslate">
+
+<div class="highlight">
+
+    -- Continue sampling but pause reporting the MonitoredItem's queued values.
+    response, err = client:setMonitoringMode({
+      SubscriptionId = subscriptionId,
+      MonitoringMode = ua.MonitoringMode.Sampling,
+      MonitoredItemIds = {monitoredItemId},
+    })
+    checkError("SetMonitoringMode", err)
+    checkStatus("SetMonitoringMode", response.Results[1])
+
+    -- Resume reporting queued values through Publish responses.
+    response, err = client:setMonitoringMode({
+      SubscriptionId = subscriptionId,
+      MonitoringMode = ua.MonitoringMode.Reporting,
+      MonitoredItemIds = {monitoredItemId},
+    })
+    checkError("SetMonitoringMode", err)
+    checkStatus("SetMonitoringMode", response.Results[1])
+
+</div>
+
+</div>
+
+<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/client/client_subscribe_current_time.lua" class="example-link reference download external" rel="noopener noreferrer" target="_blank"><span class="xref example">Full source</span></a>
+
+As with creation and deletion, inspect every StatusCode in <span class="pre">`response.Results`</span> after modifying modes or parameters.
+
+</div>
+
+</div>
+
+</div>
+
+</div>
+
+<div class="rst-footer-buttons" role="navigation" aria-label="Footer">
+
+<a href="read_write_data.html" class="btn btn-neutral float-left" accesskey="p" rel="prev" title="Reading and Writing Data"><span class="fa fa-arrow-circle-left" aria-hidden="true"></span> Previous</a> <a href="adding_nodes.html" class="btn btn-neutral float-right" accesskey="n" rel="next" title="Adding Nodes">Next <span class="fa fa-arrow-circle-right" aria-hidden="true"></span></a>
 
 </div>
 
@@ -4380,6 +5402,8 @@ This documentation covers Real Time Logic’s Lua OPC UA stack, including the ad
     - <a href="model/editor.html#structure" class="reference internal">Structure</a>
     - <a href="model/editor.html#method" class="reference internal">Method</a>
   - <a href="model/import_export.html" class="reference internal">Import/Export</a>
+    - <a href="model/import_export.html#xml-specifications" class="reference internal">XML specifications</a>
+    - <a href="model/import_export.html#memory-optimized-packed-format" class="reference internal">Memory optimized packed format</a>
 - <a href="client/index.html" class="reference internal">Client</a>
   - <a href="client/getting_started.html" class="reference internal">Getting Started</a>
     - <a href="client/getting_started.html#connecting-to-server" class="reference internal">Connecting to Server</a>
@@ -4416,6 +5440,14 @@ This documentation covers Real Time Logic’s Lua OPC UA stack, including the ad
       - <a href="client/read_write_data.html#method-node-attribute-numbers" class="reference internal">Method node attribute numbers</a>
       - <a href="client/read_write_data.html#view-node-attribute-numbers" class="reference internal">View node attribute numbers</a>
       - <a href="client/read_write_data.html#list-of-all-attribute-numbers" class="reference internal">List of all attribute numbers</a>
+  - <a href="client/subscriptions.html" class="reference internal">Subscriptions and Monitored Items</a>
+    - <a href="client/subscriptions.html#subscribe-to-server-time" class="reference internal">Subscribe to Server Time</a>
+      - <a href="client/subscriptions.html#create-a-subscription" class="reference internal">Create a Subscription</a>
+      - <a href="client/subscriptions.html#create-a-monitoreditem" class="reference internal">Create a MonitoredItem</a>
+      - <a href="client/subscriptions.html#receive-changed-values" class="reference internal">Receive Changed Values</a>
+      - <a href="client/subscriptions.html#delete-the-resources" class="reference internal">Delete the Resources</a>
+    - <a href="client/subscriptions.html#manage-subscriptions" class="reference internal">Manage Subscriptions</a>
+    - <a href="client/subscriptions.html#manage-monitored-items" class="reference internal">Manage Monitored Items</a>
   - <a href="client/adding_nodes.html" class="reference internal">Adding Nodes</a>
     - <a href="client/adding_nodes.html#node-attributes" class="reference internal">Node attributes</a>
     - <a href="client/adding_nodes.html#folder-and-variable-nodes" class="reference internal">Folder and Variable nodes</a>
@@ -4429,8 +5461,7 @@ This documentation covers Real Time Logic’s Lua OPC UA stack, including the ad
     - <a href="client/http_client.html#http-examples" class="reference internal">HTTP Examples</a>
       - <a href="client/http_client.html#binary-encoding" class="reference internal">Binary Encoding</a>
       - <a href="client/http_client.html#json-encoding" class="reference internal">JSON Encoding</a>
-  - <a href="client/init.html" class="reference internal">OPC UA Project Code Generator</a>
-    - <a href="client/init.html#initializing-a-client" class="reference internal">Initializing a client</a>
+  - <a href="client/init.html" class="reference internal">OPC UA Client Project Code Generator</a>
   - <a href="client/client_api.html" class="reference internal">Client API</a>
     - <a href="client/client_api.html#constructor" class="reference internal">Constructor</a>
       - <a href="client/client_api.html#ua.newClient" class="reference internal"><span class="pre"><code class="docutils literal notranslate">ua.newClient()</code></span></a>
@@ -4447,6 +5478,15 @@ This documentation covers Real Time Logic’s Lua OPC UA stack, including the ad
     - <a href="client/client_api.html#client-addnodes" class="reference internal">client:addNodes</a>
     - <a href="client/client_api.html#client-translatebrowsepaths" class="reference internal">client:translateBrowsePaths</a>
     - <a href="client/client_api.html#client-createsubscription" class="reference internal">client:createSubscription</a>
+    - <a href="client/client_api.html#client-modifysubscription" class="reference internal">client:modifySubscription</a>
+    - <a href="client/client_api.html#client-deletesubscriptions" class="reference internal">client:deleteSubscriptions</a>
+    - <a href="client/client_api.html#client-setpublishingmode" class="reference internal">client:setPublishingMode</a>
+    - <a href="client/client_api.html#client-createmonitoreditems" class="reference internal">client:createMonitoredItems</a>
+    - <a href="client/client_api.html#client-modifymonitoreditems" class="reference internal">client:modifyMonitoredItems</a>
+    - <a href="client/client_api.html#client-setmonitoringmode" class="reference internal">client:setMonitoringMode</a>
+    - <a href="client/client_api.html#client-deletemonitoreditems" class="reference internal">client:deleteMonitoredItems</a>
+    - <a href="client/client_api.html#client-publish" class="reference internal">client:publish</a>
+    - <a href="client/client_api.html#client-republish" class="reference internal">client:republish</a>
     - <a href="client/client_api.html#client-call" class="reference internal">client:call</a>
     - <a href="client/client_api.html#client-renewsecurechannel" class="reference internal">client:renewSecureChannel</a>
     - <a href="client/client_api.html#client-checksecurechannel" class="reference internal">client:checkSecureChannel</a>
@@ -4481,7 +5521,6 @@ This documentation covers Real Time Logic’s Lua OPC UA stack, including the ad
     - <a href="server/authentication.html#x509-user-certificate" class="reference internal">X509 user certificate</a>
     - <a href="server/authentication.html#issued-tokens" class="reference internal">Issued tokens</a>
   - <a href="server/init_opcua_project.html" class="reference internal">OPC UA Server Project Code Generator</a>
-    - <a href="server/init_opcua_project.html#initializing-a-server" class="reference internal">Initializing a server</a>
   - <a href="server/http.html" class="reference internal">HTTP Server</a>
     - <a href="server/http.html#example" class="reference internal">Example</a>
   - <a href="server/server_api.html" class="reference internal">Server API</a>
@@ -4498,8 +5537,9 @@ This documentation covers Real Time Logic’s Lua OPC UA stack, including the ad
     - <a href="server/server_api.html#server-write" class="reference internal">server:write</a>
     - <a href="server/server_api.html#server-setvaluecallback" class="reference internal">server:setValueCallback</a>
     - <a href="server/server_api.html#server-setwritehook" class="reference internal">server:setWriteHook</a>
+    - <a href="server/server_api.html#server-addwritehook-and-server-removewritehook" class="reference internal">server:addWriteHook and server:removeWriteHook</a>
       - <a href="server/server_api.html#writeHook" class="reference internal"><span class="pre"><code class="docutils literal notranslate">writeHook()</code></span></a>
-    - <a href="server/server_api.html#server-loadxmlmodels" class="reference internal">server:loadXmlModels</a>
+    - <a href="server/server_api.html#server-loadmodels" class="reference internal">server:loadModels</a>
     - <a href="server/server_api.html#server-createnamespace" class="reference internal">server:createNamespace</a>
     - <a href="server/server_api.html#server-exportxmlmodels" class="reference internal">server:exportXmlModels</a>
 - <a href="pubsub/index.html" class="reference internal">Publish Subscribe API</a>
@@ -4564,10 +5604,11 @@ This documentation covers Real Time Logic’s Lua OPC UA stack, including the ad
   - <a href="secure_policy.html#basic256sha256" class="reference internal">Basic256Sha256</a>
   - <a href="secure_policy.html#establishing-secure-connection" class="reference internal">Establishing secure connection</a>
 - <a href="application_certificate.html" class="reference internal">Application Certificate</a>
-  - <a href="application_certificate.html#creating-certificate-with-xlua" class="reference internal">Creating certificate with xlua</a>
-  - <a href="application_certificate.html#creating-openssl-certificate" class="reference internal">Creating OpenSSL certificate</a>
+  - <a href="application_certificate.html#creating-a-certificate-with-mako" class="reference internal">Creating a certificate with Mako</a>
+  - <a href="application_certificate.html#creating-a-certificate-with-openssl" class="reference internal">Creating a certificate with OpenSSL</a>
 - <a href="types.html" class="reference internal">Data Types</a>
   - <a href="types.html#built-in-types" class="reference internal">Built-in Types</a>
+  - <a href="types.html#datetime-conversion" class="reference internal">DateTime conversion</a>
   - <a href="types.html#localizedtext" class="reference internal">LocalizedText</a>
   - <a href="types.html#qualifiedname" class="reference internal">QualifiedName</a>
   - <a href="types.html#nodeid" class="reference internal">NodeId</a>
@@ -4575,8 +5616,14 @@ This documentation covers Real Time Logic’s Lua OPC UA stack, including the ad
   - <a href="types.html#variant" class="reference internal">Variant</a>
     - <a href="types.html#varianttype-constants" class="reference internal">VariantType constants</a>
   - <a href="types.html#datavalue" class="reference internal">DataValue</a>
+  - <a href="types.html#timestampstoreturn" class="reference internal">TimestampsToReturn</a>
+  - <a href="types.html#monitoringmode" class="reference internal">MonitoringMode</a>
+  - <a href="types.html#datachangetrigger" class="reference internal">DataChangeTrigger</a>
+  - <a href="types.html#deadbandtype" class="reference internal">DeadbandType</a>
   - <a href="types.html#extensionobject" class="reference internal">ExtensionObject</a>
   - <a href="types.html#service-structures" class="reference internal">Service Structures</a>
+    - <a href="types.html#notificationdata" class="reference internal">NotificationData</a>
+    - <a href="types.html#responseheader" class="reference internal">ResponseHeader</a>
     - <a href="types.html#activatesessionresponse" class="reference internal">ActivateSessionResponse</a>
     - <a href="types.html#addnodesresponse" class="reference internal">AddNodesResponse</a>
     - <a href="types.html#browseparameters" class="reference internal">BrowseParameters</a>
@@ -6507,7 +7554,7 @@ There are three types of message tracing that may be enabled in the OPC-UA serve
 >
 > </div>
 
-All information is by default sent to the <a href="../doc/?url=lua.html#_G_trace" class="reference external">trace function</a>. You may override the message tracing as follows:
+All information is by default sent to the <a href="../doc/en/lua/lua.html#_G_trace" class="reference external">trace function</a>. You may override the message tracing as follows:
 
 <div class="highlight-lua notranslate">
 
@@ -6723,7 +7770,7 @@ Mix browse names and table parameters:
 
 </div>
 
-<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/server/server_model_browse.lua" class="reference external">Full source</a>
+<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/server/server_model_browse.lua" class="example-link reference download external" rel="noopener noreferrer" target="_blank"><span class="xref example">Full source</span></a>
 
 <!-- -->
 
@@ -6759,7 +7806,7 @@ Browser object.
 
 </div>
 
-<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/server/server_model_browse.lua" class="reference external">Full source</a>
+<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/server/server_model_browse.lua" class="example-link reference download external" rel="noopener noreferrer" target="_blank"><span class="xref example">Full source</span></a>
 
 <!-- -->
 
@@ -6788,7 +7835,7 @@ Browser object.
 
 </div>
 
-<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/server/server_model_browse.lua" class="reference external">Full source</a>
+<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/server/server_model_browse.lua" class="example-link reference download external" rel="noopener noreferrer" target="_blank"><span class="xref example">Full source</span></a>
 
 </div>
 
@@ -6942,7 +7989,7 @@ Example:
 
 </div>
 
-<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/server/server_add_object.lua" class="reference external">Full source</a>
+<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/server/server_add_object.lua" class="example-link reference download external" rel="noopener noreferrer" target="_blank"><span class="xref example">Full source</span></a>
 
 <!-- -->
 
@@ -6975,7 +8022,7 @@ Example:
 
 </div>
 
-<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/server/server_add_object_type.lua" class="reference external">Full source</a>
+<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/server/server_add_object_type.lua" class="example-link reference download external" rel="noopener noreferrer" target="_blank"><span class="xref example">Full source</span></a>
 
 <!-- -->
 
@@ -7003,7 +8050,7 @@ Example:
 
 </div>
 
-<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/server/server_add_object_type.lua" class="reference external">Full source</a>
+<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/server/server_add_object_type.lua" class="example-link reference download external" rel="noopener noreferrer" target="_blank"><span class="xref example">Full source</span></a>
 
 <!-- -->
 
@@ -7033,7 +8080,7 @@ Example:
 
 </div>
 
-<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/server/server_add_object_type.lua" class="reference external">Full source</a>
+<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/server/server_add_object_type.lua" class="example-link reference download external" rel="noopener noreferrer" target="_blank"><span class="xref example">Full source</span></a>
 
 <!-- -->
 
@@ -7065,7 +8112,7 @@ Example:
 
 </div>
 
-<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/server/server_add_object_type.lua" class="reference external">Full source</a>
+<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/server/server_add_object_type.lua" class="example-link reference download external" rel="noopener noreferrer" target="_blank"><span class="xref example">Full source</span></a>
 
 <!-- -->
 
@@ -7094,7 +8141,7 @@ Example:
 
 </div>
 
-<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/server/server_add_object_type.lua" class="reference external">Full source</a>
+<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/server/server_add_object_type.lua" class="example-link reference download external" rel="noopener noreferrer" target="_blank"><span class="xref example">Full source</span></a>
 
 <!-- -->
 
@@ -7120,7 +8167,7 @@ Example:
 
 </div>
 
-<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/server/server_add_nodes.lua" class="reference external">Full source</a>
+<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/server/server_add_nodes.lua" class="example-link reference download external" rel="noopener noreferrer" target="_blank"><span class="xref example">Full source</span></a>
 
 <!-- -->
 
@@ -7191,7 +8238,7 @@ Example:
 
 </div>
 
-<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/server/server_add_object.lua" class="reference external">Full source</a>
+<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/server/server_add_object.lua" class="example-link reference download external" rel="noopener noreferrer" target="_blank"><span class="xref example">Full source</span></a>
 
 <!-- -->
 
@@ -7231,7 +8278,7 @@ Example:
 
 </div>
 
-<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/server/server_add_object.lua" class="reference external">Full source</a>
+<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/server/server_add_object.lua" class="example-link reference download external" rel="noopener noreferrer" target="_blank"><span class="xref example">Full source</span></a>
 
 <!-- -->
 
@@ -7270,7 +8317,7 @@ Example:
 
 </div>
 
-<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/server/server_add_object.lua" class="reference external">Full source</a>
+<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/server/server_add_object.lua" class="example-link reference download external" rel="noopener noreferrer" target="_blank"><span class="xref example">Full source</span></a>
 
 <!-- -->
 
@@ -7299,7 +8346,7 @@ Returns<span class="colon">:</span>
 
 </div>
 
-<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/server/server_add_nodes.lua" class="reference external">Full source</a>
+<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/server/server_add_nodes.lua" class="example-link reference download external" rel="noopener noreferrer" target="_blank"><span class="xref example">Full source</span></a>
 
 <!-- -->
 
@@ -7350,7 +8397,7 @@ Example:
 
 </div>
 
-<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/server/server_add_object.lua" class="reference external">Full source</a>
+<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/server/server_add_object.lua" class="example-link reference download external" rel="noopener noreferrer" target="_blank"><span class="xref example">Full source</span></a>
 
 Returns<span class="colon">:</span>  
 <a href="#method" class="reference internal"><span class="std std-ref">Method</span></a>
@@ -7440,7 +8487,7 @@ Example:
 
 </div>
 
-<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/server/server_add_object_type.lua" class="reference external">Full source</a>
+<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/server/server_add_object_type.lua" class="example-link reference download external" rel="noopener noreferrer" target="_blank"><span class="xref example">Full source</span></a>
 
 <!-- -->
 
@@ -7482,7 +8529,7 @@ Example:
 
 </div>
 
-<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/server/server_add_object_type.lua" class="reference external">Full source</a>
+<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/server/server_add_object_type.lua" class="example-link reference download external" rel="noopener noreferrer" target="_blank"><span class="xref example">Full source</span></a>
 
 <!-- -->
 
@@ -7521,7 +8568,7 @@ Example:
 
 </div>
 
-<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/server/server_add_object_type.lua" class="reference external">Full source</a>
+<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/server/server_add_object_type.lua" class="example-link reference download external" rel="noopener noreferrer" target="_blank"><span class="xref example">Full source</span></a>
 
 <!-- -->
 
@@ -7548,7 +8595,7 @@ Example:
 
 </div>
 
-<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/server/server_add_object_type.lua" class="reference external">Full source</a>
+<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/server/server_add_object_type.lua" class="example-link reference download external" rel="noopener noreferrer" target="_blank"><span class="xref example">Full source</span></a>
 
 <!-- -->
 
@@ -7601,7 +8648,7 @@ Example:
 
 </div>
 
-<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/server/server_add_object_type.lua" class="reference external">Full source</a>
+<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/server/server_add_object_type.lua" class="example-link reference download external" rel="noopener noreferrer" target="_blank"><span class="xref example">Full source</span></a>
 
 <!-- -->
 
@@ -7690,7 +8737,7 @@ Example:
 
 </div>
 
-<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/server/server_add_variable.lua" class="reference external">Full source</a>
+<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/server/server_add_variable.lua" class="example-link reference download external" rel="noopener noreferrer" target="_blank"><span class="xref example">Full source</span></a>
 
 <!-- -->
 
@@ -7789,7 +8836,7 @@ Example:
 
 </div>
 
-<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/server/server_add_variable_type.lua" class="reference external">Full source</a>
+<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/server/server_add_variable_type.lua" class="example-link reference download external" rel="noopener noreferrer" target="_blank"><span class="xref example">Full source</span></a>
 
 <!-- -->
 
@@ -7843,7 +8890,7 @@ Example:
 
 </div>
 
-<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/server/server_add_enum.lua" class="reference external">Full source</a>
+<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/server/server_add_enum.lua" class="example-link reference download external" rel="noopener noreferrer" target="_blank"><span class="xref example">Full source</span></a>
 
 <!-- -->
 
@@ -7868,7 +8915,7 @@ Example:
 
 </div>
 
-<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/server/server_add_enum.lua" class="reference external">Full source</a>
+<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/server/server_add_enum.lua" class="example-link reference download external" rel="noopener noreferrer" target="_blank"><span class="xref example">Full source</span></a>
 
 </div>
 
@@ -7943,7 +8990,7 @@ Example:
 
 </div>
 
-<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/server/server_add_structure.lua" class="reference external">Full source</a>
+<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/server/server_add_structure.lua" class="example-link reference download external" rel="noopener noreferrer" target="_blank"><span class="xref example">Full source</span></a>
 
 <!-- -->
 
@@ -7968,7 +9015,7 @@ Example:
 
 </div>
 
-<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/server/server_add_structure.lua" class="reference external">Full source</a>
+<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/server/server_add_structure.lua" class="example-link reference download external" rel="noopener noreferrer" target="_blank"><span class="xref example">Full source</span></a>
 
 <!-- -->
 
@@ -7994,7 +9041,7 @@ Example:
 
 </div>
 
-<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/server/server_add_structure.lua" class="reference external">Full source</a>
+<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/server/server_add_structure.lua" class="example-link reference download external" rel="noopener noreferrer" target="_blank"><span class="xref example">Full source</span></a>
 
 </div>
 
@@ -8027,7 +9074,7 @@ Example:
 
 </div>
 
-<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/server/server_add_method.lua" class="reference external">Full source</a>
+<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/server/server_add_method.lua" class="example-link reference download external" rel="noopener noreferrer" target="_blank"><span class="xref example">Full source</span></a>
 
 <!-- -->
 
@@ -8056,7 +9103,7 @@ Example:
 
 </div>
 
-<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/server/server_add_method.lua" class="reference external">Full source</a>
+<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/server/server_add_method.lua" class="example-link reference download external" rel="noopener noreferrer" target="_blank"><span class="xref example">Full source</span></a>
 
 </div>
 
@@ -8120,6 +9167,8 @@ Built with [Sphinx](https://www.sphinx-doc.org/) using a [theme](https://github.
   - <a href="browser.html" class="reference internal">Browser</a>
   - <a href="editor.html" class="reference internal">Editor</a>
   - <a href="#" class="current reference internal">Import/Export</a>
+    - <a href="#xml-specifications" class="reference internal">XML specifications</a>
+    - <a href="#memory-optimized-packed-format" class="reference internal">Memory optimized packed format</a>
 - <a href="../client/index.html" class="reference internal">Client</a>
 - <a href="../server/index.html" class="reference internal">Server</a>
 - <a href="../pubsub/index.html" class="reference internal">Publish Subscribe API</a>
@@ -8161,30 +9210,166 @@ Built with [Sphinx](https://www.sphinx-doc.org/) using a [theme](https://github.
 
 # Import/Export<a href="#import-export" class="headerlink" title="Link to this heading"></a>
 
-<span class="sig-name descname"><span class="pre">model:loadXmlModels(modelFiles)</span></span>  
-Load XML models into the address space.
+<span class="sig-name descname"><span class="pre">model:loadModels(modelSources)</span></span>  
+Load XML or packed models into the address space. The format is detected from the model content.
 
-ModelFiles<span class="colon">:</span>  
-Array of file paths, HTTP/HTTPS URLs, or XML document strings.
+ModelSources<span class="colon">:</span>  
+Array of file paths, HTTP/HTTPS URLs, XML document strings, packed blob strings, readable objects, or chunk-producing functions.
 
 For every new model, a new namespace is created with the next index after the last added namespace. Namespace index 0 is reserved for the default namespace ‘<a href="http://opcfoundation.org/UA/" class="reference external">http://opcfoundation.org/UA/</a>’. If model with same URI already exists, it will be merged with the new one.
 
+<div id="xml-specifications" class="section">
+
+## XML specifications<a href="#xml-specifications" class="headerlink" title="Link to this heading"></a>
+
+<span class="sig-name descname"><span class="pre">model:loadXml(source)</span></span>  
+Import one UANodeSet XML model into the writable address-space provider.
+
+Source<span class="colon">:</span>  
+XML document string, readable object, or chunk-producing function.
+
+Returns<span class="colon">:</span>  
+nil
+
+Throws<span class="colon">:</span>  
+Error if the XML model cannot be parsed or imported.
+
 <!-- -->
 
-<span class="sig-name descname"><span class="pre">model:exportXml(output\[,</span> <span class="pre">namespaceUris\])</span></span>  
-Export XML models by calling <span class="pre">`output`</span> with XML chunks. If <span class="pre">`namespaceUris`</span> is not provided, all namespaces are exported.
+<span class="sig-name descname"><span class="pre">model:exportXml(output\[,</span> <span class="pre">namespaceURIs\])</span></span>  
+Export XML models to a filename, open file handle, or output callback. A callback is called with each generated XML chunk. If <span class="pre">`namespaceURIs`</span> is not provided, all namespaces are exported.
 
 Output<span class="colon">:</span>  
-Callback function that receives XML string chunks.
+Filename, writable file handle, or callback function that receives XML string chunks. A caller-provided file handle is not closed.
 
-NamespaceUris<span class="colon">:</span>  
+NamespaceURIs<span class="colon">:</span>  
 Array of namespace URIs to export.
 
 Returns<span class="colon">:</span>  
 nil
 
 Throws<span class="colon">:</span>  
-error in case of errors.
+Error if the model cannot be exported.
+
+</div>
+
+<div id="memory-optimized-packed-format" class="section">
+
+## Memory optimized packed format<a href="#memory-optimized-packed-format" class="headerlink" title="Link to this heading"></a>
+
+OPC UA adress space can be exported to a packed binary format that is optimized for memory usage and loading speed. Packed format is ready for use without any additional parsing or preprocessing.
+
+<span class="sig-name descname"><span class="pre">model:exportPacked(output\[,</span> <span class="pre">namespaceURIs\])</span></span>  
+Export a packed readonly address-space blob to a filename, open file handle, or output callback. A callback is called with each generated binary chunk. If <span class="pre">`namespaceURIs`</span> is not provided, all namespaces are exported.
+
+Output<span class="colon">:</span>  
+Filename, writable file handle, or callback function that receives binary string chunks. A caller-provided file handle is not closed.
+
+NamespaceURIs<span class="colon">:</span>  
+Array of namespace URIs to export.
+
+Returns<span class="colon">:</span>  
+nil
+
+Throws<span class="colon">:</span>  
+Error if the model cannot be packed.
+
+The following example shows how to export packed XML models to the file:
+
+<div id="id1" class="literal-block-wrapper docutils container">
+
+<div class="code-block-caption">
+
+<span class="caption-text">Export packed models to the file.</span><a href="#id1" class="headerlink" title="Link to this code"></a>
+
+</div>
+
+<div class="highlight-lua notranslate">
+
+<div class="highlight">
+
+      local model = ua.baseModel(config)
+
+      local editor = model:edit()
+      local objectsFolder = editor:objectsFolder()
+      local sensor = editor:addObject("Sensor")
+      sensor:addVariable("Temperature", {Type=ua.VariantType.Double, Value=20})
+      sensor:addVariable("Humidity", {Type=ua.VariantType.Double, Value=50})
+      sensor:addVariable("Pressure", {Type=ua.VariantType.Double, Value=1013.25})
+      sensor:addVariable("Voltage", {Type=ua.VariantType.Double, Value=220})
+      sensor:addVariable("Current", {Type=ua.VariantType.Double, Value=10})
+      sensor:addVariable("Power", {Type=ua.VariantType.Double, Value=2200})
+      sensor:addVariable("Frequency", {Type=ua.VariantType.Double, Value=50})
+
+      local configurationObject = sensor:addObject("Configuration")
+      configurationObject:addProperty("Address", {Type=ua.VariantType.String, Value="1"})
+      configurationObject:addProperty("Port", {Type=ua.VariantType.UInt16, Value=1234})
+      configurationObject:addProperty("Enabled", {Type=ua.VariantType.Boolean, Value=true})
+
+      editor:save()
+
+      model:exportPacked(outputFile, {config.applicationUri})
+
+</div>
+
+</div>
+
+</div>
+
+<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/model/packed_model.lua" class="example-link reference download external" rel="noopener noreferrer" target="_blank"><span class="xref example">Full source</span></a>
+
+<span class="sig-name descname"><span class="pre">model:loadPacked(source)</span></span>  
+Load a packed blob string as a readonly address-space provider.
+
+Source<span class="colon">:</span>  
+Packed blob string.
+
+Returns<span class="colon">:</span>  
+Loaded readonly provider.
+
+Throws<span class="colon">:</span>  
+Error if the packed blob is invalid or cannot be linked.
+
+Here is the example of loading packed XML models from the file:
+
+<div id="id2" class="literal-block-wrapper docutils container">
+
+<div class="code-block-caption">
+
+<span class="caption-text">Import packed model from file.</span><a href="#id2" class="headerlink" title="Link to this code"></a>
+
+</div>
+
+<div class="highlight-lua notranslate">
+
+<div class="highlight">
+
+    local ua = require("opcua.api")
+    local outputFile = (testOutputDirectory or ".").."/packed_model.uapb"
+    local config = ua.serverConfig({
+      endpointUrl = "opc.tcp://localhost:4841",
+      applicationUri = "urn:realtimelogic.com:server",
+      productUri = "urn:realtimelogic.com:server",
+      applicationName = "Example Server",
+      applicationType = ua.ApplicationType.Server,
+    })
+    local server = ua.newServer(config)
+    server:initialize()
+    server:loadModels({outputFile})
+
+    -- server:run()
+
+    server:shutdown()
+
+</div>
+
+</div>
+
+</div>
+
+<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/model/packed_model.lua" class="example-link reference download external" rel="noopener noreferrer" target="_blank"><span class="xref example">Full source</span></a>
+
+</div>
 
 </div>
 
@@ -8303,6 +9488,8 @@ OPC UA address space is defined by OPC UA specification. The structure of the ad
   - <a href="editor.html#structure" class="reference internal">Structure</a>
   - <a href="editor.html#method" class="reference internal">Method</a>
 - <a href="import_export.html" class="reference internal">Import/Export</a>
+  - <a href="import_export.html#xml-specifications" class="reference internal">XML specifications</a>
+  - <a href="import_export.html#memory-optimized-packed-format" class="reference internal">Memory optimized packed format</a>
 
 </div>
 
@@ -9551,7 +10738,7 @@ It is possible to connect an MQTT PubSub publisher to an OPC UA server and publi
 
 </div>
 
-<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/pubsub/mqtt_publish_node_subscribe.lua" class="reference external">Full source</a>
+<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/pubsub/mqtt_publish_node_subscribe.lua" class="example-link reference download external" rel="noopener noreferrer" target="_blank"><span class="xref example">Full source</span></a>
 
 </div>
 
@@ -9595,7 +10782,7 @@ It is possible to publish data to an MQTT broker without an OPC UA server. To do
 
 </div>
 
-<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/pubsub/mqtt_publish_serverless.lua" class="reference external">Full source</a>
+<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/pubsub/mqtt_publish_serverless.lua" class="example-link reference download external" rel="noopener noreferrer" target="_blank"><span class="xref example">Full source</span></a>
 
 </div>
 
@@ -9644,7 +10831,7 @@ OPC UA PubSub messages can be received and decoded by OPC UA MQTT client. This e
 
 </div>
 
-<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/pubsub/mqtt_subscribe.lua" class="reference external">Full source</a>
+<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/pubsub/mqtt_subscribe.lua" class="example-link reference download external" rel="noopener noreferrer" target="_blank"><span class="xref example">Full source</span></a>
 
 </div>
 
@@ -10037,7 +11224,7 @@ The secure policy None does not apply any protection to messages. Use this secur
 
 </div>
 
-<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/client/client_connect.lua" class="reference external">Full source</a>
+<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/client/client_connect.lua" class="example-link reference download external" rel="noopener noreferrer" target="_blank"><span class="xref example">Full source</span></a>
 
 </div>
 
@@ -10090,7 +11277,7 @@ The following example shows how to configure Basic128Rsa15 secure policy:
 
 </div>
 
-<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/client/policy_basic128rsa15.lua" class="reference external">Full source</a>
+<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/client/policy_basic128rsa15.lua" class="example-link reference download external" rel="noopener noreferrer" target="_blank"><span class="xref example">Full source</span></a>
 
 </div>
 
@@ -10135,7 +11322,7 @@ The following example shows how to configure Aes128_Sha256_RsaOaep secure policy
 
 </div>
 
-<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/client/policy_aes128_sha256_rsaoaep.lua" class="reference external">Full source</a>
+<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/client/policy_aes128_sha256_rsaoaep.lua" class="example-link reference download external" rel="noopener noreferrer" target="_blank"><span class="xref example">Full source</span></a>
 
 </div>
 
@@ -10180,7 +11367,7 @@ The following example shows how to configure Basic256Sha256 secure policy:
 
 </div>
 
-<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/client/policy_basic256sha256.lua" class="reference external">Full source</a>
+<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/client/policy_basic256sha256.lua" class="example-link reference download external" rel="noopener noreferrer" target="_blank"><span class="xref example">Full source</span></a>
 
 </div>
 
@@ -10235,7 +11422,7 @@ When a client connects to a server, it must open a secure channel and specify a 
 
 </div>
 
-<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/client/policy_basic128rsa15.lua" class="reference external">Full source</a>
+<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/client/policy_basic128rsa15.lua" class="example-link reference download external" rel="noopener noreferrer" target="_blank"><span class="xref example">Full source</span></a>
 
 </div>
 
@@ -10446,7 +11633,7 @@ The user identity policies on the server are specified in the *userIdentityToken
 
 </div>
 
-<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/server/server_configure_auth.lua" class="reference external">Full source</a>
+<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/server/server_configure_auth.lua" class="example-link reference download external" rel="noopener noreferrer" target="_blank"><span class="xref example">Full source</span></a>
 
 </div>
 
@@ -10482,7 +11669,7 @@ The following example demonstrates an implementation of such a function:
 
 </div>
 
-<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/server/server_configure_auth.lua" class="reference external">Full source</a>
+<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/server/server_configure_auth.lua" class="example-link reference download external" rel="noopener noreferrer" target="_blank"><span class="xref example">Full source</span></a>
 
 The authentication callback function receives a token, validates the token, and must return a boolean value:
 
@@ -10515,7 +11702,7 @@ To use anonymous (or absent) authentication, you need to add the following eleme
 
 </div>
 
-<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/server/server_auth_anonymous.lua" class="reference external">Full source</a>
+<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/server/server_auth_anonymous.lua" class="example-link reference download external" rel="noopener noreferrer" target="_blank"><span class="xref example">Full source</span></a>
 
 The authentication callback is called with only the tokenType equal to “anonymous”. The example:
 
@@ -10536,7 +11723,7 @@ The authentication callback is called with only the tokenType equal to “anonym
 
 </div>
 
-<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/server/server_auth_anonymous.lua" class="reference external">Full source</a>
+<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/server/server_auth_anonymous.lua" class="example-link reference download external" rel="noopener noreferrer" target="_blank"><span class="xref example">Full source</span></a>
 
 </div>
 
@@ -10567,7 +11754,7 @@ Configuration file should contain a section with username token policy:
 
 </div>
 
-<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/server/server_auth_username.lua" class="reference external">Full source</a>
+<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/server/server_auth_username.lua" class="example-link reference download external" rel="noopener noreferrer" target="_blank"><span class="xref example">Full source</span></a>
 
 If a token policy has a security policy, then the corresponding security policy must be configured in the securityPolicies field, as it contains the server certificate and key that are used for encrypting passwords. It’s important to configure the security policies correctly in order to ensure secure user authentication.
 
@@ -10596,7 +11783,7 @@ The authentication callback is called with these parameters:
 
 </div>
 
-<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/server/server_auth_username.lua" class="reference external">Full source</a>
+<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/server/server_auth_username.lua" class="example-link reference download external" rel="noopener noreferrer" target="_blank"><span class="xref example">Full source</span></a>
 
 </div>
 
@@ -10621,7 +11808,7 @@ To enable certificate-based user authentication, the configuration file should i
 
 </div>
 
-<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/server/server_auth_x509.lua" class="reference external">Full source</a>
+<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/server/server_auth_x509.lua" class="example-link reference download external" rel="noopener noreferrer" target="_blank"><span class="xref example">Full source</span></a>
 
 The authentication callback is called with these parameters:
 
@@ -10648,7 +11835,7 @@ The authentication callback is called with these parameters:
 
 </div>
 
-<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/server/server_auth_x509.lua" class="reference external">Full source</a>
+<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/server/server_auth_x509.lua" class="example-link reference download external" rel="noopener noreferrer" target="_blank"><span class="xref example">Full source</span></a>
 
 </div>
 
@@ -10718,7 +11905,7 @@ Here is an example of how to configure different issued token policies:
 
 </div>
 
-<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/server/server_auth_issued_token.lua" class="reference external">Full source</a>
+<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/server/server_auth_issued_token.lua" class="example-link reference download external" rel="noopener noreferrer" target="_blank"><span class="xref example">Full source</span></a>
 
 The authentication callback for all types of issued tokens is called with these parameters:
 
@@ -10749,7 +11936,7 @@ The authentication callback for all types of issued tokens is called with these 
 
 </div>
 
-<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/server/server_auth_issued_token.lua" class="reference external">Full source</a>
+<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/server/server_auth_issued_token.lua" class="example-link reference download external" rel="noopener noreferrer" target="_blank"><span class="xref example">Full source</span></a>
 
 </div>
 
@@ -10945,7 +12132,7 @@ To report an error, the callback should raise a Lua error with a suitable OPC UA
 
 </div>
 
-<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/server/server_value_callback.lua" class="reference external">Full source</a>
+<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/server/server_value_callback.lua" class="example-link reference download external" rel="noopener noreferrer" target="_blank"><span class="xref example">Full source</span></a>
 
 </div>
 
@@ -11074,7 +12261,7 @@ The OPC UA stack is provided as a Lua module and must be loaded as follows:
 
 </div>
 
-<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/server/server_getting_started.lua" class="reference external">Full source</a>
+<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/server/server_getting_started.lua" class="example-link reference download external" rel="noopener noreferrer" target="_blank"><span class="xref example">Full source</span></a>
 
 The returned value ‘ua’ is a table with functions that may be used to create an OPC UA server and client.
 
@@ -11095,7 +12282,7 @@ To create a server you need to call ‘ua.newServer’ function. The Lua functio
 
 </div>
 
-<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/server/server_getting_started.lua" class="reference external">Full source</a>
+<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/server/server_getting_started.lua" class="example-link reference download external" rel="noopener noreferrer" target="_blank"><span class="xref example">Full source</span></a>
 
 It is possible to pass a Lua table with configuration parameters into function ‘newServer’. See the section <a href="server_config.html#config-table" class="reference internal"><span class="std std-ref">Configuration table</span></a> for additional details
 
@@ -11124,7 +12311,7 @@ It is possible to pass a Lua table with configuration parameters into function �
 
 </div>
 
-<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/server/server_auth_anonymous.lua" class="reference external">Full source</a>
+<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/server/server_auth_anonymous.lua" class="example-link reference download external" rel="noopener noreferrer" target="_blank"><span class="xref example">Full source</span></a>
 
 </div>
 
@@ -11172,7 +12359,7 @@ Once the server is initialized, you can customize the server by adding new nodes
 
 </div>
 
-<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/server/server_getting_started.lua" class="reference external">Full source</a>
+<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/server/server_getting_started.lua" class="example-link reference download external" rel="noopener noreferrer" target="_blank"><span class="xref example">Full source</span></a>
 
 Managing nodes is described in <a href="../model/index.html#address-space-api" class="reference internal"><span class="std std-ref">Address Space API</span></a> section.
 
@@ -11195,7 +12382,7 @@ After calling the ‘run’ method, you may connect to the OPC UA server instanc
 
 </div>
 
-<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/server/server_getting_started.lua" class="reference external">Full source</a>
+<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/server/server_getting_started.lua" class="example-link reference download external" rel="noopener noreferrer" target="_blank"><span class="xref example">Full source</span></a>
 
 </div>
 
@@ -11216,7 +12403,7 @@ The server can be stopped, and the server’s listening socket can be closed by 
 
 </div>
 
-<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/server/server_getting_started.lua" class="reference external">Full source</a>
+<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/server/server_getting_started.lua" class="example-link reference download external" rel="noopener noreferrer" target="_blank"><span class="xref example">Full source</span></a>
 
 </div>
 
@@ -11386,7 +12573,7 @@ Currently, the server supports only the secure policy “None” for OPC UA mess
 
 </div>
 
-<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/server/server_http.lua" class="reference external">Full source</a>
+<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/server/server_http.lua" class="example-link reference download external" rel="noopener noreferrer" target="_blank"><span class="xref example">Full source</span></a>
 
 </div>
 
@@ -11520,7 +12707,6 @@ Built with [Sphinx](https://www.sphinx-doc.org/) using a [theme](https://github.
   - <a href="authentication.html#x509-user-certificate" class="reference internal">X509 user certificate</a>
   - <a href="authentication.html#issued-tokens" class="reference internal">Issued tokens</a>
 - <a href="init_opcua_project.html" class="reference internal">OPC UA Server Project Code Generator</a>
-  - <a href="init_opcua_project.html#initializing-a-server" class="reference internal">Initializing a server</a>
 - <a href="http.html" class="reference internal">HTTP Server</a>
   - <a href="http.html#example" class="reference internal">Example</a>
 - <a href="server_api.html" class="reference internal">Server API</a>
@@ -11537,8 +12723,9 @@ Built with [Sphinx](https://www.sphinx-doc.org/) using a [theme](https://github.
   - <a href="server_api.html#server-write" class="reference internal">server:write</a>
   - <a href="server_api.html#server-setvaluecallback" class="reference internal">server:setValueCallback</a>
   - <a href="server_api.html#server-setwritehook" class="reference internal">server:setWriteHook</a>
+  - <a href="server_api.html#server-addwritehook-and-server-removewritehook" class="reference internal">server:addWriteHook and server:removeWriteHook</a>
     - <a href="server_api.html#writeHook" class="reference internal"><span class="pre"><code class="docutils literal notranslate">writeHook()</code></span></a>
-  - <a href="server_api.html#server-loadxmlmodels" class="reference internal">server:loadXmlModels</a>
+  - <a href="server_api.html#server-loadmodels" class="reference internal">server:loadModels</a>
   - <a href="server_api.html#server-createnamespace" class="reference internal">server:createNamespace</a>
   - <a href="server_api.html#server-exportxmlmodels" class="reference internal">server:exportXmlModels</a>
 
@@ -11608,7 +12795,6 @@ Built with [Sphinx](https://www.sphinx-doc.org/) using a [theme](https://github.
   - <a href="xml_models.html" class="reference internal">XML Models</a>
   - <a href="authentication.html" class="reference internal">Server side authentication</a>
   - <a href="#" class="current reference internal">OPC UA Server Project Code Generator</a>
-    - <a href="#initializing-a-server" class="reference internal">Initializing a server</a>
   - <a href="http.html" class="reference internal">HTTP Server</a>
   - <a href="server_api.html" class="reference internal">Server API</a>
 - <a href="../pubsub/index.html" class="reference internal">Publish Subscribe API</a>
@@ -11650,19 +12836,11 @@ Built with [Sphinx](https://www.sphinx-doc.org/) using a [theme](https://github.
 
 # OPC UA Server Project Code Generator<a href="#opc-ua-server-project-code-generator" class="headerlink" title="Link to this heading"></a>
 
-To help you with the initial configuration of your OPC UA project, you can use a script that will perform the initialization of a sample application with all required files. Initial configuration includes:
+<span class="pre">`opcua.init.initializeServer`</span> generates example configuration and certificate files. It configures <span class="pre">`None`</span> and <span class="pre">`Aes128_Sha256_RsaOaep`</span> with <span class="pre">`SignAndEncrypt`</span> for the secure endpoint. It is a starting point for examples; applications can supply their own certificates.
 
-- Full configuration file
+Call <span class="pre">`initializeServer(hostname,`</span>` `<span class="pre">`applicationName,`</span>` `<span class="pre">`applicationUri,`</span>` `<span class="pre">`outputDirectory)`</span>. The hostname identifies the server endpoint and is included as a DNS SAN alongside the application URI.
 
-- Generate self-signed certificates for all secure policies
-
-- Lua script for starting OPC UA server
-
-<div id="initializing-a-server" class="section">
-
-## Initializing a server<a href="#initializing-a-server" class="headerlink" title="Link to this heading"></a>
-
-Create a Lua file with the following content:
+<span class="pre">`applicationName`</span> becomes the certificate Common Name. If <span class="pre">`outputDirectory`</span> is omitted, the helper uses the <span class="pre">`PWD`</span> environment variable.
 
 <div class="highlight-lua notranslate">
 
@@ -11673,22 +12851,29 @@ Create a Lua file with the following content:
     local applicationUri = 'urn:realtimelogic.com:opcua:server'
 
     local initServer = require('opcua.init').initializeServer
-    initServer(hostname, applicationName, applicationUri)
+    initServer(hostname, applicationName, applicationUri, testOutputDirectory)
 
 </div>
 
 </div>
 
-<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/server/init_server.lua" class="reference external">Full source</a>
+<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/server/init_server.lua" class="example-link reference download external" rel="noopener noreferrer" target="_blank"><span class="xref example">Full source</span></a>
 
-After running the script, you will see the following files:  
-- config.lua - configuration file for OPC UA server
+On successful generation, the helper writes:
 
-- basic128rsa15.key - private key for security policy Basic128rsa15
+- <span class="pre">`config.lua`</span>: application configuration.
 
-- basic128rsa15.pem - self-signed certificate for security policy Basic128rsa15
+- <span class="pre">`aes128_rsa_oaep.key`</span>: RSA private key.
 
-- main.lua - Lua script that runs OPC UA server
+- <span class="pre">`aes128_rsa_oaep.pem`</span>: self-signed application certificate.
+
+- <span class="pre">`main.lua`</span>: generated server startup script.
+
+<div class="admonition important">
+
+Important
+
+Certificate generation requires Mako with self-signing support for the <span class="pre">`opcuaClient`</span> and <span class="pre">`opcuaServer`</span> profiles. The helper reports signing errors before writing files. Peers must trust the generated application certificate directly. See <a href="../application_certificate.html" class="reference internal"><span class="doc">Application Certificate</span></a> for details and the validity period.
 
 </div>
 
@@ -11771,8 +12956,9 @@ Built with [Sphinx](https://www.sphinx-doc.org/) using a [theme](https://github.
     - <a href="#server-write" class="reference internal">server:write</a>
     - <a href="#server-setvaluecallback" class="reference internal">server:setValueCallback</a>
     - <a href="#server-setwritehook" class="reference internal">server:setWriteHook</a>
+    - <a href="#server-addwritehook-and-server-removewritehook" class="reference internal">server:addWriteHook and server:removeWriteHook</a>
       - <a href="#writeHook" class="reference internal"><span class="pre"><code class="docutils literal notranslate">writeHook()</code></span></a>
-    - <a href="#server-loadxmlmodels" class="reference internal">server:loadXmlModels</a>
+    - <a href="#server-loadmodels" class="reference internal">server:loadModels</a>
     - <a href="#server-createnamespace" class="reference internal">server:createNamespace</a>
     - <a href="#server-exportxmlmodels" class="reference internal">server:exportXmlModels</a>
 - <a href="../pubsub/index.html" class="reference internal">Publish Subscribe API</a>
@@ -11870,7 +13056,7 @@ server object
 
 </div>
 
-<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/server/server_getting_started.lua" class="reference external">Full source</a>
+<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/server/server_getting_started.lua" class="example-link reference download external" rel="noopener noreferrer" target="_blank"><span class="xref example">Full source</span></a>
 
 </div>
 
@@ -11904,7 +13090,7 @@ server object
 
 </div>
 
-<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/server/server_value_callback.lua" class="reference external">Full source</a>
+<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/server/server_value_callback.lua" class="example-link reference download external" rel="noopener noreferrer" target="_blank"><span class="xref example">Full source</span></a>
 
 </div>
 
@@ -12059,7 +13245,7 @@ Function to be called when the value of the variable is being read or written.
 
 ## server:setWriteHook<a href="#server-setwritehook" class="headerlink" title="Link to this heading"></a>
 
-This method sets a callback function for a variable node. When the value of the variable has been changed, the callback function will be called.
+Compatibility API that sets one callback for a variable node. Calling it again replaces the callback previously registered through this method without affecting listeners registered with <span class="pre">`server:addWriteHook`</span>.
 
 <span class="sig-name descname"><span class="pre">server:setWriteHook(nodeId,</span> <span class="pre">writeHook)</span></span>  
 NodeId<span class="colon">:</span>  
@@ -12067,6 +13253,33 @@ NodeId for which to set a hook.
 
 WriteHook<span class="colon">:</span>  
 Function to be called when the value of the variable has changed.
+
+</div>
+
+<div id="server-addwritehook-and-server-removewritehook" class="section">
+
+## server:addWriteHook and server:removeWriteHook<a href="#server-addwritehook-and-server-removewritehook" class="headerlink" title="Link to this heading"></a>
+
+Register and remove independent write listeners. Multiple listeners may observe the same node.
+
+<span class="sig-name descname"><span class="pre">server:addWriteHook(nodeId,</span> <span class="pre">writeHook)</span></span>  
+NodeId<span class="colon">:</span>  
+NodeId for which to add a listener.
+
+WriteHook<span class="colon">:</span>  
+Function to call when the value has changed.
+
+Returns<span class="colon">:</span>  
+Registration identifier passed to <span class="pre">`server:removeWriteHook`</span>.
+
+<!-- -->
+
+<span class="sig-name descname"><span class="pre">server:removeWriteHook(nodeId,</span> <span class="pre">registrationId)</span></span>  
+NodeId<span class="colon">:</span>  
+NodeId associated with the registration.
+
+RegistrationId<span class="colon">:</span>  
+Identifier returned by <span class="pre">`server:addWriteHook`</span>.
 
 <!-- -->
 
@@ -12082,17 +13295,17 @@ New value of the attribute.
 
 </div>
 
-<div id="server-loadxmlmodels" class="section">
+<div id="server-loadmodels" class="section">
 
-## server:loadXmlModels<a href="#server-loadxmlmodels" class="headerlink" title="Link to this heading"></a>
+## server:loadModels<a href="#server-loadmodels" class="headerlink" title="Link to this heading"></a>
 
-Load XML models to server address space.
+Load XML or packed models into the server address space.
 
-<span class="sig-name descname"><span class="pre">server:loadXmlModels(modelFiles)</span></span>  
-ModelFiles<span class="colon">:</span>  
-Array of XML model paths, HTTP/HTTPS URLs, or XML document strings.
+<span class="sig-name descname"><span class="pre">server:loadModels(modelSources)</span></span>  
+ModelSources<span class="colon">:</span>  
+Array of model paths, HTTP/HTTPS URLs, XML document strings, packed blob strings, readable objects, or chunk-producing functions.
 
-All nodes from the same XML model are added to the same namespace. For every new model, a new namespace is created with the next index after the last added namespace. Namespace index 0 is reserved for the default namespace ‘<a href="http://opcfoundation.org/UA/" class="reference external">http://opcfoundation.org/UA/</a>’. Namespace index 1 is reserved for the namespace reserved for the current server. All new loaded models will be mapped to namespaces with indexes starting from 2.
+The format is detected from the content. XML nodes are imported into the writable provider; packed models are loaded as readonly providers. All nodes from the same XML model are added to the same namespace. For every new model, a new namespace is created with the next index after the last added namespace. Namespace index 0 is reserved for the default namespace ‘<a href="http://opcfoundation.org/UA/" class="reference external">http://opcfoundation.org/UA/</a>’. Namespace index 1 is reserved for the namespace reserved for the current server. All new loaded models will be mapped to namespaces with indexes starting from 2.
 
 <div class="highlight-lua notranslate">
 
@@ -12108,7 +13321,7 @@ All nodes from the same XML model are added to the same namespace. For every new
     local rootPath = debug.getinfo(1, "S").short_src:match("..(/.*/)")
     rootPath = ba.openio("home"):realpath(rootPath)
 
-    server:loadXmlModels({
+    server:loadModels({
       rootPath.."euromap83_1_03/Opc.Ua.Di.NodeSet2.xml",
       rootPath.."euromap83_1_03/Opc.Ua.PlasticsRubber.GeneralTypes.NodeSet2.xml"
     })
@@ -12120,7 +13333,7 @@ All nodes from the same XML model are added to the same namespace. For every new
 
 </div>
 
-<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/server/server_load_models_file.lua" class="reference external">Full source</a>
+<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/server/server_load_models_file.lua" class="example-link reference download external" rel="noopener noreferrer" target="_blank"><span class="xref example">Full source</span></a>
 
 </div>
 
@@ -12153,7 +13366,7 @@ This method is used to create a new namespace. The created namespace will have t
 
 </div>
 
-<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/server/server_create_namespace.lua" class="reference external">Full source</a>
+<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/server/server_create_namespace.lua" class="example-link reference download external" rel="noopener noreferrer" target="_blank"><span class="xref example">Full source</span></a>
 
 </div>
 
@@ -12165,7 +13378,7 @@ Export XML models to the file.
 
 <span class="sig-name descname"><span class="pre">server:exportXmlModels(output,</span> <span class="pre">namespaceUris)</span></span>  
 Output<span class="colon">:</span>  
-File path or callback function to export XML models.
+Filename, writable file handle, or callback function that receives XML chunks. A caller-provided file handle is not closed.
 
 NamespaceUris<span class="colon">:</span>  
 Array of namespace URIs to export.
@@ -12176,13 +13389,13 @@ Array of namespace URIs to export.
 
     -- Load XML models from the OPCUA Foundation github repository
     local baseUrl = "https://raw.githubusercontent.com/OPCFoundation/UA-Nodeset/refs/heads/latest"
-    server:loadXmlModels({
+    server:loadModels({
       baseUrl.."/DI/Opc.Ua.Di.NodeSet2.xml",
       baseUrl.."/PlasticsRubber/GeneralTypes/1.03/Opc.Ua.PlasticsRubber.GeneralTypes.NodeSet2.xml"
     })
 
     -- Method 1: Export all models to a file
-    local outputFile = "exported_models.xml"
+    local outputFile = (testOutputDirectory or ".").."/exported_models.xml"
     server:exportXmlModels(outputFile)
 
     print("Exported all models to: " .. outputFile)
@@ -12191,7 +13404,7 @@ Array of namespace URIs to export.
 
 </div>
 
-<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/server/server_export_model_xml.lua" class="reference external">Full source</a>
+<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/server/server_export_model_xml.lua" class="example-link reference download external" rel="noopener noreferrer" target="_blank"><span class="xref example">Full source</span></a>
 
 </div>
 
@@ -12584,7 +13797,7 @@ The following example shows how to load the XML models by using the HTTP protoco
     server:initialize()
 
     local baseUrl = "https://raw.githubusercontent.com/OPCFoundation/UA-Nodeset/refs/heads/latest"
-    server:loadXmlModels({
+    server:loadModels({
       baseUrl.."/DI/Opc.Ua.Di.NodeSet2.xml",
       baseUrl.."/PlasticsRubber/GeneralTypes/1.03/Opc.Ua.PlasticsRubber.GeneralTypes.NodeSet2.xml"
     })
@@ -12596,7 +13809,7 @@ The following example shows how to load the XML models by using the HTTP protoco
 
 </div>
 
-<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/server/server_load_models_http.lua" class="reference external">Full source</a>
+<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/server/server_load_models_http.lua" class="example-link reference download external" rel="noopener noreferrer" target="_blank"><span class="xref example">Full source</span></a>
 
 The following example shows how to load the XML models from the local file:
 
@@ -12614,7 +13827,7 @@ The following example shows how to load the XML models from the local file:
     local rootPath = debug.getinfo(1, "S").short_src:match("..(/.*/)")
     rootPath = ba.openio("home"):realpath(rootPath)
 
-    server:loadXmlModels({
+    server:loadModels({
       rootPath.."euromap83_1_03/Opc.Ua.Di.NodeSet2.xml",
       rootPath.."euromap83_1_03/Opc.Ua.PlasticsRubber.GeneralTypes.NodeSet2.xml"
     })
@@ -12626,7 +13839,7 @@ The following example shows how to load the XML models from the local file:
 
 </div>
 
-<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/server/server_load_models_file.lua" class="reference external">Full source</a>
+<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/server/server_load_models_file.lua" class="example-link reference download external" rel="noopener noreferrer" target="_blank"><span class="xref example">Full source</span></a>
 
 </div>
 
@@ -12642,13 +13855,13 @@ You can export XML models from the server to the file. It is possible to export 
 
     -- Load XML models from the OPCUA Foundation github repository
     local baseUrl = "https://raw.githubusercontent.com/OPCFoundation/UA-Nodeset/refs/heads/latest"
-    server:loadXmlModels({
+    server:loadModels({
       baseUrl.."/DI/Opc.Ua.Di.NodeSet2.xml",
       baseUrl.."/PlasticsRubber/GeneralTypes/1.03/Opc.Ua.PlasticsRubber.GeneralTypes.NodeSet2.xml"
     })
 
     -- Method 1: Export all models to a file
-    local outputFile = "exported_models.xml"
+    local outputFile = (testOutputDirectory or ".").."/exported_models.xml"
     server:exportXmlModels(outputFile)
 
     print("Exported all models to: " .. outputFile)
@@ -12657,7 +13870,7 @@ You can export XML models from the server to the file. It is possible to export 
 
 </div>
 
-<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/server/server_export_model_xml.lua" class="reference external">Full source</a>
+<a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/server/server_export_model_xml.lua" class="example-link reference download external" rel="noopener noreferrer" target="_blank"><span class="xref example">Full source</span></a>
 
 </div>
 
@@ -12726,6 +13939,7 @@ Built with [Sphinx](https://www.sphinx-doc.org/) using a [theme](https://github.
 - <a href="application_certificate.html" class="reference internal">Application Certificate</a>
 - <a href="#" class="current reference internal">Data Types</a>
   - <a href="#built-in-types" class="reference internal">Built-in Types</a>
+  - <a href="#datetime-conversion" class="reference internal">DateTime conversion</a>
   - <a href="#localizedtext" class="reference internal">LocalizedText</a>
   - <a href="#qualifiedname" class="reference internal">QualifiedName</a>
   - <a href="#nodeid" class="reference internal">NodeId</a>
@@ -12733,8 +13947,14 @@ Built with [Sphinx](https://www.sphinx-doc.org/) using a [theme](https://github.
   - <a href="#variant" class="reference internal">Variant</a>
     - <a href="#varianttype-constants" class="reference internal">VariantType constants</a>
   - <a href="#datavalue" class="reference internal">DataValue</a>
+  - <a href="#timestampstoreturn" class="reference internal">TimestampsToReturn</a>
+  - <a href="#monitoringmode" class="reference internal">MonitoringMode</a>
+  - <a href="#datachangetrigger" class="reference internal">DataChangeTrigger</a>
+  - <a href="#deadbandtype" class="reference internal">DeadbandType</a>
   - <a href="#extensionobject" class="reference internal">ExtensionObject</a>
   - <a href="#service-structures" class="reference internal">Service Structures</a>
+    - <a href="#notificationdata" class="reference internal">NotificationData</a>
+    - <a href="#responseheader" class="reference internal">ResponseHeader</a>
     - <a href="#activatesessionresponse" class="reference internal">ActivateSessionResponse</a>
     - <a href="#addnodesresponse" class="reference internal">AddNodesResponse</a>
     - <a href="#browseparameters" class="reference internal">BrowseParameters</a>
@@ -12787,23 +14007,35 @@ This page summarizes the Lua representations used by the OPC UA stack. Values ar
 
 <span id="guid"></span><span id="bytestring"></span><span id="string"></span><span id="datetime"></span><span id="double"></span><span id="float"></span><span id="uint64"></span><span id="int64"></span><span id="uint32"></span><span id="int32"></span><span id="uint16"></span><span id="int16"></span><span id="byte"></span><span id="sbyte"></span>
 
-| OPC UA type                           | Lua representation | Notes                                                                                                                                                                         |
-|---------------------------------------|--------------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| <span class="pre">`SByte`</span>      | number             | Signed 8-bit integer.                                                                                                                                                         |
-| <span class="pre">`Byte`</span>       | number             | Unsigned 8-bit integer.                                                                                                                                                       |
-| <span class="pre">`Int16`</span>      | number             | Signed 16-bit integer.                                                                                                                                                        |
-| <span class="pre">`UInt16`</span>     | number             | Unsigned 16-bit integer.                                                                                                                                                      |
-| <span class="pre">`Int32`</span>      | number             | Signed 32-bit integer.                                                                                                                                                        |
-| <span class="pre">`UInt32`</span>     | number             | Unsigned 32-bit integer.                                                                                                                                                      |
-| <span class="pre">`Int64`</span>      | number             | Signed 64-bit integer.                                                                                                                                                        |
-| <span class="pre">`UInt64`</span>     | number             | Unsigned 64-bit integer.                                                                                                                                                      |
-| <span class="pre">`Float`</span>      | number             | 32-bit floating-point value.                                                                                                                                                  |
-| <span class="pre">`Double`</span>     | number             | 64-bit floating-point value.                                                                                                                                                  |
-| <span class="pre">`DateTime`</span>   | number             | Unix timestamp in seconds, usually from <span class="pre">`compat.gettime()`</span> or <span class="pre">`os.time()`</span>. Encoders convert this to the OPC UA wire format. |
-| <span class="pre">`String`</span>     | string             | UTF-8 string.                                                                                                                                                                 |
-| <span class="pre">`ByteString`</span> | string             | Binary byte sequence stored in a Lua string.                                                                                                                                  |
-| <span class="pre">`Guid`</span>       | string             | GUID string, for example <span class="pre">`12345678-1234-1234-1234-123456789012`</span>.                                                                                     |
-| <span class="pre">`StatusCode`</span> | number             | OPC UA status code, for example <span class="pre">`ua.StatusCode.Good`</span>.                                                                                                |
+| OPC UA type                           | Lua representation | Notes                                                                                                                                                                                                                                                    |
+|---------------------------------------|--------------------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| <span class="pre">`SByte`</span>      | number             | Signed 8-bit integer.                                                                                                                                                                                                                                    |
+| <span class="pre">`Byte`</span>       | number             | Unsigned 8-bit integer.                                                                                                                                                                                                                                  |
+| <span class="pre">`Int16`</span>      | number             | Signed 16-bit integer.                                                                                                                                                                                                                                   |
+| <span class="pre">`UInt16`</span>     | number             | Unsigned 16-bit integer.                                                                                                                                                                                                                                 |
+| <span class="pre">`Int32`</span>      | number             | Signed 32-bit integer.                                                                                                                                                                                                                                   |
+| <span class="pre">`UInt32`</span>     | number             | Unsigned 32-bit integer.                                                                                                                                                                                                                                 |
+| <span class="pre">`Int64`</span>      | number             | Signed 64-bit integer.                                                                                                                                                                                                                                   |
+| <span class="pre">`UInt64`</span>     | number             | Unsigned 64-bit integer.                                                                                                                                                                                                                                 |
+| <span class="pre">`Float`</span>      | number             | 32-bit floating-point value.                                                                                                                                                                                                                             |
+| <span class="pre">`Double`</span>     | number             | 64-bit floating-point value.                                                                                                                                                                                                                             |
+| <span class="pre">`DateTime`</span>   | number             | Unix timestamp in seconds, from <span class="pre">`compat.timestamp()`</span> (with fractional seconds) or <span class="pre">`os.time()`</span> (whole seconds). Both integers and floats are accepted. Encoders convert this to the OPC UA wire format. |
+| <span class="pre">`String`</span>     | string             | UTF-8 string.                                                                                                                                                                                                                                            |
+| <span class="pre">`ByteString`</span> | string             | Binary byte sequence stored in a Lua string.                                                                                                                                                                                                             |
+| <span class="pre">`Guid`</span>       | string             | GUID string, for example <span class="pre">`12345678-1234-1234-1234-123456789012`</span>.                                                                                                                                                                |
+| <span class="pre">`StatusCode`</span> | number             | OPC UA status code, for example <span class="pre">`ua.StatusCode.Good`</span>.                                                                                                                                                                           |
+
+</div>
+
+<div id="datetime-conversion" class="section">
+
+## DateTime conversion<a href="#datetime-conversion" class="headerlink" title="Link to this heading"></a>
+
+<span class="pre">`compat.timestamp()`</span> returns the current Unix time as floating-point seconds. With an ISO 8601 string argument it parses the date, including fractional seconds; with a numeric argument it returns that value unchanged, preserving integers and floats.
+
+<span class="pre">`os.time()`</span> can also be used directly wherever a numeric DateTime is accepted. It returns whole Unix seconds on the supported runtimes; converting that value to a float does not add subsecond precision.
+
+<span class="pre">`compat.datestring(timestamp)`</span> returns a UTC string in the form <span class="pre">`YYYY-MM-DDThh:mm:ss[.fraction]Z`</span>, rounded to the nearest microsecond (up to six fractional digits). Trailing zeroes and a zero fractional part are omitted. Rounding can carry into the next second. This follows the <a href="https://reference.opcfoundation.org/specs/OPC-10000-6/5.4.2.6" class="reference external">OPC UA JSON DateTime mapping</a>. <span class="pre">`compat.timestamp()`</span> still parses finer fractions within Lua floating-point precision; formatting rounds away precision finer than a microsecond.
 
 </div>
 
@@ -12886,7 +14118,7 @@ A NodeId is encoded as a string:
 | <span class="pre">`g`</span> | GUID               | <span class="pre">`ns=2;g=12345678-1234-1234-1234-123456789012`</span>    |
 | <span class="pre">`b`</span> | Opaque byte string | <span class="pre">`ns=2;b=AQIDBA==`</span>                                |
 
-Additional examples are available in <a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/node_id.lua" class="reference external">node_id.lua</a>. The official syntax is described in the OPC Foundation <a href="https://reference.opcfoundation.org/v104/Core/docs/Part6/5.3.1/#5.3.1.10" class="reference external">NodeId reference</a>.
+Additional examples are available in <a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/OPC-UA/node_id.lua" class="example-link reference download external" rel="noopener noreferrer" target="_blank"><span class="xref example">node_id.lua</span></a>. The official syntax is described in the OPC Foundation <a href="https://reference.opcfoundation.org/v104/Core/docs/Part6/5.3.1/#5.3.1.10" class="reference external">NodeId reference</a>.
 
 <div id="nodeid-helpers" class="section">
 
@@ -12990,6 +14222,67 @@ A DataValue is a Variant value plus optional status and timestamp fields.
 
 </div>
 
+<div id="timestampstoreturn" class="section">
+
+
+## TimestampsToReturn<a href="#timestampstoreturn" class="headerlink" title="Link to this heading"></a>
+
+<span class="pre">`ua.TimestampsToReturn`</span> selects which timestamps the Server includes in returned DataValues.
+
+| Constant                                                 | Value | Description                                |
+|----------------------------------------------------------|-------|--------------------------------------------|
+| <span class="pre">`ua.TimestampsToReturn.Source`</span>  | 0     | Return the source timestamp only.          |
+| <span class="pre">`ua.TimestampsToReturn.Server`</span>  | 1     | Return the server timestamp only.          |
+| <span class="pre">`ua.TimestampsToReturn.Both`</span>    | 2     | Return both source and server timestamps.  |
+| <span class="pre">`ua.TimestampsToReturn.Neither`</span> | 3     | Do not return source or server timestamps. |
+
+</div>
+
+<div id="monitoringmode" class="section">
+
+
+## MonitoringMode<a href="#monitoringmode" class="headerlink" title="Link to this heading"></a>
+
+<span class="pre">`ua.MonitoringMode`</span> controls whether a MonitoredItem samples and reports values.
+
+| Constant                                               | Value | Description                                                 |
+|--------------------------------------------------------|-------|-------------------------------------------------------------|
+| <span class="pre">`ua.MonitoringMode.Disabled`</span>  | 0     | Do not sample or report values.                             |
+| <span class="pre">`ua.MonitoringMode.Sampling`</span>  | 1     | Sample and queue values without reporting them.             |
+| <span class="pre">`ua.MonitoringMode.Reporting`</span> | 2     | Sample, queue, and report values through Publish responses. |
+
+</div>
+
+<div id="datachangetrigger" class="section">
+
+
+## DataChangeTrigger<a href="#datachangetrigger" class="headerlink" title="Link to this heading"></a>
+
+<span class="pre">`ua.DataChangeTrigger`</span> selects which DataValue changes create notifications.
+
+| Constant                                                             | Value | Description                                                   |
+|----------------------------------------------------------------------|-------|---------------------------------------------------------------|
+| <span class="pre">`ua.DataChangeTrigger.Status`</span>               | 0     | Report changes to the StatusCode.                             |
+| <span class="pre">`ua.DataChangeTrigger.StatusValue`</span>          | 1     | Report changes to the StatusCode or value.                    |
+| <span class="pre">`ua.DataChangeTrigger.StatusValueTimestamp`</span> | 2     | Report changes to the StatusCode, value, or source timestamp. |
+
+</div>
+
+<div id="deadbandtype" class="section">
+
+
+## DeadbandType<a href="#deadbandtype" class="headerlink" title="Link to this heading"></a>
+
+<span class="pre">`ua.DeadbandType`</span> selects how a DataChangeFilter suppresses small value changes.
+
+| Constant                                            | Value | Description                                                                                                               |
+|-----------------------------------------------------|-------|---------------------------------------------------------------------------------------------------------------------------|
+| <span class="pre">`ua.DeadbandType.None`</span>     | 0     | Do not apply a deadband.                                                                                                  |
+| <span class="pre">`ua.DeadbandType.Absolute`</span> | 1     | Require an absolute difference greater than <span class="pre">`DeadbandValue`</span>.                                     |
+| <span class="pre">`ua.DeadbandType.Percent`</span>  | 2     | Require a percentage difference based on the Variable’s engineering range. The compact Server does not support this mode. |
+
+</div>
+
 <div id="extensionobject" class="section">
 
 
@@ -13014,7 +14307,7 @@ An ExtensionObject represents a structured value. It is also used when a field c
         ProductName = ua.Version.ProductName,
         SoftwareVersion = ua.Version.Version,
         BuildNumber = ua.Version.BuildNumber,
-        BuildDate = compat.gettime()
+        BuildDate = compat.timestamp()
       }
     }
 
@@ -13027,6 +14320,42 @@ An ExtensionObject represents a structured value. It is also used when a field c
 <div id="service-structures" class="section">
 
 ## Service Structures<a href="#service-structures" class="headerlink" title="Link to this heading"></a>
+
+<div id="notificationdata" class="section">
+
+
+### NotificationData<a href="#notificationdata" class="headerlink" title="Link to this heading"></a>
+
+<span class="pre">`NotificationMessage.NotificationData`</span> is an array of <a href="#extension-object-type" class="reference internal"><span class="std std-ref">ExtensionObject</span></a> notification payloads returned by both Publish and Republish responses. The array is empty when the <span class="pre">`NotificationMessage`</span> is a keep-alive.
+
+A data-change notification is an ExtensionObject with <span class="pre">`TypeId`</span>` `<span class="pre">`=`</span>` `<span class="pre">`"i=811"`</span>. Its <span class="pre">`Body`</span> contains:
+
+| Field                                                    | Type                                                                                                 | Description                                                                                                |
+|----------------------------------------------------------|------------------------------------------------------------------------------------------------------|------------------------------------------------------------------------------------------------------------|
+| <span class="pre">`MonitoredItems[]`</span>              | array                                                                                                | Values reported for the MonitoredItems that produced notifications.                                        |
+| <span class="pre">`MonitoredItems[].ClientHandle`</span> | UInt32                                                                                               | Application-defined handle supplied in the MonitoredItem’s <span class="pre">`RequestedParameters`</span>. |
+| <span class="pre">`MonitoredItems[].Value`</span>        | <a href="#data-value-type" class="reference internal"><span class="std std-ref">DataValue</span></a> | Sampled value, StatusCode, and requested timestamps.                                                       |
+| <span class="pre">`DiagnosticInfos[]`</span>             | array                                                                                                | Optional diagnostics corresponding to <span class="pre">`MonitoredItems`</span>.                           |
+
+</div>
+
+<div id="responseheader" class="section">
+
+
+### ResponseHeader<a href="#responseheader" class="headerlink" title="Link to this heading"></a>
+
+Every OPC UA service response contains a ResponseHeader with service-level status and diagnostic information.
+
+| Field                                         | Type                                                                                                             | Description                                                                                                                                          |
+|-----------------------------------------------|------------------------------------------------------------------------------------------------------------------|------------------------------------------------------------------------------------------------------------------------------------------------------|
+| <span class="pre">`Timestamp`</span>          | DateTime                                                                                                         | Server time when the response was created.                                                                                                           |
+| <span class="pre">`RequestHandle`</span>      | UInt32                                                                                                           | Handle copied from the corresponding request. The Client uses it to associate asynchronous responses with callbacks.                                 |
+| <span class="pre">`ServiceResult`</span>      | StatusCode                                                                                                       | Overall result of the service call. Per-operation failures can still be present in a successful response’s <span class="pre">`Results`</span> array. |
+| <span class="pre">`ServiceDiagnostics`</span> | DiagnosticInfo                                                                                                   | Service-level diagnostic details. String indexes in this structure refer to entries in <span class="pre">`StringTable`</span>.                       |
+| <span class="pre">`StringTable[]`</span>      | String array                                                                                                     | Strings referenced by indexes in <span class="pre">`ServiceDiagnostics`</span> and other diagnostic structures in the response.                      |
+| <span class="pre">`AdditionalHeader`</span>   | <a href="#extension-object-type" class="reference internal"><span class="std std-ref">ExtensionObject</span></a> | Additional service-defined response data. A null ExtensionObject means that no additional header was supplied.                                       |
+
+</div>
 
 <div id="activatesessionresponse" class="section">
 
@@ -13107,17 +14436,17 @@ Empty table.
 
 ### CreateSessionResponse<a href="#createsessionresponse" class="headerlink" title="Link to this heading"></a>
 
-| Field                                            | Type                                                                                           | Description                                                  |
-|--------------------------------------------------|------------------------------------------------------------------------------------------------|--------------------------------------------------------------|
-| <span class="pre">`ResponseHeader`</span>        | table                                                                                          | Standard OPC UA response header.                             |
-| <span class="pre">`SessionId`</span>             | <a href="#node-id-type" class="reference internal"><span class="std std-ref">NodeId</span></a> | Unique NodeId assigned by the server to the session.         |
-| <span class="pre">`AuthenticationToken`</span>   | <a href="#node-id-type" class="reference internal"><span class="std std-ref">NodeId</span></a> | Unique token assigned by the server to the session.          |
-| <span class="pre">`RevisedSessionTimeout`</span> | Double                                                                                         | Actual maximum session idle time in milliseconds.            |
-| <span class="pre">`ServerNonce`</span>           | ByteString                                                                                     | Random value that should not be reused in another request.   |
-| <span class="pre">`ServerCertificate`</span>     | ByteString                                                                                     | Server application instance certificate.                     |
-| <span class="pre">`ServerEndpoints`</span>       | array                                                                                          | Endpoint descriptions supported by the server.               |
-| <span class="pre">`ServerSignature`</span>       | table                                                                                          | Signature generated with the server certificate private key. |
-| <span class="pre">`MaxRequestMessageSize`</span> | UInt32                                                                                         | Maximum request body size in bytes.                          |
+| Field                                            | Type                                                                                                           | Description                                                  |
+|--------------------------------------------------|----------------------------------------------------------------------------------------------------------------|--------------------------------------------------------------|
+| <span class="pre">`ResponseHeader`</span>        | <a href="#response-header-type" class="reference internal"><span class="std std-ref">ResponseHeader</span></a> | Standard OPC UA response header.                             |
+| <span class="pre">`SessionId`</span>             | <a href="#node-id-type" class="reference internal"><span class="std std-ref">NodeId</span></a>                 | Unique NodeId assigned by the server to the session.         |
+| <span class="pre">`AuthenticationToken`</span>   | <a href="#node-id-type" class="reference internal"><span class="std std-ref">NodeId</span></a>                 | Unique token assigned by the server to the session.          |
+| <span class="pre">`RevisedSessionTimeout`</span> | Double                                                                                                         | Actual maximum session idle time in milliseconds.            |
+| <span class="pre">`ServerNonce`</span>           | ByteString                                                                                                     | Random value that should not be reused in another request.   |
+| <span class="pre">`ServerCertificate`</span>     | ByteString                                                                                                     | Server application instance certificate.                     |
+| <span class="pre">`ServerEndpoints`</span>       | array                                                                                                          | Endpoint descriptions supported by the server.               |
+| <span class="pre">`ServerSignature`</span>       | table                                                                                                          | Signature generated with the server certificate private key. |
+| <span class="pre">`MaxRequestMessageSize`</span> | UInt32                                                                                                         | Maximum request body size in bytes.                          |
 
 </div>
 
@@ -13160,14 +14489,14 @@ Empty table.
 
 ### OpenSecureChannelResponse<a href="#opensecurechannelresponse" class="headerlink" title="Link to this heading"></a>
 
-| Field                                                    | Type     | Description                                 |
-|----------------------------------------------------------|----------|---------------------------------------------|
-| <span class="pre">`ResponseHeader`</span>                | table    | Standard OPC UA response header.            |
-| <span class="pre">`SecurityToken`</span>                 | table    | Secure channel token.                       |
-| <span class="pre">`SecurityToken.ChannelId`</span>       | UInt32   | Unique SecureChannel identifier.            |
-| <span class="pre">`SecurityToken.TokenId`</span>         | UInt32   | Unique token identifier within the channel. |
-| <span class="pre">`SecurityToken.CreatedAt`</span>       | DateTime | Token creation time.                        |
-| <span class="pre">`SecurityToken.RevisedLifetime`</span> | UInt32   | Token lifetime in milliseconds.             |
+| Field                                                    | Type                                                                                                           | Description                                 |
+|----------------------------------------------------------|----------------------------------------------------------------------------------------------------------------|---------------------------------------------|
+| <span class="pre">`ResponseHeader`</span>                | <a href="#response-header-type" class="reference internal"><span class="std std-ref">ResponseHeader</span></a> | Standard OPC UA response header.            |
+| <span class="pre">`SecurityToken`</span>                 | table                                                                                                          | Secure channel token.                       |
+| <span class="pre">`SecurityToken.ChannelId`</span>       | UInt32                                                                                                         | Unique SecureChannel identifier.            |
+| <span class="pre">`SecurityToken.TokenId`</span>         | UInt32                                                                                                         | Unique token identifier within the channel. |
+| <span class="pre">`SecurityToken.CreatedAt`</span>       | DateTime                                                                                                       | Token creation time.                        |
+| <span class="pre">`SecurityToken.RevisedLifetime`</span> | UInt32                                                                                                         | Token lifetime in milliseconds.             |
 
 </div>
 
@@ -13202,214 +14531,6 @@ Empty table.
 <div class="rst-footer-buttons" role="navigation" aria-label="Footer">
 
 <a href="application_certificate.html" class="btn btn-neutral float-left" accesskey="p" rel="prev" title="Application Certificate"><span class="fa fa-arrow-circle-left" aria-hidden="true"></span> Previous</a> <a href="interoperability_notes.html" class="btn btn-neutral float-right" accesskey="n" rel="next" title="OPC UA interoperability notes">Next <span class="fa fa-arrow-circle-right" aria-hidden="true"></span></a>
-
-</div>
-
-------------------------------------------------------------------------
-
-<div role="contentinfo">
-
-© Copyright 2026, Real Time Logic.
-
-</div>
-
-Built with [Sphinx](https://www.sphinx-doc.org/) using a [theme](https://github.com/readthedocs/sphinx_rtd_theme) provided by [Read the Docs](https://readthedocs.org).
-
-</div>
-
-</div>
-
-</div>
-
-</div>
-
-
----
-
-# Source: opcua/wtf.html
-
-<div class="wy-grid-for-nav">
-
-<div class="wy-side-scroll">
-
-<div class="wy-side-nav-search">
-
-<a href="index.html" class="icon icon-home">opcua-lua</a>
-
-<div role="search">
-
-</div>
-
-</div>
-
-<div class="wy-menu wy-menu-vertical" spy="affix" role="navigation" aria-label="Navigation menu">
-
-- <a href="client/index.html" class="reference internal">Client</a>
-- <a href="server/index.html" class="reference internal">Server</a>
-- <a href="integrations/index.html" class="reference internal">Examples</a>
-- <a href="model/index.html" class="reference internal">Address Space API</a>
-- <a href="pubsub/index.html" class="reference internal">Publish Subscribe API</a>
-- <a href="logging.html" class="reference internal">Logging subsystem</a>
-- <a href="secure_policy.html" class="reference internal">Secure Policy</a>
-- <a href="application_certificate.html" class="reference internal">Application Certificate</a>
-- <a href="types.html" class="reference internal">Data Types</a>
-- <a href="#" class="current reference internal">OPC UA interoperability notes</a>
-  - <a href="#nodeid-representation-depends-on-the-encoding" class="reference internal">NodeId representation depends on the encoding</a>
-  - <a href="#compact-binary-nodeids-are-encoding-choices" class="reference internal">Compact binary NodeIds are encoding choices</a>
-  - <a href="#namespace-indexes-are-local-to-an-address-space" class="reference internal">Namespace indexes are local to an address space</a>
-  - <a href="#nodeset2-xml-imports-require-namespace-remapping" class="reference internal">NodeSet2 XML imports require namespace remapping</a>
-  - <a href="#practical-guidance" class="reference internal">Practical guidance</a>
-
-</div>
-
-</div>
-
-<div class="section wy-nav-content-wrap" toggle="wy-nav-shift">
-
-[opcua-lua](index.html)
-
-<div class="wy-nav-content">
-
-<div class="rst-content">
-
-<div role="navigation" aria-label="Page navigation">
-
-- <a href="index.html" class="icon icon-home" aria-label="Home"></a>
-- OPC UA interoperability notes
-- <a href="_sources/wtf.rst.txt" rel="nofollow">View page source</a>
-
-------------------------------------------------------------------------
-
-</div>
-
-<div class="document" role="main" itemscope="itemscope" itemtype="http://schema.org/Article">
-
-<div itemprop="articleBody">
-
-<div id="opc-ua-interoperability-notes" class="section">
-
-# OPC UA interoperability notes<a href="#opc-ua-interoperability-notes" class="headerlink" title="Link to this heading"></a>
-
-OPC UA defines a common information model and service set, but the same concept can appear in different wire formats, files, and server address spaces. This page explains the parts that most often cause implementation mistakes and shows how to handle them in a predictable way.
-
-<div id="nodeid-representation-depends-on-the-encoding" class="section">
-
-## NodeId representation depends on the encoding<a href="#nodeid-representation-depends-on-the-encoding" class="headerlink" title="Link to this heading"></a>
-
-A NodeId identifies a node within a namespace. The logical value is the same concept across OPC UA, but the encoded representation is not identical in every format.
-
-For example, OPC UA JSON encoding and UADP/UA Binary encoding use different NodeId identifier type values:
-
-| Identifier type                       | JSON value | UADP/UA Binary value |
-|---------------------------------------|------------|----------------------|
-| <span class="pre">`TwoByte`</span>    | not used   | 0                    |
-| <span class="pre">`FourByte`</span>   | not used   | 1                    |
-| <span class="pre">`Numeric`</span>    | 0          | 2                    |
-| <span class="pre">`String`</span>     | 1          | 3                    |
-| <span class="pre">`Guid`</span>       | 2          | 4                    |
-| <span class="pre">`ByteString`</span> | 3          | 5                    |
-
-The two lists look similar, but they are not the same enum. A JSON NodeId type must not be decoded with the UADP or UA Binary NodeId enum, and UADP or UA Binary values must not be decoded with the JSON enum.
-
-There is an apparent numeric relationship for some values, such as <span class="pre">`UadpType`</span>` `<span class="pre">`=`</span>` `<span class="pre">`JsonType`</span>` `<span class="pre">`+`</span>` `<span class="pre">`2`</span> for Numeric, String, Guid, and ByteString. Treat this only as an observation, not as an implementation rule. It does not cover the compact TwoByte and FourByte binary forms and it makes the decoder depend on a shortcut instead of the active encoding.
-
-</div>
-
-<div id="compact-binary-nodeids-are-encoding-choices" class="section">
-
-## Compact binary NodeIds are encoding choices<a href="#compact-binary-nodeids-are-encoding-choices" class="headerlink" title="Link to this heading"></a>
-
-The binary encodings can represent some numeric NodeIds with compact forms:
-
-| Binary form                         | When it can be used                                                                                                                                                                                  |
-|-------------------------------------|------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| <span class="pre">`TwoByte`</span>  | Namespace <span class="pre">`0`</span> numeric identifiers in the range <span class="pre">`0`</span> to <span class="pre">`255`</span>.                                                              |
-| <span class="pre">`FourByte`</span> | Namespace indexes in the range <span class="pre">`0`</span> to <span class="pre">`255`</span> and numeric identifiers in the range <span class="pre">`0`</span> to <span class="pre">`65535`</span>. |
-| <span class="pre">`Numeric`</span>  | Larger namespace indexes and numeric identifiers.                                                                                                                                                    |
-
-Do not infer the original binary NodeId form from the numeric identifier alone. The same logical NodeId can often be encoded in more than one valid binary form. A decoder should preserve the logical NodeId value. An encoder may choose the smallest valid binary form unless a specific format is required by the caller or by an interoperability test.
-
-Recommended implementation pattern:
-
-- Decode each transport format with its own format-specific parser.
-
-- Convert decoded values into one internal NodeId representation.
-
-- Encode from that internal representation using the target wire format.
-
-- Keep JSON, UADP, and UA Binary enum handling separate.
-
-</div>
-
-<div id="namespace-indexes-are-local-to-an-address-space" class="section">
-
-## Namespace indexes are local to an address space<a href="#namespace-indexes-are-local-to-an-address-space" class="headerlink" title="Link to this heading"></a>
-
-A NodeId contains a namespace index. That index is not a global identifier. It is an index into the server’s namespace table, so the same companion specification can have different indexes on different servers.
-
-For example, two servers may expose the same type of machine and the same companion specification, but load NodeSet2 XML files in a different order. The address-space hierarchy may be equivalent while the namespace indexes in NodeIds are different.
-
-Applications should avoid treating namespace indexes as stable across servers. Use one of these strategies instead:
-
-- Resolve the namespace URI from the server namespace table before comparing or storing NodeIds outside the current server connection.
-
-- Store external references as ExpandedNodeIds or as <span class="pre">`namespaceUri`</span> plus identifier.
-
-- Use browse paths or <span class="pre">`TranslateBrowsePathsToNodeIds`</span> when a stable model path is more appropriate than a hard-coded NodeId.
-
-- Load companion specifications in a deterministic order when you control the server configuration.
-
-</div>
-
-<div id="nodeset2-xml-imports-require-namespace-remapping" class="section">
-
-## NodeSet2 XML imports require namespace remapping<a href="#nodeset2-xml-imports-require-namespace-remapping" class="headerlink" title="Link to this heading"></a>
-
-NodeSet2 XML files contain a namespace table and NodeIds that refer to entries in that table. The namespace indexes inside a file are local to that file. When the file is imported into a server model, those indexes must be mapped to the indexes assigned by the target address space.
-
-The default OPC UA namespace has index <span class="pre">`0`</span>. Servers also commonly reserve a local application namespace, often index <span class="pre">`1`</span>. Imported companion specifications are then assigned indexes according to the model loader’s namespace table.
-
-Correct import logic must therefore:
-
-- Read the namespace URIs declared by the XML file.
-
-- Create or find the corresponding namespaces in the target model.
-
-- Rewrite NodeIds, reference targets, type definitions, data type references, and aliases from XML-local indexes to target-model indexes.
-
-- Preserve the namespace URI as the stable identity of the namespace.
-
-This remapping is expected OPC UA behavior, not a data corruption issue. A NodeId string copied directly from a NodeSet2 file may not be valid in the same form after import unless the namespace index happens to be the same.
-
-</div>
-
-<div id="practical-guidance" class="section">
-
-## Practical guidance<a href="#practical-guidance" class="headerlink" title="Link to this heading"></a>
-
-For robust OPC UA applications:
-
-- Treat NodeIds as structured values, not as plain strings.
-
-- Treat namespace URI as the stable namespace identity.
-
-- Use namespace indexes only after resolving them in the current server or model.
-
-- Keep transport-specific encoding code separate from model-level NodeId logic.
-
-- Prefer browse paths or well-known type definitions when connecting to servers that may load companion specifications in different orders.
-
-</div>
-
-</div>
-
-</div>
-
-</div>
-
-<div class="rst-footer-buttons" role="navigation" aria-label="Footer">
-
-<a href="types.html" class="btn btn-neutral float-left" accesskey="p" rel="prev" title="Data Types"><span class="fa fa-arrow-circle-left" aria-hidden="true"></span> Previous</a>
 
 </div>
 

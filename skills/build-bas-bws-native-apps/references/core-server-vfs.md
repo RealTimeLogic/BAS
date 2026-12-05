@@ -29,6 +29,11 @@ Create objects in this order:
 
 Construct once unless the application has a deliberate teardown/restart owner. Static constructors called repeatedly corrupt lifecycle assumptions.
 
+The examples below assume platform initialization is complete. When
+`openSocketCon` opens an HTTPS listener, initialize the native SharkSSL
+random generator or the PSA provider before creating server objects.
+[TLS initialization](security-io-async.md#outbound-http-and-https)
+
 ## Minimal C server
 
 ```c

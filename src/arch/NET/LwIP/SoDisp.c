@@ -6,33 +6,34 @@
  * /_/ |_|\___/\__,_/_/ /_/ /_/_/ /_/ /_/\___/_____/\____/\__, /_/\___/
  *                                                       /____/
  *
- *                  Barracuda Application Server
+ *                 Barracuda Application Server
  ****************************************************************************
- *            PROGRAM MODULE
+ *   PROGRAM MODULE
  *
- *   $Id: SoDisp.c 6747 2026-11-04 20:29:24Z wini $
+ *   $Id: SoDisp.c 7038 2026-11-30 20:47:21Z wini $
  *
- *   COPYRIGHT:  Real Time Logic, 2015 - 2026
+ *   COPYRIGHT:  Real Time Logic LLC, 2015 - 2026
  *
  *   This software is copyrighted by and is the sole property of Real
  *   Time Logic LLC.  All rights, title, ownership, or other interests in
- *   the software remain the property of Real Time Logic LLC.  This
+ *   the software remain the property of Real Time Logic LLC. This
  *   software may only be used in accordance with the terms and
  *   conditions stipulated in the corresponding license agreement under
- *   which the software has been supplied.  Any unauthorized use,
+ *   which the software has been supplied. Any unauthorized use,
  *   duplication, transmission, distribution, or disclosure of this
  *   software is expressly forbidden.
- *                                                                        
+ *
  *   This Copyright notice may not be removed or modified without prior
  *   written consent of Real Time Logic LLC.
- *                                                                         
+ *
  *   Real Time Logic LLC. reserves the right to modify this software
  *   without notice.
  *
- *               http://www.realtimelogic.com
+ *               https://realtimelogic.com
  ****************************************************************************
- *
- *
+ */
+
+/*
  * Platform: LwIP : netconn.
  *
  * Since the Barracuda App Server (BAS) is event driven, the design
@@ -1459,39 +1460,39 @@ SoDisp_run(SoDisp* o, S32 msecTimeout)
          if(!sock)
             break;
          con = httpSocket2Con(sock);
-         /* SoDispCon::recTermPtr is set if another thread is in a
-          * blocking read or write call. LwIP cannot handle multiple
-          * threads. Ref-BT
-          */
-         if( ! con->recTermPtr )
+         o->curSock = sock;
+         while(sock == o->curSock)
          {
-            o->curSock = sock;
-            /* While not closed and receive state is active */
-            while(sock == o->curSock)
+            BaBool dispatchedSend=FALSE;
+            if((sock->sendEvent || sock->errEvent) && SoDispCon_sendEvActive(con))
             {
-               /* Dispatch active events by calling the callback functions */
-               if((sock->sendEvent || sock->errEvent) &&
-                  SoDispCon_sendEvActive(con))
-               {
-                  SoDispCon_dispSendEvent(con);
-                  if(sock == o->curSock &&
-                     (sock->recEvent > 0 || sock->errEvent) &&
-                     SoDispCon_recEvActive(con))
-                  {
-                     SoDispCon_setDispHasRecData(con);
-                     SoDispCon_dispRecEvent(con);
-                  }
-               }
-               else if((sock->recEvent > 0 || sock->errEvent) &&
-                       SoDispCon_recEvActive(con))
-               {
-                  SoDispCon_setDispHasRecData(con);
-                  SoDispCon_dispRecEvent(con);
-               }
-               else
+               /* A TLS reader also registers recTermPtr while waiting for an
+                  asynchronous send. The writable callback must run to finish
+                  that send. Keep callbacks out of an actual blocking netconn
+                  call (ioCount), and leave a synchronous writer alone. */
+               if(con->recTermPtr && (sock->ioCount || con->sendTermPtr ||
+                                     con->isSending || !SoDispCon_isSecure(con)))
                {
                   break;
                }
+               SoDispCon_dispSendEvent(con);
+               /* A callback can close or move the connection. */
+               if(sock != o->curSock)
+               {
+                  break;
+               }
+               dispatchedSend=TRUE;
+            }
+            /* The registered reader owns receive readiness in both waits. */
+            if(!con->recTermPtr && (sock->recEvent > 0 || sock->errEvent) &&
+               SoDispCon_recEvActive(con))
+            {
+               SoDispCon_setDispHasRecData(con);
+               SoDispCon_dispRecEvent(con);
+            }
+            else if(!dispatchedSend)
+            {
+               break;
             }
          }
          SoDisp_mutexRelease(o);

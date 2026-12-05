@@ -6,32 +6,31 @@
  * /_/ |_|\___/\__,_/_/ /_/ /_/_/ /_/ /_/\___/_____/\____/\__, /_/\___/
  *                                                       /____/
  *
- *                  Barracuda Embedded Web-Server
+ *                 Barracuda Embedded Web-Server
  ****************************************************************************
- *            PROGRAM MODULE
+ *   PROGRAM MODULE
  *
- *   $Id: BaFile.c 4914 2021-12-01 18:24:30Z wini $
+ *   $Id: BaFile.c 7038 2026-11-30 20:47:21Z wini $
  *
- *   COPYRIGHT:  Real Time Logic, 2007
+ *   COPYRIGHT:  Real Time Logic LLC, 2007 - 2026
  *
  *   This software is copyrighted by and is the sole property of Real
  *   Time Logic LLC.  All rights, title, ownership, or other interests in
- *   the software remain the property of Real Time Logic LLC.  This
+ *   the software remain the property of Real Time Logic LLC. This
  *   software may only be used in accordance with the terms and
  *   conditions stipulated in the corresponding license agreement under
- *   which the software has been supplied.  Any unauthorized use,
+ *   which the software has been supplied. Any unauthorized use,
  *   duplication, transmission, distribution, or disclosure of this
  *   software is expressly forbidden.
- *                                                                        
+ *
  *   This Copyright notice may not be removed or modified without prior
  *   written consent of Real Time Logic LLC.
- *                                                                         
+ *
  *   Real Time Logic LLC. reserves the right to modify this software
  *   without notice.
  *
- *               http://www.realtimelogic.com
+ *               https://realtimelogic.com
  ****************************************************************************
- *
  */
 
 
@@ -68,7 +67,7 @@ static BaTime
 dateTime2UnixTime(DATETIME* dt)
 {
    struct BaTm tm;
-   memset(&tm, sizeof(struct BaTm), 0);
+   memset(&tm, 0, sizeof(struct BaTm));
    /*
      tm_year: Years since 1900
      wYear: Years since 1981
@@ -279,7 +278,7 @@ DiskRes_write(ResIntfPtr super, const void* buf, size_t size)
 
 
 static int
-DiskRes_seek(ResIntfPtr super, size_t offset)
+DiskRes_seek(ResIntfPtr super, BaFileSize offset)
 {
    DiskRes* o = (DiskRes*)super; /* Downcast */
    return sfs_fseek(o->fh, offset, SFS_SEEK_SET) ?
@@ -334,13 +333,29 @@ DiskIo_mkAbsPath(DiskIo* o, const char* name, int extraChars, int* status)
 {
    int len;
    char* aptr;
+   const char* scan=name;
+   const char* component=name;
 
-   /* The char \ is not seen as a dir sep by BA, thus a security issue */ 
-   if(strchr(name, '\\'))
+   /* Check the resource name before native path resolution or conversion. */
+   do
    {
-      *status=IOINTF_INVALIDNAME;
-      return 0;
-   }
+      switch(*scan)
+      {
+         case 0:
+         case '/':
+            if(scan-component == 2 && component[0] == '.' && component[1] == '.')
+            {
+               *status=IOINTF_INVALIDNAME;
+               return 0;
+            }
+            component=scan+1;
+            break;
+         case '\\':
+         case ':':
+            *status=IOINTF_INVALIDNAME;
+            return 0;
+      }
+   } while(*scan++);
 
    if(*name == '/') name++;
    if( ! o->rootPath )
@@ -358,7 +373,7 @@ DiskIo_mkAbsPath(DiskIo* o, const char* name, int extraChars, int* status)
          ptr=name+1;
       else
          ptr="";
-      len = 3 + strlen(ptr);
+      len = (int)(scan-name)+1;
       aptr = baMalloc(len+extraChars);
       if(aptr)
       {
@@ -366,18 +381,20 @@ DiskIo_mkAbsPath(DiskIo* o, const char* name, int extraChars, int* status)
          aptr[1]=':';
          aptr[2]=0;
          strcpy(aptr+2, ptr);
+         *status=0;
          return unix2DosPath(aptr);
       }
    }
    else
    {
       /* If using an offset start path */
-      len = strlen(name)+1;
+      len = (int)(scan-name);
       aptr = baMalloc((o->rootPathLen+len+extraChars));
       if(aptr)
       {
          strcpy(aptr, o->rootPath);
          if(*name) strcpy(aptr+o->rootPathLen, name);
+         *status=0;
          return unix2DosPath(aptr);
       }
    }
@@ -408,8 +425,8 @@ DiskIo_openDir(IoIntfPtr super, const char* dirname,
    else
    {
       IoStat st;
-      if(DiskIo_stat(super, dirname, &st))
-         *status=IOINTF_NOTFOUND;
+      if((*status=DiskIo_stat(super, dirname, &st)) != 0)
+         return 0;
       else if( ! st.isDir )
          *status=IOINTF_EXIST;
       else
@@ -432,8 +449,6 @@ DiskIo_openDir(IoIntfPtr super, const char* dirname,
             baFree(aname);
             return (DirIntfPtr)di;
          }
-         else
-            *status=IOINTF_MEM;
       }
    }
    return 0;
@@ -559,7 +574,10 @@ DiskIo_stat(IoIntfPtr super, const char* name, IoStat* st)
    if(len == 2 || (len == 3 && endsWithSlash))
    {
       if(SFS_DEVICE_MOUNTED == sfs_devstatus(toupper(aname[0]) - SFS_FIRST_DRIVE))
+      {
+         baFree(aname);
          goto L_isDisk;
+      }
       status=IOINTF_NOTFOUND;
    }
    else
@@ -621,6 +639,7 @@ DiskIo_openRes(IoIntfPtr super, const char* name, U32 mode,
          }
          else
          {
+            baFree(dr);
             *status = mode == OpenRes_READ ?
                IOINTF_NOTFOUND : IOINTF_NOACCESS;
          }
@@ -636,7 +655,7 @@ DiskIo_openRes(IoIntfPtr super, const char* name, U32 mode,
 static int
 DiskIo_closeDir(IoIntfPtr super, DirIntfPtr* dirIntf)
 {
-   if(dirIntf)
+   if(dirIntf && *dirIntf)
    {
       if((*dirIntf)->readFp == DirIter_read)
       {
@@ -681,8 +700,6 @@ DiskIo_property(IoIntfPtr super,const char* name,void* a,void* b)
             status = IOINTF_NOTFOUND;
          baFree(aname);
       }
-      else
-         status = IOINTF_MEM;
       return status;
    }
    if( ! strcmp(name, "type") )
@@ -746,16 +763,7 @@ DiskIo_property(IoIntfPtr super,const char* name,void* a,void* b)
       {
          status=DiskIo_setRootDir(di, path);
          baFree(path);
-         if(status == IOINTF_NOTFOUND)
-         {
-            /* The path could be an absolute path */
-            status=DiskIo_setRootDir(di, (const char*)b);
-            if(status)
-               status = IOINTF_NOTFOUND; /* Set to original error */
-         }
       }
-      else
-         status=E_MALLOC;
       if(status)
          DiskIo_destructor(di);
       return status;
@@ -785,6 +793,7 @@ DiskIo_constructor(DiskIo* o)
                         DiskIo_rmDir,
                         DiskIo_stat);
    o->rootPath=0;
+   o->rootPathLen=1;
 }
 
 
@@ -796,6 +805,8 @@ DiskIo_destructor(DiskIo* o)
       super->onTerminate(super->attachedIo, super);
    if(o->rootPath)
       baFree(o->rootPath);
+   o->rootPath=0;
+   o->rootPathLen=0;
 }
 
 
@@ -813,7 +824,7 @@ DiskIo_setRootDir(DiskIo* o, const char* root)
    o->rootPathLen=1;
 
    /* If root set to '/'. A null value is the same as '/' */
-   if(!root || (root[0] == '/' && !root[1]))
+   if(!root || !*root || (root[0] == '/' && !root[1]))
    {
       return 0;
    }
@@ -831,7 +842,7 @@ DiskIo_setRootDir(DiskIo* o, const char* root)
       }
       else
       {
-         if(cwd[strlen(cwd)-1] != '\\')
+         if(*cwd && cwd[strlen(cwd)-1] != '\\')
             strcat(cwd, "\\");
       }
    }
@@ -842,7 +853,7 @@ DiskIo_setRootDir(DiskIo* o, const char* root)
    adir = baMalloc(len);
    if(adir)
    {
-      IoStat st;
+      FILEINFO st;
       strcpy(adir, root);
       if(cwd)
       {
@@ -856,25 +867,29 @@ DiskIo_setRootDir(DiskIo* o, const char* root)
          strcpy(adir, root);
          dos2UnixPath(adir);
       }
-      if(adir[0] == '/' && adir[2] == '/')
+      if(adir[0] == '/' && adir[1] && adir[2] == '/')
       {
          /* Translate path of form /c/mydir to c:/mydir */
          adir[0] = adir[1];
          adir[1]=':';
       }
       len = strlen(adir);
-      if(adir[len-1] == '/')
-         adir[len-1] = 0;
-      /* len = 3 if path is say c:\ and we cannot run stat on the disk */
-      if(len > 3 && DiskIo_stat((IoIntfPtr)o, adir, &st))
+      if(len > 0 && adir[len-1] == '/')
+         adir[--len] = 0;
+      /* adir uses native drive syntax, not a name relative to this I/O. */
+      unix2DosPath(adir);
+      if(len > 2 && sfs_stat(adir, &st))
          status=IOINTF_NOTFOUND;
-      else if(len > 3 && ! st.isDir )
+      else if(len > 2 && !(st.bAttr & SFS_ATTR_DIRECTORY))
+         status=IOINTF_INVALIDNAME;
+      else if(len < 2 || adir[1] != ':')
          status=IOINTF_INVALIDNAME;
       else
       {
+         dos2UnixPath(adir);
          strcat(adir, "/");
          o->rootPath = adir;
-         o->rootPathLen=len;
+         o->rootPathLen=strlen(adir);
          adir=0;
          status=0;
       }
@@ -892,7 +907,7 @@ DiskIo_setRootDir(DiskIo* o, const char* root)
 int
 DiskIo_getRootDir(DiskIo* o, char* buf, int len)
 {
-   if(len < o->rootPathLen || len < 2)
+   if(len <= o->rootPathLen || len < 2)
    {
       return -1;
    }

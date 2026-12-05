@@ -11,7 +11,7 @@
  ****************************************************************************
  *   PROGRAM MODULE
  *
- *   $Id: SharkSslCrypto_X64.S 6818 2026-11-08 21:18:02Z gianluca $
+ *   $Id: SharkSslCrypto_X64.S 6839 2026-11-15 20:04:52Z gianluca $
  *
  *   COPYRIGHT:  Real Time Logic LLC, 2010 - 2026
  *
@@ -56,9 +56,7 @@
 .section .rodata
 .balign 16
 reverse_key_words: .byte 3,2,1,0, 7,6,5,4, 11,10,9,8, 15,14,13,12
-reverse_nibbles: .byte 0,8,4,12,2,10,6,14,1,9,5,13,3,11,7,15
-low_nibbles: .byte 0x0f,0x0f,0x0f,0x0f,0x0f,0x0f,0x0f,0x0f,0x0f,0x0f,0x0f,0x0f,0x0f,0x0f,0x0f,0x0f
-ghash_polynomial: .quad 0x087, 0
+byte_swap_mask: .byte 15,14,13,12,11,10,9,8,7,6,5,4,3,2,1,0
 
 .text
 
@@ -90,18 +88,67 @@ sharkssl_x86_64_gcm_layout_180:
 .error "Invalid SHARKSSL_GCM_M0"
 .endif
 
-.macro REFLECT_VALUE value, t1, t2, t3
-    movdqa \t1, \value
-    pand \value, XMMWORD PTR [rip+low_nibbles]
-    psrlw \t1, 4
-    pand \t1, XMMWORD PTR [rip+low_nibbles]
-    movdqa \t2, XMMWORD PTR [rip+reverse_nibbles]
-    pshufb \t2, \value
-    movdqa \t3, XMMWORD PTR [rip+reverse_nibbles]
-    pshufb \t3, \t1
-    psllw \t2, 4
-    por \t2, \t3
-    movdqa \value, \t2
+.macro CLMUL_ACCUM8 powerOffset
+    movdqu xmm1, XMMWORD PTR [rcx+\powerOffset]
+    movdqa xmm2, xmm0
+    pclmulqdq xmm2, xmm1, 0x00
+    movdqa xmm3, xmm0
+    pclmulqdq xmm3, xmm1, 0x11
+    movdqa xmm4, xmm0
+    pshufd xmm5, xmm0, 0x4e
+    pxor xmm4, xmm5
+    movdqa xmm5, xmm1
+    pshufd xmm0, xmm1, 0x4e
+    pxor xmm5, xmm0
+    pclmulqdq xmm4, xmm5, 0x00
+    pxor xmm4, xmm2
+    pxor xmm4, xmm3
+    movdqa xmm5, xmm4
+    pslldq xmm4, 8
+    psrldq xmm5, 8
+    pxor xmm2, xmm4
+    pxor xmm3, xmm5
+    pxor xmm6, xmm2
+    pxor xmm7, xmm3
+.endm
+
+.macro REDUCE_BSWAP_ACCUM
+    movdqa xmm0, xmm6
+    movdqa xmm1, xmm7
+    psrld xmm0, 31
+    psrld xmm1, 31
+    pslld xmm6, 1
+    pslld xmm7, 1
+    movdqa xmm2, xmm0
+    pslldq xmm0, 4
+    psrldq xmm2, 12
+    pslldq xmm1, 4
+    por xmm7, xmm2
+    por xmm6, xmm0
+    por xmm7, xmm1
+    movdqa xmm0, xmm6
+    movdqa xmm1, xmm6
+    movdqa xmm2, xmm6
+    pslld xmm0, 31
+    pslld xmm1, 30
+    pslld xmm2, 25
+    pxor xmm0, xmm1
+    pxor xmm0, xmm2
+    movdqa xmm1, xmm0
+    psrldq xmm1, 4
+    pslldq xmm0, 12
+    pxor xmm6, xmm0
+    movdqa xmm2, xmm6
+    movdqa xmm3, xmm6
+    movdqa xmm0, xmm6
+    psrld xmm2, 1
+    psrld xmm3, 2
+    psrld xmm0, 7
+    pxor xmm2, xmm3
+    pxor xmm2, xmm0
+    pxor xmm2, xmm1
+    pxor xmm2, xmm6
+    pxor xmm7, xmm2
 .endm
 
 /*  Clear the registers that held round keys, H powers and GHASH products. */
@@ -114,7 +161,7 @@ sharkssl_x86_64_gcm_layout_180:
     pxor xmm5, xmm5
 .endm
 
-/*  Multiply two reflected field elements. rcx=a, rdx=b, r8=result. */
+/*  Multiply two byte-swapped GHASH field elements. rcx=a, rdx=b, r8=result. */
 .type .Lsharkssl_gcm_mul_reflected, @function
 .Lsharkssl_gcm_mul_reflected:
 .cfi_startproc
@@ -135,23 +182,48 @@ sharkssl_x86_64_gcm_layout_180:
     pxor xmm2, xmm4
     pxor xmm3, xmm5
 
-    movdqa xmm0, xmm3
-    pclmulqdq xmm0, XMMWORD PTR [rip+ghash_polynomial], 0x00
+    movdqa xmm0, xmm2
     movdqa xmm1, xmm3
-    pclmulqdq xmm1, XMMWORD PTR [rip+ghash_polynomial], 0x01
-    movdqa xmm3, xmm1
-    pslldq xmm1, 8
-    psrldq xmm3, 8
+    psrld xmm0, 31
+    psrld xmm1, 31
+    pslld xmm2, 1
+    pslld xmm3, 1
+    movdqa xmm4, xmm0
+    pslldq xmm0, 4
+    psrldq xmm4, 12
+    pslldq xmm1, 4
+    por xmm3, xmm4
+    por xmm2, xmm0
+    por xmm3, xmm1
+    movdqa xmm0, xmm2
+    movdqa xmm1, xmm2
+    movdqa xmm4, xmm2
+    pslld xmm0, 31
+    pslld xmm1, 30
+    pslld xmm4, 25
     pxor xmm0, xmm1
-    pclmulqdq xmm3, XMMWORD PTR [rip+ghash_polynomial], 0x00
-    pxor xmm0, xmm3
-    pxor xmm0, xmm2
-    movdqu XMMWORD PTR [r8], xmm0
+    pxor xmm0, xmm4
+    movdqa xmm1, xmm0
+    psrldq xmm1, 4
+    pslldq xmm0, 12
+    pxor xmm2, xmm0
+    movdqa xmm4, xmm2
+    movdqa xmm5, xmm2
+    movdqa xmm0, xmm2
+    psrld xmm4, 1
+    psrld xmm5, 2
+    psrld xmm0, 7
+    pxor xmm4, xmm5
+    pxor xmm4, xmm0
+    pxor xmm4, xmm1
+    pxor xmm4, xmm2
+    pxor xmm3, xmm4
+    movdqu XMMWORD PTR [r8], xmm3
     ret
 .cfi_endproc
 .size .Lsharkssl_gcm_mul_reflected, .-.Lsharkssl_gcm_mul_reflected
 
-/*  Replace the nibble table with reflected H, H^2, H^3 and H^4. This is called */
+/*  Replace the nibble table with byte-swapped H powers. This is called */
 /*  once by SharkSslAesGcmCtx_constructor after the generic table is created. */
 .globl sharkssl_gcm_prepare32M0
 .type sharkssl_gcm_prepare32M0, @function
@@ -185,7 +257,7 @@ sharkssl_gcm_prepare32M0:
     movdqu xmm0, XMMWORD PTR [rbx+128]
     movdqa xmm1, XMMWORD PTR [rip+reverse_key_words]
     pshufb xmm0, xmm1
-    REFLECT_VALUE xmm0, xmm1, xmm2, xmm3
+    pshufb xmm0, XMMWORD PTR [rip+byte_swap_mask]
     movdqu XMMWORD PTR [rbx], xmm0
 
     mov rcx, rbx
@@ -200,6 +272,22 @@ sharkssl_gcm_prepare32M0:
     mov rdx, rcx
     lea r8, [rbx+48]
     call .Lsharkssl_gcm_mul_reflected
+    lea rcx, [rbx+48]
+    mov rdx, rbx
+    lea r8, [rbx+64]
+    call .Lsharkssl_gcm_mul_reflected
+    lea rcx, [rbx+64]
+    mov rdx, rbx
+    lea r8, [rbx+80]
+    call .Lsharkssl_gcm_mul_reflected
+    lea rcx, [rbx+80]
+    mov rdx, rbx
+    lea r8, [rbx+96]
+    call .Lsharkssl_gcm_mul_reflected
+    lea rcx, [rbx+96]
+    mov rdx, rbx
+    lea r8, [rbx+112]
+    call .Lsharkssl_gcm_mul_reflected
 
     add rsp, 32
 .cfi_adjust_cfa_offset -32
@@ -210,79 +298,76 @@ sharkssl_gcm_prepare32M0:
 .cfi_endproc
 .size .Lsharkssl_gcm_prepare32M0, .-.Lsharkssl_gcm_prepare32M0
 
-.macro CLMUL_ACCUM powerOffset
-    movdqu xmm1, XMMWORD PTR [rcx+\powerOffset]
-    movdqa xmm2, xmm0
-    pclmulqdq xmm2, xmm1, 0x00
-    movdqa xmm3, xmm0
-    pclmulqdq xmm3, xmm1, 0x11
-    movdqa xmm4, xmm0
-    pshufd xmm5, xmm0, 0x4e
-    pxor xmm4, xmm5
-    movdqa xmm5, xmm1
-    pshufd xmm0, xmm1, 0x4e
-    pxor xmm5, xmm0
-    pclmulqdq xmm4, xmm5, 0x00
-    pxor xmm4, xmm2
-    pxor xmm4, xmm3
-    movdqa xmm5, xmm4
-    pslldq xmm4, 8
-    psrldq xmm5, 8
-    pxor xmm2, xmm4
-    pxor xmm3, xmm5
-    pxor xmm2, XMMWORD PTR [r8+64]
-    pxor xmm3, XMMWORD PTR [r8+80]
-    movdqu XMMWORD PTR [r8+64], xmm2
-    movdqu XMMWORD PTR [r8+80], xmm3
-.endm
-
 /*  Fold four ciphertext blocks into tag. rcx=H powers, rdx=tag, r8=blocks. */
-/*  The caller provides two additional 16-byte slots for the product accumulator. */
 .type .Lsharkssl_gcm_gmult4_pclmul, @function
 .Lsharkssl_gcm_gmult4_pclmul:
 .cfi_startproc
-    pxor xmm0, xmm0
-    movdqu XMMWORD PTR [r8+64], xmm0
-    movdqu XMMWORD PTR [r8+80], xmm0
+    pxor xmm6, xmm6
+    pxor xmm7, xmm7
 
     movdqu xmm0, XMMWORD PTR [r8]
     movdqu xmm1, XMMWORD PTR [rdx]
     pxor xmm0, xmm1
-    REFLECT_VALUE xmm0, xmm1, xmm2, xmm3
-    CLMUL_ACCUM 48
+    pshufb xmm0, XMMWORD PTR [rip+byte_swap_mask]
+    CLMUL_ACCUM8 48
 
     movdqu xmm0, XMMWORD PTR [r8+16]
-    REFLECT_VALUE xmm0, xmm1, xmm2, xmm3
-    CLMUL_ACCUM 32
+    pshufb xmm0, XMMWORD PTR [rip+byte_swap_mask]
+    CLMUL_ACCUM8 32
 
     movdqu xmm0, XMMWORD PTR [r8+32]
-    REFLECT_VALUE xmm0, xmm1, xmm2, xmm3
-    CLMUL_ACCUM 16
+    pshufb xmm0, XMMWORD PTR [rip+byte_swap_mask]
+    CLMUL_ACCUM8 16
 
     movdqu xmm0, XMMWORD PTR [r8+48]
-    REFLECT_VALUE xmm0, xmm1, xmm2, xmm3
-    CLMUL_ACCUM 0
-
-    movdqu xmm4, XMMWORD PTR [r8+64]
-    movdqu xmm5, XMMWORD PTR [r8+80]
-    movdqa xmm0, xmm5
-    pclmulqdq xmm0, XMMWORD PTR [rip+ghash_polynomial], 0x00
-    movdqa xmm1, xmm5
-    pclmulqdq xmm1, XMMWORD PTR [rip+ghash_polynomial], 0x01
-    movdqa xmm3, xmm1
-    pslldq xmm1, 8
-    psrldq xmm3, 8
-    pxor xmm0, xmm1
-    pclmulqdq xmm3, XMMWORD PTR [rip+ghash_polynomial], 0x00
-    pxor xmm0, xmm3
-    pxor xmm0, xmm4
-    REFLECT_VALUE xmm0, xmm1, xmm2, xmm3
-    movdqu XMMWORD PTR [rdx], xmm0
+    pshufb xmm0, XMMWORD PTR [rip+byte_swap_mask]
+    CLMUL_ACCUM8 0
+    REDUCE_BSWAP_ACCUM
+    pshufb xmm7, XMMWORD PTR [rip+byte_swap_mask]
+    movdqu XMMWORD PTR [rdx], xmm7
     ret
 .cfi_endproc
 .size .Lsharkssl_gcm_gmult4_pclmul, .-.Lsharkssl_gcm_gmult4_pclmul
 
-/*  Multiply x by the reflected H stored in M0[0]. */
+.type .Lsharkssl_gcm_gmult8_pclmul, @function
+.Lsharkssl_gcm_gmult8_pclmul:
+.cfi_startproc
+    pxor xmm6, xmm6
+    pxor xmm7, xmm7
+    movdqu xmm0, XMMWORD PTR [r8]
+    movdqu xmm1, XMMWORD PTR [rdx]
+    pxor xmm0, xmm1
+    pshufb xmm0, XMMWORD PTR [rip+byte_swap_mask]
+    CLMUL_ACCUM8 112
+    movdqu xmm0, XMMWORD PTR [r8+16]
+    pshufb xmm0, XMMWORD PTR [rip+byte_swap_mask]
+    CLMUL_ACCUM8 96
+    movdqu xmm0, XMMWORD PTR [r8+32]
+    pshufb xmm0, XMMWORD PTR [rip+byte_swap_mask]
+    CLMUL_ACCUM8 80
+    movdqu xmm0, XMMWORD PTR [r8+48]
+    pshufb xmm0, XMMWORD PTR [rip+byte_swap_mask]
+    CLMUL_ACCUM8 64
+    movdqu xmm0, XMMWORD PTR [r8+64]
+    pshufb xmm0, XMMWORD PTR [rip+byte_swap_mask]
+    CLMUL_ACCUM8 48
+    movdqu xmm0, XMMWORD PTR [r8+80]
+    pshufb xmm0, XMMWORD PTR [rip+byte_swap_mask]
+    CLMUL_ACCUM8 32
+    movdqu xmm0, XMMWORD PTR [r8+96]
+    pshufb xmm0, XMMWORD PTR [rip+byte_swap_mask]
+    CLMUL_ACCUM8 16
+    movdqu xmm0, XMMWORD PTR [r8+112]
+    pshufb xmm0, XMMWORD PTR [rip+byte_swap_mask]
+    CLMUL_ACCUM8 0
+    REDUCE_BSWAP_ACCUM
+    pshufb xmm7, XMMWORD PTR [rip+byte_swap_mask]
+    movdqu XMMWORD PTR [rdx], xmm7
+    ret
+.cfi_endproc
+.size .Lsharkssl_gcm_gmult8_pclmul, .-.Lsharkssl_gcm_gmult8_pclmul
+
+/*  Multiply x by the byte-swapped H stored in M0[0]. */
 .globl sharkssl_gcm_gmult32M0
 .type sharkssl_gcm_gmult32M0, @function
 sharkssl_gcm_gmult32M0:
@@ -306,7 +391,7 @@ sharkssl_gcm_gmult32M0:
 .Lsharkssl_gcm_gmult32M0:
 .cfi_startproc
     movdqu xmm0, XMMWORD PTR [rdx]
-    REFLECT_VALUE xmm0, xmm1, xmm2, xmm3
+    pshufb xmm0, XMMWORD PTR [rip+byte_swap_mask]
     movdqu xmm1, XMMWORD PTR [rcx]
 
 /*  128x128 carry-less multiplication. xmm2:xmm3 becomes the 256-bit */
@@ -326,35 +411,44 @@ sharkssl_gcm_gmult32M0:
     pxor xmm2, xmm4
     pxor xmm3, xmm5
 
-/*  Reduce the high half modulo x^128+x^7+x^2+x+1. Multiplication by */
-/*  the low polynomial 0x87 can overflow by at most seven bits; fold that */
-/*  small overflow once more with the same polynomial. */
-    movdqa xmm0, xmm3
-    pclmulqdq xmm0, XMMWORD PTR [rip+ghash_polynomial], 0x00
+    movdqa xmm0, xmm2
     movdqa xmm1, xmm3
-    pclmulqdq xmm1, XMMWORD PTR [rip+ghash_polynomial], 0x01
-    movdqa xmm3, xmm1
-    pslldq xmm1, 8
-    psrldq xmm3, 8
+    psrld xmm0, 31
+    psrld xmm1, 31
+    pslld xmm2, 1
+    pslld xmm3, 1
+    movdqa xmm4, xmm0
+    pslldq xmm0, 4
+    psrldq xmm4, 12
+    pslldq xmm1, 4
+    por xmm3, xmm4
+    por xmm2, xmm0
+    por xmm3, xmm1
+    movdqa xmm0, xmm2
+    movdqa xmm1, xmm2
+    movdqa xmm4, xmm2
+    pslld xmm0, 31
+    pslld xmm1, 30
+    pslld xmm4, 25
     pxor xmm0, xmm1
-    pclmulqdq xmm3, XMMWORD PTR [rip+ghash_polynomial], 0x00
-    pxor xmm0, xmm3
-    pxor xmm0, xmm2
-
-/*  Reflect the reduced value back to the GHASH bit ordering. */
-    movdqa xmm4, XMMWORD PTR [rip+low_nibbles]
-    movdqa xmm5, XMMWORD PTR [rip+reverse_nibbles]
-    movdqa xmm2, xmm0
-    pand xmm0, xmm4
-    psrlw xmm2, 4
-    pand xmm2, xmm4
-    movdqa xmm3, xmm5
-    pshufb xmm3, xmm0
-    movdqa xmm0, xmm5
-    pshufb xmm0, xmm2
-    psllw xmm3, 4
-    por xmm0, xmm3
-    movdqu XMMWORD PTR [rdx], xmm0
+    pxor xmm0, xmm4
+    movdqa xmm1, xmm0
+    psrldq xmm1, 4
+    pslldq xmm0, 12
+    pxor xmm2, xmm0
+    movdqa xmm4, xmm2
+    movdqa xmm5, xmm2
+    movdqa xmm0, xmm2
+    psrld xmm4, 1
+    psrld xmm5, 2
+    psrld xmm0, 7
+    pxor xmm4, xmm5
+    pxor xmm4, xmm0
+    pxor xmm4, xmm1
+    pxor xmm4, xmm2
+    pxor xmm3, xmm4
+    pshufb xmm3, XMMWORD PTR [rip+byte_swap_mask]
+    movdqu XMMWORD PTR [rdx], xmm3
     ret
 .cfi_endproc
 .size .Lsharkssl_gcm_gmult32M0, .-.Lsharkssl_gcm_gmult32M0
@@ -425,6 +519,152 @@ sharkssl_gcm_crypt_blocks:
     mov esi, DWORD PTR [rsp+232]
     mov ebx, DWORD PTR [rsp+240]
 
+    cmp esi, 128
+    jb gcm_four_block_entry
+
+gcm_eight_block_loop:
+    mov eax, DWORD PTR [r13+12]
+    bswap eax
+    inc eax
+    mov edx, eax
+    bswap edx
+    mov DWORD PTR [r13+12], edx
+    movdqu xmm0, XMMWORD PTR [r13]
+    inc eax
+    mov edx, eax
+    bswap edx
+    mov DWORD PTR [r13+12], edx
+    movdqu xmm1, XMMWORD PTR [r13]
+    inc eax
+    mov edx, eax
+    bswap edx
+    mov DWORD PTR [r13+12], edx
+    movdqu xmm2, XMMWORD PTR [r13]
+    inc eax
+    mov edx, eax
+    bswap edx
+    mov DWORD PTR [r13+12], edx
+    movdqu xmm3, XMMWORD PTR [r13]
+    inc eax
+    mov edx, eax
+    bswap edx
+    mov DWORD PTR [r13+12], edx
+    movdqu xmm4, XMMWORD PTR [r13]
+    inc eax
+    mov edx, eax
+    bswap edx
+    mov DWORD PTR [r13+12], edx
+    movdqu xmm5, XMMWORD PTR [r13]
+    inc eax
+    mov edx, eax
+    bswap edx
+    mov DWORD PTR [r13+12], edx
+    movdqu xmm6, XMMWORD PTR [r13]
+    inc eax
+    mov edx, eax
+    bswap edx
+    mov DWORD PTR [r13+12], edx
+    movdqu xmm7, XMMWORD PTR [r13]
+
+    movdqu xmm8, XMMWORD PTR [r12]
+    pshufb xmm8, XMMWORD PTR [rip+reverse_key_words]
+    pxor xmm0, xmm8
+    pxor xmm1, xmm8
+    pxor xmm2, xmm8
+    pxor xmm3, xmm8
+    pxor xmm4, xmm8
+    pxor xmm5, xmm8
+    pxor xmm6, xmm8
+    pxor xmm7, xmm8
+
+    lea r10, [r12+16]
+    movzx eax, WORD PTR [r12+SHARKSSL_AES_NR]
+    cmp eax, 7
+    ja aes_eight_round_count_ready
+    lea eax, [rax+rax+1]
+aes_eight_round_count_ready:
+    movdqu xmm8, XMMWORD PTR [r10]
+    pshufb xmm8, XMMWORD PTR [rip+reverse_key_words]
+    aesenc xmm0, xmm8
+    aesenc xmm1, xmm8
+    aesenc xmm2, xmm8
+    aesenc xmm3, xmm8
+    aesenc xmm4, xmm8
+    aesenc xmm5, xmm8
+    aesenc xmm6, xmm8
+    aesenc xmm7, xmm8
+    add r10, 16
+    dec eax
+    jnz aes_eight_round_count_ready
+
+    movdqu xmm8, XMMWORD PTR [r10]
+    pshufb xmm8, XMMWORD PTR [rip+reverse_key_words]
+    aesenclast xmm0, xmm8
+    aesenclast xmm1, xmm8
+    aesenclast xmm2, xmm8
+    aesenclast xmm3, xmm8
+    aesenclast xmm4, xmm8
+    aesenclast xmm5, xmm8
+    aesenclast xmm6, xmm8
+    aesenclast xmm7, xmm8
+
+    movdqu xmm8, XMMWORD PTR [r15]
+    movdqu XMMWORD PTR [rsp], xmm8
+    pxor xmm0, xmm8
+    movdqu XMMWORD PTR [rdi], xmm0
+    movdqu xmm8, XMMWORD PTR [r15+16]
+    movdqu XMMWORD PTR [rsp+16], xmm8
+    pxor xmm1, xmm8
+    movdqu XMMWORD PTR [rdi+16], xmm1
+    movdqu xmm8, XMMWORD PTR [r15+32]
+    movdqu XMMWORD PTR [rsp+32], xmm8
+    pxor xmm2, xmm8
+    movdqu XMMWORD PTR [rdi+32], xmm2
+    movdqu xmm8, XMMWORD PTR [r15+48]
+    movdqu XMMWORD PTR [rsp+48], xmm8
+    pxor xmm3, xmm8
+    movdqu XMMWORD PTR [rdi+48], xmm3
+    movdqu xmm8, XMMWORD PTR [r15+64]
+    movdqu XMMWORD PTR [rsp+64], xmm8
+    pxor xmm4, xmm8
+    movdqu XMMWORD PTR [rdi+64], xmm4
+    movdqu xmm8, XMMWORD PTR [r15+80]
+    movdqu XMMWORD PTR [rsp+80], xmm8
+    pxor xmm5, xmm8
+    movdqu XMMWORD PTR [rdi+80], xmm5
+    movdqu xmm8, XMMWORD PTR [r15+96]
+    movdqu XMMWORD PTR [rsp+96], xmm8
+    pxor xmm6, xmm8
+    movdqu XMMWORD PTR [rdi+96], xmm6
+    movdqu xmm8, XMMWORD PTR [r15+112]
+    movdqu XMMWORD PTR [rsp+112], xmm8
+    pxor xmm7, xmm8
+    movdqu XMMWORD PTR [rdi+112], xmm7
+
+    cmp ebx, 1
+    jne gcm_eight_auth_ready
+    movdqu XMMWORD PTR [rsp], xmm0
+    movdqu XMMWORD PTR [rsp+16], xmm1
+    movdqu XMMWORD PTR [rsp+32], xmm2
+    movdqu XMMWORD PTR [rsp+48], xmm3
+    movdqu XMMWORD PTR [rsp+64], xmm4
+    movdqu XMMWORD PTR [rsp+80], xmm5
+    movdqu XMMWORD PTR [rsp+96], xmm6
+    movdqu XMMWORD PTR [rsp+112], xmm7
+gcm_eight_auth_ready:
+    lea rcx, [r12+SHARKSSL_GCM_M0]
+    mov rdx, r14
+    lea r8, [rsp]
+    call .Lsharkssl_gcm_gmult8_pclmul
+    add r15, 128
+    add rdi, 128
+    sub esi, 128
+    cmp esi, 128
+    jae gcm_eight_block_loop
+
+gcm_four_block_entry:
+    test esi, esi
+    jz gcm_blocks_done
     cmp esi, 64
     jb gcm_block_loop
 

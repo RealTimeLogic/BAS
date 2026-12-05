@@ -6,32 +6,34 @@
  * /_/ |_|\___/\__,_/_/ /_/ /_/_/ /_/ /_/\___/_____/\____/\__, /_/\___/
  *                                                       /____/
  *
- *                  Barracuda Embedded Web-Server
+ *                 Barracuda Embedded Web-Server
  ****************************************************************************
- *            PROGRAM MODULE
+ *   PROGRAM MODULE
  *
- *   $Id: SoDisp.c 5160 2022-05-19 18:02:52Z wini $
+ *   $Id: SoDisp.c 7038 2026-11-30 20:47:21Z wini $
  *
- *   COPYRIGHT:  Real Time Logic, 2019
+ *   COPYRIGHT:  Real Time Logic LLC, 2019 - 2026
  *
  *   This software is copyrighted by and is the sole property of Real
  *   Time Logic LLC.  All rights, title, ownership, or other interests in
- *   the software remain the property of Real Time Logic LLC.  This
+ *   the software remain the property of Real Time Logic LLC. This
  *   software may only be used in accordance with the terms and
  *   conditions stipulated in the corresponding license agreement under
- *   which the software has been supplied.  Any unauthorized use,
+ *   which the software has been supplied. Any unauthorized use,
  *   duplication, transmission, distribution, or disclosure of this
  *   software is expressly forbidden.
- *                                                                        
+ *
  *   This Copyright notice may not be removed or modified without prior
  *   written consent of Real Time Logic LLC.
- *                                                                         
+ *
  *   Real Time Logic LLC. reserves the right to modify this software
  *   without notice.
  *
- *               http://www.realtimelogic.com
+ *               https://realtimelogic.com
  ****************************************************************************
- *
+ */
+
+/*
  * Platform: FreeRTOS+TCP.
  */
 
@@ -77,10 +79,15 @@ baFatalEf(BaFatalErrorCodes ecode1, unsigned int ecode2,
    }
 #endif
    if(barracudaUserDefinedErrHandler)
+   {
       (*barracudaUserDefinedErrHandler)(ecode1, ecode2, file, line);
+   }
    else
    {
-      for(;;) Thread_sleep(100000);
+      for(;;)
+      {
+         Thread_sleep(100000);
+      }
    }
    recursiveCall=0;
 }
@@ -130,15 +137,17 @@ void
 HttpSocket_send(HttpSocket* o, struct ThreadMutex* m,
                 BaBool* isTerminated, const void* data, int len, int* retLen)
 {
-   size_t left;
-   U8* ptr;
    RETURN_ON_INV_SOCK(o->xSocket, retLen);
    if(o->isNonBlock)
+   {
       *retLen = FreeRTOS_send(o->xSocket,data,(size_t)len,0);
+   }
    else
    {
+      const U8* ptr = (const U8*)data;
+      size_t left = (size_t)len;
       *retLen = len;
-      for(left = (size_t)len, ptr = (U8*)data ; left > 0 ; )
+      while(left > 0)
       {
          BaseType_t x = FreeRTOS_send(o->xSocket,ptr,left,0);
          if(x <= 0)
@@ -146,9 +155,9 @@ HttpSocket_send(HttpSocket* o, struct ThreadMutex* m,
             *retLen = x == 0 ? -1 : x;
             break;
          }
-         ptr+=left;
          baAssert(left >= (size_t)x);
-         left -= x;
+         ptr += (size_t)x;
+         left -= (size_t)x;
       }
    }
 }

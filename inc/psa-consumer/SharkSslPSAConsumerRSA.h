@@ -1,8 +1,8 @@
-/**
+/*
  *     ____             _________                __                _
  *    / __ \___  ____ _/ /_  __(_)___ ___  ___  / /   ____  ____ _(_)____
  *   / /_/ / _ \/ __ `/ / / / / / __ `__ \/ _ \/ /   / __ \/ __ `/ / ___/
- *  / _, _/  __/ /_/ / / / / / / / /  __/ /___/ /_/ / /_/ / /__
+ *  / _, _/  __/ /_/ / / / / / / / / / / /  __/ /___/ /_/ / /_/ / / /__
  * /_/ |_|\___/\__,_/_/ /_/ /_/_/ /_/ /_/\___/_____/\____/\__, /_/\___/
  *                                                       /____/
  *
@@ -10,16 +10,16 @@
  ****************************************************************************
  *   PROGRAM MODULE
  *
- *   $Id: SharkSslPSAConsumerRSA.h 6818 2026-11-08 21:18:02Z gianluca $
+ *   $Id: SharkSslPSAConsumerRSA.h 7039 2026-11-30 20:47:43Z wini $
  *
  *   COPYRIGHT:  Real Time Logic LLC, 2010 - 2026
  *
  *   This software is copyrighted by and is the sole property of Real
  *   Time Logic LLC.  All rights, title, ownership, or other interests in
- *   the software remain the property of Real Time Logic LLC.  This
+ *   the software remain the property of Real Time Logic LLC. This
  *   software may only be used in accordance with the terms and
  *   conditions stipulated in the corresponding license agreement under
- *   which the software has been supplied.  Any unauthorized use,
+ *   which the software has been supplied. Any unauthorized use,
  *   duplication, transmission, distribution, or disclosure of this
  *   software is expressly forbidden.
  *
@@ -29,8 +29,7 @@
  *   Real Time Logic LLC. reserves the right to modify this software
  *   without notice.
  *
- *               http://www.realtimelogic.com
- *               http://www.sharkssl.com
+ *               https://realtimelogic.com
  ****************************************************************************
  */
 
@@ -41,6 +40,10 @@
 
 #if (!SHARKSSL_PSA_CONSUMER)
 #error SharkSslPSAConsumerRSA.h requires SHARKSSL_PSA_CONSUMER
+#endif
+
+#ifdef __cplusplus
+extern "C" {
 #endif
 
 /**
@@ -60,6 +63,7 @@ typedef struct SharkSslPSARSAKey
    U16 bits;
    U8 publicOnly;
    U8 exportable;
+   U8 ownsHandle;
 } SharkSslPSARSAKey;
 
 SHARKSSL_API int SharkSslPSARSAKey_generate(SharkSslPSARSAKey *o,
@@ -69,6 +73,11 @@ SHARKSSL_API int SharkSslPSARSAKey_importPrivate(SharkSslPSARSAKey *o, const U8 
                                                  U16 privateDerLen);
 SHARKSSL_API int SharkSslPSARSAKey_importPublic(SharkSslPSARSAKey *o, const U8 *publicDer,
                                                 psa_algorithm_t alg, U16 publicDerLen);
+/** Bind a caller-owned RSA key for alg. The provider enforces its key policy.
+ * The caller keeps the handle valid until the context is destroyed.
+ * Private-key export through this context is disabled for borrowed handles.
+ */
+SHARKSSL_API int SharkSslPSARSAKey_bind(SharkSslPSARSAKey *o, psa_algorithm_t alg, psa_key_id_t handle);
 SHARKSSL_API int SharkSslPSARSAKey_exportPrivate(const SharkSslPSARSAKey *o,
                                                  U8 *privateDer, U16 privateDerSize,
                                                  U16 *privateDerLen);
@@ -104,5 +113,9 @@ SHARKSSL_API int SharkSslASN1Create_CSRWithPSARSAKey(struct SharkSslASN1Create *
                                                      struct SharkSslBitExtReq *nsCertType);
 #endif
 SHARKSSL_API int SharkSslPSARSAKey_destructor(SharkSslPSARSAKey *o);
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif

@@ -1,8 +1,44 @@
-/* Preprocess only, with the selected compiler and target flags. Never execute.
- * Copyright (c) Real Time Logic LLC, 2026. All rights reserved.
+/*
+ *     ____             _________                __                _
+ *    / __ \___  ____ _/ /_  __(_)___ ___  ___  / /   ____  ____ _(_)____
+ *   / /_/ / _ \/ __ `/ / / / / / __ `__ \/ _ \/ /   / __ \/ __ `/ / ___/
+ *  / _, _/  __/ /_/ / / / / / / / / / / /  __/ /___/ /_/ / /_/ / / /__
+ * /_/ |_|\___/\__,_/_/ /_/ /_/_/ /_/ /_/\___/_____/\____/\__, /_/\___/
+ *                                                       /____/
+ *
+ *                 Mako Server
+ ****************************************************************************
+ *   PROGRAM MODULE
+ *
+ *   $Id: SharkSslTarget.c 7038 2026-11-30 20:47:21Z wini $
+ *
+ *   COPYRIGHT:  Real Time Logic LLC, 2026
+ *
+ *   This software is copyrighted by and is the sole property of Real
+ *   Time Logic LLC.  All rights, title, ownership, or other interests in
+ *   the software remain the property of Real Time Logic LLC. This
+ *   software may only be used in accordance with the terms and
+ *   conditions stipulated in the corresponding license agreement under
+ *   which the software has been supplied. Any unauthorized use,
+ *   duplication, transmission, distribution, or disclosure of this
+ *   software is expressly forbidden.
+ *
+ *   This Copyright notice may not be removed or modified without prior
+ *   written consent of Real Time Logic LLC.
+ *
+ *   Real Time Logic LLC. reserves the right to modify this software
+ *   without notice.
+ *
+ *               https://realtimelogic.com
+ ****************************************************************************
  */
+
+/*
+ *   Preprocess only, with the selected compiler and target flags. Never execute.
+ */
+
 /* Respect explicit command-line and SharkSSL_opts.h optimization settings. */
-#include <BaConfigEndian.h>
+#include <TargConfig.h>
 #include "SharkSSL_opts.h"
 /* Distinguish application choices from the defaults in SharkSSL_cfg.h. */
 #ifdef SHARKSSL_OPTIMIZED_AES_ASM
@@ -88,7 +124,33 @@ SHARKSSL_MAKE_P384_DEFINED
 SHARKSSL_MAKE_P384_REQUIRED
 #endif
 #endif
+#ifdef SHARKSSL_OPTIMIZED_KECCAK_ASM
+SHARKSSL_MAKE_KECCAK_DEFINED
+#if SHARKSSL_OPTIMIZED_KECCAK_ASM
+SHARKSSL_MAKE_KECCAK_REQUIRED
+#else
+SHARKSSL_MAKE_KECCAK_DISABLED
+#endif
+#endif
+#ifdef SHARKSSL_USE_MLDSA
+SHARKSSL_MAKE_USE_MLDSA_DEFINED
+#if !SHARKSSL_USE_MLDSA
+SHARKSSL_MAKE_MLDSA_UNAVAILABLE
+#endif
+#endif
+#ifdef SHARKSSL_OPTIMIZED_MLDSA_ASM
+SHARKSSL_MAKE_MLDSA_DEFINED
+#if SHARKSSL_OPTIMIZED_MLDSA_ASM
+SHARKSSL_MAKE_MLDSA_REQUIRED
+#else
+SHARKSSL_MAKE_MLDSA_DISABLED
+#endif
+#endif
 #include "SharkSSL_cfg.h"
+
+#if !(SHARKSSL_USE_SHAKE || SHARKSSL_USE_MLKEM || SHARKSSL_USE_MLDSA) || SHARKSSL_KECCAK_FAST_C
+SHARKSSL_MAKE_KECCAK_UNAVAILABLE
+#endif
 
 #if !SHARKSSL_USE_SHA_256
 SHARKSSL_MAKE_SHA256_UNAVAILABLE

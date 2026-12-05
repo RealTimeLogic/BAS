@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "refreshed_at_utc": "2026-08-18T13:20:10+00:00",
+  "refreshed_at_utc": "2026-11-29T23:38:20+00:00",
   "guidance_source": {
     "repository": "https://github.com/RealTimeLogic/LSP-Examples",
     "path": "AGENTS.md",
@@ -11,22 +11,22 @@
       "filename": "basapi.md",
       "url": "https://realtimelogic.com/downloads/basapi.md",
       "purpose": "BAS, Lua, LSP, Mako, Xedge, VFS, request, response, database, and runtime APIs",
-      "bytes": 1343857,
-      "sha256": "4b375a88aadd27458c41286846deb269521d394ac21df0dea5159a30cd54f78c"
+      "bytes": 1943846,
+      "sha256": "0c9e9c03bbe154a8f3f4630e55ed9e725fc74257445c23d2899bc04f36729ee7"
     },
     {
       "filename": "esp32api.md",
       "url": "https://realtimelogic.com/downloads/esp32api.md",
       "purpose": "Xedge32 and ESP32 APIs",
-      "bytes": 285261,
-      "sha256": "d6acfcf0f1e1389ee1f6da50fd0bd1a0eb302aaceada1c61840ce8d375f86a63"
+      "bytes": 308073,
+      "sha256": "7ea8e79bba672498f10e0f11242b039aa76b9294b089fbf46380ac449beb6573"
     },
     {
       "filename": "opcuaapi.md",
       "url": "https://realtimelogic.com/downloads/opcuaapi.md",
       "purpose": "OPC UA Lua Client, Server, and PubSub APIs",
-      "bytes": 556110,
-      "sha256": "f9eae6e8317989c3372fc77f20431cee957a103760c25557601ad1fd0dc7d6a4"
+      "bytes": 635413,
+      "sha256": "6e89f949d89389ee34979f1c89ed94bbb5fc92a0bd4fcddd78253c9f6bd34603"
     },
     {
       "filename": "VFS-skill.md",

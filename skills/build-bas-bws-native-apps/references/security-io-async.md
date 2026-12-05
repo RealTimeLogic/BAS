@@ -63,6 +63,11 @@ Use:
 - `HttpResMgr` for managed read/write resources;
 - `WebDAV` for WebDAV methods over a writable `IoIntf`.
 
+Use paths relative to the mounted `DiskIo` root. The supplied POSIX and
+Windows ports reject parent-directory components before opening a path.
+Create a child I/O view under its parent's root. For a separate filesystem
+root, configure a separate `DiskIo` object explicitly.
+
 Example `HttpResMgr` shape:
 
 ```c
@@ -134,7 +139,7 @@ For firmware uploads, treat the uploaded file as hostile: authenticate, authoriz
 
 Construct `HttpClient` with the shared dispatcher. For HTTPS:
 
-1. seed SharkSSL entropy using a target-appropriate entropy source;
+1. initialize the random generator before the first TLS operation. Native SharkSSL requires at least 48 bytes from a platform entropy source for its first `sharkssl_entropyEx` call and at least 32 fresh bytes per reseed. A PSA consumer gets randomness from its initialized provider. See the [RNG contract](../../../inc/SharkSslCrypto.h).
 2. construct a client `SharkSsl` object;
 3. install the correct CA list/trust anchors;
 4. attach it with `HttpClient_setSSL`;
@@ -165,7 +170,13 @@ Use `HttpServCon` for HTTP and `HttpSharkSslServCon` with a server-mode `SharkSs
 - listener error handling and retry;
 - whether plaintext HTTP redirects, serves, or is disabled.
 
-Keep listeners and TLS objects alive for the dispatcher lifetime. Seed entropy before TLS use and verify clock/time requirements for certificate validation.
+Keep listeners and TLS objects alive for the dispatcher lifetime. Before creating
+connections, register an identity loaded from storage with `SharkSsl_addCertificateEx`
+and the actual blob length. For a provider-owned private signing key, use
+`SharkSsl_addCertificatePSAEx`. Keep the blob and any key handle valid while the
+TLS object and its connections use them. Registration checks the blob structure.
+Peer authentication also requires the appropriate CA trust and clock.
+[Certificate registration](../../../inc/SharkSSL.h)
 
 ## Socket takeover
 
@@ -190,24 +201,32 @@ static int startService(HttpRequest* req)
 {
    Service* self = (Service*)baMalloc(sizeof(Service));
    SoDispCon* active;
-   SoDisp* dispatcher;
    if(!self) return -1;
    memset(self, 0, sizeof(*self));
    active = (SoDispCon*)HttpRequest_getConnection(req);
-   dispatcher = active->dispatcher;
+   /* This blocking worker uses the same dispatcher and installs no events. */
+   SoDispCon_constructor(&self->con, active->dispatcher, 0);
    Thread_constructor(&self->thread, run, ThreadPrioNormal, BA_THREAD_STACK_SIZE);
-   if(SoDispCon_moveCon(active, &self->con) != 0) {
-      Thread_destructor(&self->thread);
-      baFree(self);
-      return -1;
-   }
-   self->con.dispatcher = dispatcher;
+   SoDispCon_moveCon(active, &self->con);
    Thread_start(&self->thread); /* exactly once */
    return 0;
 }
 ```
 
-Check the target's `SoDispCon_moveCon` failure semantics and whether dispatcher data remains readable after moving. Do not retain the original request/response. Make ownership transfer explicit so normal HTTP handling does not also complete the moved connection.
+Move the transport while holding the dispatcher mutex. The worker owns the
+moved socket. When the new owner also needs bytes buffered by the HTTP parser,
+use an initialized `HttpConnection` and its `HttpConnection_moveCon` operation
+to transfer pending input. Release request and response references before the
+handler returns. [HTTP connection ownership](../../../inc/HttpConnection.h)
+
+For event-driven plain TCP on a port with `BA_HAVE_SOCKET_STREAM_IO`, the
+experimental `SoDispCon_readSome` and `SoDispCon_writeSome` calls distinguish
+partial progress, would-block, EOF on read, and transport errors. Use a
+nonblocking connection, hold its dispatcher mutex when present, and call
+`SoDispCon_setStreamIo(con, TRUE)` before registering events. The caller
+retries only the unsent bytes and handles deadlines and closure. TLS and
+buffered asynchronous writes use their own transport paths.
+[Nonblocking transfer contract](../../../inc/SoDispCon.h)
 
 ## Custom I/O interfaces
 

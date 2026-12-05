@@ -1,8 +1,8 @@
-/**
+/*
  *     ____             _________                __                _
  *    / __ \___  ____ _/ /_  __(_)___ ___  ___  / /   ____  ____ _(_)____
  *   / /_/ / _ \/ __ `/ / / / / / __ `__ \/ _ \/ /   / __ \/ __ `/ / ___/
- *  / _, _/  __/ /_/ / / / / / / / / / /  __/ /___/ /_/ / /_/ / /__
+ *  / _, _/  __/ /_/ / / / / / / / / / / /  __/ /___/ /_/ / /_/ / / /__
  * /_/ |_|\___/\__,_/_/ /_/ /_/_/ /_/ /_/\___/_____/\____/\__, /_/\___/
  *                                                       /____/
  *
@@ -10,16 +10,16 @@
  ****************************************************************************
  *   PROGRAM MODULE
  *
- *   $Id: SharkSslPSAConsumerECDSA.h 6818 2026-11-08 21:18:02Z gianluca $
+ *   $Id: SharkSslPSAConsumerECDSA.h 7039 2026-11-30 20:47:43Z wini $
  *
  *   COPYRIGHT:  Real Time Logic LLC, 2010 - 2026
  *
  *   This software is copyrighted by and is the sole property of Real
  *   Time Logic LLC.  All rights, title, ownership, or other interests in
- *   the software remain the property of Real Time Logic LLC.  This
+ *   the software remain the property of Real Time Logic LLC. This
  *   software may only be used in accordance with the terms and
  *   conditions stipulated in the corresponding license agreement under
- *   which the software has been supplied.  Any unauthorized use,
+ *   which the software has been supplied. Any unauthorized use,
  *   duplication, transmission, distribution, or disclosure of this
  *   software is expressly forbidden.
  *
@@ -29,8 +29,7 @@
  *   Real Time Logic LLC. reserves the right to modify this software
  *   without notice.
  *
- *               http://www.realtimelogic.com
- *               http://www.sharkssl.com
+ *               https://realtimelogic.com
  ****************************************************************************
  */
 
@@ -44,8 +43,12 @@
 #error SharkSslPSAConsumerECDSA.h requires SHARKSSL_PSA_CONSUMER
 #endif
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 /**
- * A volatile PSA key owned by this context
+ * A PSA key referenced by this context
  * Initialize once, then destroy before reusing it
  * Signatures are fixed-width raw r||s
  * Private signing keys can verify directly or through a temporary public PSA handle
@@ -56,6 +59,7 @@ typedef struct SharkSslPSAEcdsaKey
    psa_algorithm_t algorithm;
    U16 curveID;
    U8 publicOnly;
+   U8 ownsHandle;
 } SharkSslPSAEcdsaKey;
 
 SHARKSSL_API int SharkSslPSAEcdsaKey_generate(SharkSslPSAEcdsaKey *o, U16 curveID,
@@ -66,6 +70,12 @@ SHARKSSL_API int SharkSslPSAEcdsaKey_importPrivate(SharkSslPSAEcdsaKey *o, U16 c
 SHARKSSL_API int SharkSslPSAEcdsaKey_importPublic(SharkSslPSAEcdsaKey *o, U16 curveID,
                                                   psa_algorithm_t hashAlg, int deterministic,
                                                   const U8 *publicKey, U16 publicKeyLen);
+/** Bind an existing PSA key pair or public key on curveID for the selected ECDSA algorithm.
+ * Use a concrete hashAlg. The provider enforces the policy of the supplied handle.
+ * The caller keeps the handle valid until this context is destroyed and owns the key.
+ */
+SHARKSSL_API int SharkSslPSAEcdsaKey_bind(SharkSslPSAEcdsaKey *o, U16 curveID,
+                                          psa_algorithm_t hashAlg, int deterministic, psa_key_id_t handle);
 SHARKSSL_API int SharkSslPSAEcdsaKey_exportPublic(const SharkSslPSAEcdsaKey *o,
                                                   U8 *publicKey, U16 publicKeySize, U16 *publicKeyLen);
 SHARKSSL_API int SharkSslPSAEcdsaKey_signRaw(const SharkSslPSAEcdsaKey *o,
@@ -103,5 +113,9 @@ SHARKSSL_API int SharkSslASN1Create_CSRWithPSAECDSAKeyHash(struct SharkSslASN1Cr
                                                            U8 hashID);
 #endif  /* SHARKSSL_ENABLE_CSR_CREATION */
 SHARKSSL_API int SharkSslPSAEcdsaKey_destructor(SharkSslPSAEcdsaKey *o);
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif

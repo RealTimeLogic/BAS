@@ -5,8 +5,8 @@
 # other compatible POSIX builds can opt into poll with the same setting.
 # Direct make defaults to generic select. EPOLL=true remains supported.
 # Clean and rebuild all objects when switching dispatchers.
-# SharkSSL GCC x64/ARM64 assembly defaults to auto, selected by the compiler
-# target and compile checks, never the build host CPU. Failed auto checks use C.
+# SharkSSL assembly defaults to auto for MSVC Win32/x64 and GCC x64/ARM64.
+# Selection uses the compiler target. Failed automatic GCC compile checks use C.
 # Inspect: make -f mako.mk sharkssl-info
 # Disable: make -f mako.mk SHARKSSL_ASM=off clean
 #          make -f mako.mk SHARKSSL_ASM=off
@@ -26,6 +26,7 @@ endif
 
 ifeq ($(OS),Windows_NT)
 WINDOWS=1
+SHELL := $(subst \,/,$(or $(COMSPEC),cmd.exe))
 ifeq ($(origin CC),default)
 CC = cl
 endif
@@ -227,8 +228,7 @@ endif
 
 
 # Reuse the SDK selection/probe/assembly rules with the public package layout.
-# Only the GCC backends are shipped here; other compiler targets retain C.
-SHARKSSL_BACKENDS := X64_GCC ARM64_GCC
+SHARKSSL_BACKENDS := X64_GCC ARM64_GCC X86_MSVC X64_MSVC
 SHARKSSL_CRYPTO_DIR := src/crypto
 SHARKSSL_INCLUDE_DIR := inc
 MFT = $(D)

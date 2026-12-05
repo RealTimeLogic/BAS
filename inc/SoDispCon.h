@@ -1,39 +1,36 @@
 /*
- *     ____             _________                __                _     
+ *     ____             _________                __                _
  *    / __ \___  ____ _/ /_  __(_)___ ___  ___  / /   ____  ____ _(_)____
  *   / /_/ / _ \/ __ `/ / / / / / __ `__ \/ _ \/ /   / __ \/ __ `/ / ___/
- *  / _, _/  __/ /_/ / / / / / / / / / / /  __/ /___/ /_/ / /_/ / / /__  
- * /_/ |_|\___/\__,_/_/ /_/ /_/_/ /_/ /_/\___/_____/\____/\__, /_/\___/  
- *                                                       /____/          
+ *  / _, _/  __/ /_/ / / / / / / / / / / /  __/ /___/ /_/ / /_/ / / /__
+ * /_/ |_|\___/\__,_/_/ /_/ /_/_/ /_/ /_/\___/_____/\____/\__, /_/\___/
+ *                                                       /____/
  *
- *                  Barracuda Embedded Web-Server
- *
+ *                 Barracuda Embedded Web-Server
  ****************************************************************************
- *			      HEADER
+ *   PROGRAM MODULE
  *
- *   $Id: SoDispCon.h 6746 2026-11-04 17:20:37Z wini $
+ *   $Id: SoDispCon.h 7062 2026-12-02 18:27:38Z wini $
  *
  *   COPYRIGHT:  Real Time Logic LLC, 2006 - 2026
  *
  *   This software is copyrighted by and is the sole property of Real
  *   Time Logic LLC.  All rights, title, ownership, or other interests in
- *   the software remain the property of Real Time Logic LLC.  This
+ *   the software remain the property of Real Time Logic LLC. This
  *   software may only be used in accordance with the terms and
  *   conditions stipulated in the corresponding license agreement under
- *   which the software has been supplied.  Any unauthorized use,
+ *   which the software has been supplied. Any unauthorized use,
  *   duplication, transmission, distribution, or disclosure of this
  *   software is expressly forbidden.
- *                                                                        
+ *
  *   This Copyright notice may not be removed or modified without prior
  *   written consent of Real Time Logic LLC.
- *                                                                         
+ *
  *   Real Time Logic LLC. reserves the right to modify this software
  *   without notice.
  *
- *               http://www.realtimelogic.com
+ *               https://realtimelogic.com
  ****************************************************************************
- *
- *
  */
 
 /** @file SoDispCon.h */
@@ -110,6 +107,66 @@ typedef void (*SoDispCon_DispRecEv)(struct SoDispCon* con);
  * @param[in,out] con Borrowed registered connection. Check operation results;
  * readiness does not guarantee successful I/O. Stop events before freeing it. */
 typedef void (*SoDispCon_DispSendEv)(struct SoDispCon* con);
+
+
+/*  NonBlockingSendBuf is used when sending asynchronous, non-blocking
+    data. A pointer to this buffer is stored in SoDispCon.sslData for
+    plain socket connections; this pointer is not used for anything else for a
+    non-secure socket connection. */
+typedef struct
+{
+      int cursor;
+      int bufLen;
+      int maxBufLen;
+      char buf[1];
+} NonBlockingSendBuf;
+
+/** Result of an explicit nonblocking TCP transfer. */
+typedef enum
+{
+   SoDispCon_IoData,        /**< Positive byte count; may be a partial write. */
+   SoDispCon_IoWouldBlock,  /**< Wait for readiness in the requested direction. */
+   SoDispCon_IoEof,         /**< Read side reached TCP FIN after buffered data. */
+   SoDispCon_IoError,       /**< Transport failure; inspect nativeError. */
+   SoDispCon_IoTimeout,     /**< Native transport timeout, not would-block. */
+   SoDispCon_IoInterrupted, /**< Native operation interrupted without progress. */
+   SoDispCon_IoClosed,      /**< Local socket is invalid. */
+   SoDispCon_IoBusy,        /**< Another operation or async buffer owns transport. */
+   SoDispCon_IoInvalid,     /**< Invalid arguments, mode, or mutex ownership. */
+   SoDispCon_IoUnsupported  /**< Port or installed transport lacks this contract. */
+} SoDispCon_IoStatus;
+
+/** Details of one transfer, reset on every call with a non-NULL output. */
+typedef struct
+{
+   int bytes;       /**< Transferred bytes, positive only for IoData. */
+   int nativeError; /**< Native socket error, zero if none; not a BAS error. */
+} SoDispCon_IoInfo;
+
+/* Ports must opt in with lossless HttpSocket_readSome/writeSome hooks.
+   The legacy receive API cannot distinguish EOF from a receive failure. */
+#ifndef BA_HAVE_SOCKET_STREAM_IO
+#define BA_HAVE_SOCKET_STREAM_IO 0
+#endif
+
+/** Select caller-owned error/hangup handling before registering stream events.
+ * @param[in,out] o Required initialized SoDispCon pointer. Hold its dispatcher
+ * mutex. Use this with nonblocking plain TCP and the explicit stream API.
+ * @param[in] enable BaBool: TRUE selects stream ownership; FALSE restores the
+ * legacy dispatcher policy. Construction defaults to FALSE. The setting belongs
+ * to this object; configure a destination again after moving a socket into it.
+ * This does not select nonblocking mode, install callbacks or transfer ownership.
+ * epoll otherwise closes after an error/hangup callback. Stream mode only
+ * reports readiness and leaves draining, error inspection and close to the
+ * caller. Deactivate events on terminal results. Other dispatchers need no
+ * additional state. Legacy readData/sendData error behavior is unchanged. */
+#ifndef SoDispCon_setStreamIo
+#define SoDispCon_setStreamIo(o, enable) do \
+{ \
+   (void)(o); \
+   (void)(enable); \
+} while(0)
+#endif
 
 
 /** Contains information about the physical socket connection.  This
@@ -451,6 +508,43 @@ extern "C" {
  * Install a transport by connecting or moving in an accepted connection. */
 BA_API void SoDispCon_constructor(
    SoDispCon* o, struct SoDisp* dispatcher, SoDispCon_DispRecEv e);
+/** Install the plain socket transport without performing I/O.
+ * @param[in,out] con Initialized connection with no existing TLS or send-buffer
+ * state. The caller retains socket ownership. Hold the associated dispatcher
+ * mutex when changing a registered connection. */
+BA_API void SoDispCon_bindExec(SoDispCon* con);
+
+/** Attempt one nonblocking plain-TCP read without closing the connection.
+ * @param[in,out] o Connected plain TCP object in nonblocking mode. Its async
+ * buffer must be released and no other operation may be in progress. Hold its
+ * dispatcher mutex if one exists; otherwise provide exclusive ownership.
+ * @param[out] data Borrowed writable buffer of at least len bytes.
+ * @param[in] len Positive buffer capacity; zero is rejected without socket I/O.
+ * @param[out] info Required output for byte count and captured native error.
+ * @return Explicit transfer outcome. IoEof is TCP EOF, not TLS close_notify.
+ * Reads probe the socket even without a recorded readiness notification.
+ * Call SoDispCon_setStreamIo(o, TRUE) before registering dispatcher events.
+ * No wait, mutex release, close, free, or ownership transfer occurs. The socket
+ * and object remain caller-owned on every result. Deactivate events on EOF or
+ * terminal error to avoid repeated callbacks. The caller manages deadlines;
+ * rtmo is neither used nor consumed. Do not mix concurrent read APIs.
+ * BA_HAVE_SOCKET_STREAM_IO indicates port support. Unsupported ports return
+ * IoUnsupported without I/O; they do not infer EOF from legacy errors. */
+BA_API SoDispCon_IoStatus SoDispCon_readSome(
+   SoDispCon* o, void* data, int len, SoDispCon_IoInfo* info);
+
+/** Attempt one nonblocking plain-TCP write, preserving partial progress.
+ * @param[in,out] o Connection with the same lifetime, mode and synchronization
+ * requirements as SoDispCon_readSome.
+ * @param[in] data Borrowed readable buffer; it is not retained after return.
+ * @param[in] len Positive number of available source bytes.
+ * @param[out] info Required byte-count and native-error output.
+ * @return IoData accepts exactly info->bytes bytes. Retry only the unaccepted
+ * suffix. IoWouldBlock accepts none; wait for write readiness. Other results
+ * accept none and preserve socket ownership. This API does not produce EOF.
+ * No internal send buffer is allocated and no TLS operation is performed. */
+BA_API SoDispCon_IoStatus SoDispCon_writeSome(
+   SoDispCon* o, const void* data, int len, SoDispCon_IoInfo* info);
 BA_API int SoDispCon_upgrade(SoDispCon* o, struct SharkSsl* ssl,
    const char* alpn, const char* host, int port);
 /** Wait for input using a blocking connection.
@@ -545,7 +639,8 @@ BA_API int SoDispCon_moveCon(SoDispCon* o, SoDispCon*  newCon);
  * @param[in] timeout Nonnegative integer milliseconds, at most 3276750.
  * Stored as U16 units of 50 ms, rounding down; values below 50 disable the
  * timeout. Zero means no timeout. Some read paths consume/reset the setting;
- * SoDispCon_blockRead restores it during its internal TLS retries. */
+ * SoDispCon_blockRead restores it during internal TLS retries, deducting time
+ * spent waiting for a concurrent native TLS send. */
 #define SoDispCon_setReadTmo(o,timeout)  (o)->rtmo = (U16)((timeout)/50)
 BA_API void SoDispCon_zzCloseCon(SoDispCon* o, int shutdown);
 /** @copydoc SoDispCon::setTCPNoDelay

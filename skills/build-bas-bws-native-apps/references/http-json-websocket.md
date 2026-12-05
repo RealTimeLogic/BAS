@@ -68,7 +68,7 @@ Protect shared REST state. A command pool permits concurrent handlers; a static 
 
 ## Optional Modern C++ REST layer
 
-When the active public checkout contains `cpp/rest`, inspect its current `README.md` and `inc/bas/rest/Rest.h` before using it. It is a convenience layer over the same BAS/BWS server and is not required for direct C services.
+The [C++ REST library](../../../cpp/rest/README.md) adds typed routes to the same BAS/BWS server. Check [Rest.h](../../../cpp/rest/inc/bas/rest/Rest.h) for the public API.
 
 - Add `cpp/rest/inc` as an include root and include `<bas/rest/Rest.h>`. The `bas` component comes from the directory beneath that include root; it is not the repository folder name and remains stable if the checkout directory is renamed.
 - Compile `cpp/rest/src/Rest.cpp` and application `.cpp` files with the documented C++ standard, while compiling amalgamated and porting `.c` files as C. Link with the C++ linker.

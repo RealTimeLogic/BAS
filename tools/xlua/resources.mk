@@ -1,3 +1,4 @@
+# Copyright (c) Real Time Logic LLC, 2026.
 # Map source files to their names in the embedded VM.
 srcdir := $(BASRESOURCEDIR)/src
 core := $(srcdir)/core/.lua
@@ -9,11 +10,13 @@ endif
 
 # Recurse only into directories. The SDK resource trees use Make-safe names.
 tree = $(wildcard $(1)/$(2)) $(foreach sub,$(wildcard $(1)/*/),$(call tree,$(patsubst %/,%,$(sub)),$(2)))
+# Record the archive name and the file that will supply its contents.
 define resource
 vm_names += $(1)
 vm_inputs += $(2)
 vm_source.$(1) := $(2)
 endef
+# Register matching files under the same relative paths in the archive.
 add_tree = $(foreach f,$(call tree,$(1),$(3)),$(eval $(call resource,$(2)/$(patsubst $(1)/%,%,$(f)),$(f))))
 
 $(call add_tree,$(core),.lua,*.lua)
@@ -48,7 +51,9 @@ minrows := $(shell $(SED) -e s/[[:space:]][[:space:]]*/:/g $(minlist))
 ifeq ($(strip $(minrows)),)
 $(error Cannot read any OPC UA minimal profile entries from $(minlist))
 endif
+# Resolve the first word of a minimal-profile entry against the OPC UA source root.
 min_dir = $(opcroot)$(if $(filter-out .,$(firstword $(1))),/$(firstword $(1)))
+# Apply the rest of the entry as exclusion patterns within that directory.
 min_files = $(filter-out $(foreach pat,$(wordlist 2,$(words $(1)),$(1)),$(wildcard $(call min_dir,$(1))/$(pat))),$(wildcard $(call min_dir,$(1))/*.lua))
 $(foreach row,$(minrows),$(if $(wildcard $(call min_dir,$(subst :, ,$(row)))/*.lua),,$(error Empty OPC UA directory in $(minlist): $(row))))
 $(foreach row,$(minrows),$(foreach f,$(call min_files,$(subst :, ,$(row))),$(eval $(call resource,.lua/opcua/$(patsubst $(opcroot)/%,%,$(f)),$(f)))))
@@ -63,8 +68,10 @@ export XLUA_VM_CONFIG := $(BASRESOURCEDIR) | $(lpeg) | $(protobuf) | $(cbor) | $
 # All module destinations retain the source basename, including the single-file
 # plugins. Copy each directory's selection in one invocation when repacking.
 vm_dirs := $(sort $(dir $(vm_names)))
+# Return the quoted inputs that share one archive directory.
 sources_in = $(foreach name,$(vm_names),$(if $(filter $(1),$(dir $(name))),"$(vm_source.$(name))"))
 
+# Emit the rule that copies the selected inputs into one staging directory.
 define stage_dir
 	@$(call make_dir,$(stage)/$(1))
 	@$(call tool,cp) -pf $(strip $(call sources_in,$(1))) "$(stage)/$(1)."
@@ -124,9 +131,9 @@ else
 	@$(call tool,mv) -f "$@.tmp.zip" "$@"
 endif
 
-# Always run a host bin2c, even when CC produces binaries for another OS or CPU.
+# bin2c runs during the build, so compile it for the host even when xlua is cross-compiled.
 ifeq ($(strip $(BIN2C)),)
-bin2c_src := $(firstword $(wildcard $(root)/src/compiler/bin2c.c $(root)/tools/bin2c.c))
+bin2c_src := $(root)/tools/bin2c.c
 BIN2C := $(ODIR)/bin2c$(if $(filter Windows,$(host_os)),.exe)
 HOSTCC ?= $(if $(filter Windows,$(host_os)),cl,cc)
 $(BIN2C): $(bin2c_src) | $(ODIR)

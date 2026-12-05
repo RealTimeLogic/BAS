@@ -21,11 +21,12 @@ ifndef usebalibs
 ifneq ($(BA_ENABLE_SHARKSSL),0)
 # Probe failure selects no backend. Use exactly the C compiler and C flags.
 ifeq ($(MFT),/D)
-SHARKSSL_PROBE := $(shell $(CC) $(CFLAGS) /EP /I$(SHARKSSL_INCLUDE_DIR) "$(SHARKSSL_MAKE_DIR)SharkSslTarget.c" 2>$(SHARKSSL_PROBE_NULL) && echo SHARKSSL_MAKE_PROBE_OK)
+# TargConfig.h can expand large OS headers. Keep only probe markers in make.
+SHARKSSL_PROBE := $(shell ($(CC) $(CFLAGS) /EP /I$(SHARKSSL_INCLUDE_DIR) "$(SHARKSSL_MAKE_DIR)SharkSslTarget.c" 2>$(SHARKSSL_PROBE_NULL) && echo SHARKSSL_MAKE_PROBE_OK) | findstr SHARKSSL_MAKE_)
 else
 # qcc interprets -P as preprocess to a .i file, hiding the markers from make.
 # -E alone writes stdout for GCC, Clang and qcc; line markers are filtered out.
-SHARKSSL_PROBE := $(shell $(CC) $(CFLAGS) -E -x c -I$(SHARKSSL_INCLUDE_DIR) "$(SHARKSSL_MAKE_DIR)SharkSslTarget.c" 2>$(SHARKSSL_PROBE_NULL) && echo SHARKSSL_MAKE_PROBE_OK)
+SHARKSSL_PROBE := $(shell ($(CC) $(CFLAGS) -E -x c -I$(SHARKSSL_INCLUDE_DIR) "$(SHARKSSL_MAKE_DIR)SharkSslTarget.c" 2>$(SHARKSSL_PROBE_NULL) && echo SHARKSSL_MAKE_PROBE_OK) | grep SHARKSSL_MAKE_)
 endif
 ifneq (,$(filter SHARKSSL_MAKE_PROBE_OK,$(SHARKSSL_PROBE)))
 SHARKSSL_MATCHES := $(filter $(SHARKSSL_BACKENDS),$(patsubst SHARKSSL_MAKE_TARGET_%,%,$(filter SHARKSSL_MAKE_TARGET_%,$(SHARKSSL_PROBE))))
@@ -73,6 +74,14 @@ endif
 # A backend may default a hook only when the configured algorithm supports it.
 SHARKSSL_UNAVAILABLE := $(patsubst SHARKSSL_MAKE_%_UNAVAILABLE,%,$(filter SHARKSSL_MAKE_%_UNAVAILABLE,$(SHARKSSL_PROBE)))
 SHARKSSL_DEFAULTS := $(filter-out $(SHARKSSL_UNAVAILABLE),$(SHARKSSL_DEFAULTS))
+# Keccak is needed only by SHAKE/ML-KEM/ML-DSA, and has a C-only override.
+ifneq (,$(filter SHARKSSL_MAKE_KECCAK_DISABLED SHARKSSL_MAKE_KECCAK_UNAVAILABLE,$(SHARKSSL_PROBE)))
+SHARKSSL_SELECTED_ASM := $(filter-out $(SHARKSSL_$(SHARKSSL_BACKEND)_KECCAK_ASM),$(SHARKSSL_SELECTED_ASM))
+endif
+# ML-DSA can be disabled independently, or use the portable C implementation.
+ifneq (,$(filter SHARKSSL_MAKE_MLDSA_DISABLED SHARKSSL_MAKE_MLDSA_UNAVAILABLE,$(SHARKSSL_PROBE)))
+SHARKSSL_SELECTED_ASM := $(filter-out $(SHARKSSL_$(SHARKSSL_BACKEND)_MLDSA_ASM),$(SHARKSSL_SELECTED_ASM))
+endif
 # Leave an explicitly configured GCM/GHASH/VAES group to the application.
 ifneq (,$(filter SHARKSSL_MAKE_GCM_DEFINED SHARKSSL_MAKE_GHASH_DEFINED,$(SHARKSSL_PROBE)))
 SHARKSSL_DEFAULTS := $(filter-out GCM GHASH GCM_VAES,$(SHARKSSL_DEFAULTS))
@@ -109,6 +118,8 @@ SHARKSSL_SHA2_C_OBJS := $(addprefix $(ODIR)/,$(addsuffix $(O),$(basename $(SHARK
 $(SHARKSSL_SHA2_C_OBJS): CFLAGS += $(SHARKSSL_SHA2_CFLAGS)
 SHARKSSL_ASM_NAMES := $(basename $(SHARKSSL_SELECTED_ASM))
 SHARKSSL_ASM_OBJS := $(addprefix $(ODIR)/sharkssl_,$(addsuffix $(O),$(SHARKSSL_ASM_NAMES)))
+$(filter %sharkssl_SharkSslKeccak_X64$(O),$(SHARKSSL_ASM_OBJS)): $(SHARKSSL_CRYPTO_DIR)/SharkSslKeccak_X64.inc
+$(filter %sharkssl_SharkSslMLDSA_X64$(O),$(SHARKSSL_ASM_OBJS)): $(SHARKSSL_CRYPTO_DIR)/SharkSslMLDSA_X64.inc
 ifeq ($(SHARKSSL_$(SHARKSSL_BACKEND)_DRIVER),cc)
 $(SHARKSSL_ASM_OBJS): $(ODIR)/sharkssl_%$(O): $(SHARKSSL_BACKEND_DIR)/%.S
 	$(CC) $(CFLAGS) $(SHARKSSL_ASFLAGS) -c -o $@ $<
@@ -141,10 +152,15 @@ endif
 # Rebuild C as well as assembly after a backend/layout or description change.
 # Other compiler/command-line flag changes still require clean/separate ODIRs.
 SHARKSSL_STAMP := $(ODIR)/.sharkssl-$(SHARKSSL_BACKEND)-$(SHARKSSL_M0)
-$(SHARKSSL_STAMP): $(addprefix $(SHARKSSL_MAKE_DIR),SharkSslAsm.mk SharkSslBackends.mk SharkSslTarget.c) $(SHARKSSL_INCLUDE_DIR)/SharkSSL_opts.h $(SHARKSSL_INCLUDE_DIR)/SharkSSL_cfg.h $(SHARKSSL_INCLUDE_DIR)/BaConfigEndian.h $(SHARKSSL_INCLUDE_DIR)/BaConfigDefs.h $(SHARKSSL_INCLUDE_DIR)/BaConfigOpts.h $(wildcard $(SHARKSSL_CRYPTO_DIR)/../SharkSslBigInt.h $(SHARKSSL_CRYPTO_DIR)/../SharkSslEndian.h)
+$(SHARKSSL_STAMP): $(addprefix $(SHARKSSL_MAKE_DIR),SharkSslAsm.mk SharkSslBackends.mk SharkSslTarget.c) $(SHARKSSL_INCLUDE_DIR)/SharkSSL_opts.h $(SHARKSSL_INCLUDE_DIR)/SharkSSL_cfg.h $(SHARKSSL_INCLUDE_DIR)/BaConfig.h $(SHARKSSL_INCLUDE_DIR)/BaConfigEndian.h $(SHARKSSL_INCLUDE_DIR)/BaConfigDefs.h $(SHARKSSL_INCLUDE_DIR)/BaConfigOpts.h $(wildcard $(SHARKSSL_INCLUDE_DIR)/SharkSslKeccak.h $(SHARKSSL_CRYPTO_DIR)/../SharkSslBigInt.h $(SHARKSSL_CRYPTO_DIR)/../SharkSslEndian.h)
 ifeq ($(SHARKSSL_PROBE_NULL),NUL)
 	@if exist "$(subst /,\,$(ODIR))\.sharkssl-*" del /Q "$(subst /,\,$(ODIR))\.sharkssl-*"
 else
 	$(RM) $(ODIR)/.sharkssl-*
 endif
 	@echo $(SHARKSSL_BACKEND) > $@
+
+# Shared constants also feed the AVX2 matrix code inside the ML-DSA C object.
+# Cover direct-source builds and both SDK/public aggregate layouts, even in C mode.
+$(ODIR)/SharkSslCryptoMLKEM$(O) $(ODIR)/SharkSslCryptoMLDSA$(O) $(ODIR)/BAS$(O) $(ODIR)/BWS$(O): $(SHARKSSL_CRYPTO_DIR)/SharkSslKeccakIota.inc
+$(ODIR)/SharkSslCryptoMLDSA$(O) $(ODIR)/BAS$(O) $(ODIR)/BWS$(O): $(SHARKSSL_CRYPTO_DIR)/SharkSslMLDSAMatrix_X64.h

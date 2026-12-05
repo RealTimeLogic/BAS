@@ -20,9 +20,9 @@ when the task also changes application lifecycle or Lua/LSP behavior.
 
 ## Use the Shared References
 
-Keep the skill directories together when copying them to another checkout or
-an assistant's skill directory. They use relative links to shared guidance;
-copying only one `SKILL.md` omits those dependencies.
+If your assistant works in this checkout, it can read the skills in place.
+To install them elsewhere, copy the three `build-*` directories together so
+the relative links between their guides still work.
 
 The Lua application skill holds the downloaded API references and specialist
 guides, including [Lua bindings](build-xedge-mako-lua-apps/references/upstream/Lua-Binding-Skill.md)
@@ -30,15 +30,13 @@ and [hardware bindings](build-xedge-mako-lua-apps/references/hardware-bindings.m
 The binding skill uses these same files. Read only the references needed for
 the task.
 
-Use headers and build settings from the actual target checkout. These skills
-do not require a particular workstation, private SDK, lab address, or board.
-Provide the target's toolchain and hardware details when the task needs them.
+Tell the assistant which board or operating system and compiler you use.
+It can then check its guidance against the headers and build settings in your checkout.
 
 To validate the downloaded references, run this from the BAS repository root
 with Python 3:
 
 ```sh
-# Check local snapshot integrity without downloading or changing files.
 python skills/build-xedge-mako-lua-apps/scripts/update_components.py --check
 ```
 

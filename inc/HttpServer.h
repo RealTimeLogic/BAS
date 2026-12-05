@@ -6,39 +6,36 @@
  * /_/ |_|\___/\__,_/_/ /_/ /_/_/ /_/ /_/\___/_____/\____/\__, /_/\___/
  *                                                       /____/
  *
- *                  Barracuda Embedded Web-Server
- *
+ *                 Barracuda Embedded Web-Server
  ****************************************************************************
- *			      HEADER
+ *   PROGRAM MODULE
  *
- *   $Id: HttpServer.h 6770 2026-11-06 15:33:36Z wini $
+ *   $Id: HttpServer.h 7038 2026-11-30 20:47:21Z wini $
  *
  *   COPYRIGHT:  Real Time Logic LLC, 2003 - 2026
  *
  *   This software is copyrighted by and is the sole property of Real
  *   Time Logic LLC.  All rights, title, ownership, or other interests in
- *   the software remain the property of Real Time Logic LLC.  This
+ *   the software remain the property of Real Time Logic LLC. This
  *   software may only be used in accordance with the terms and
  *   conditions stipulated in the corresponding license agreement under
- *   which the software has been supplied.  Any unauthorized use,
+ *   which the software has been supplied. Any unauthorized use,
  *   duplication, transmission, distribution, or disclosure of this
  *   software is expressly forbidden.
- *                                                                        
+ *
  *   This Copyright notice may not be removed or modified without prior
  *   written consent of Real Time Logic LLC.
- *                                                                         
+ *
  *   Real Time Logic LLC. reserves the right to modify this software
  *   without notice.
  *
- *               http://www.realtimelogic.com
+ *               https://realtimelogic.com
  ****************************************************************************
- *
- *
  */
 
-#define BASLIB_VER_NO 6818
+#define BASLIB_VER_NO 7104
 #define BASLIB_VER_M(x) #x
-#define BASLIB_VER BASLIB_VER_M(6818)
+#define BASLIB_VER BASLIB_VER_M(7104)
 
 /*! \page HttpDirVolatileMem Volatile/temporary memory used as name in a HttpDir/HttpPage
 
@@ -114,19 +111,6 @@ struct LHttpCommand;
 #endif
 
 
-/*  NonBlockingSendBuf is used when sending asynchronous, non-blocking
-    data. A pointer to this buffer is stored in SoDispCon.sslData for
-    HTTP connections; this pointer is not used for anything else for a
-    non-secure socket connection. */
-typedef struct
-{
-      int cursor;
-      int bufLen;
-      int maxBufLen;
-      char buf[1];
-} NonBlockingSendBuf;
-
-
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -174,12 +158,6 @@ BA_API char* httpEscape(char* out, const char* in);
 #ifdef __cplusplus
 }
 #endif
-
-
-typedef void (*UserDefinedErrHandler)(BaFatalErrorCodes ecode1,
-                                      unsigned int ecode2,
-                                      const char* file,
-                                      int line);
 
 
 /** @defgroup CSP C Server Pages
@@ -2567,6 +2545,7 @@ inline void HttpSession::decrementLock() {HttpSession_decrementLock(this);}
 
 #endif /* __cplusplus */
 
+/** Result of creating an HTTP session in an HttpSessionContainer. */
 typedef enum {
    HttpSessionContainer_OK = 0,
    HttpSessionContainer_NoMemory,

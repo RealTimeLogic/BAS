@@ -1,4 +1,4 @@
-/**
+/*
  *     ____             _________                __                _
  *    / __ \___  ____ _/ /_  __(_)___ ___  ___  / /   ____  ____ _(_)____
  *   / /_/ / _ \/ __ `/ / / / / / __ `__ \/ _ \/ /   / __ \/ __ `/ / ___/
@@ -10,16 +10,16 @@
  ****************************************************************************
  *   PROGRAM MODULE
  *
- *   $Id: crypto.h 6818 2026-11-08 21:18:02Z gianluca $
+ *   $Id: crypto.h 7068 2026-12-03 01:29:55Z gianluca $
  *
  *   COPYRIGHT:  Real Time Logic LLC, 2010 - 2026
  *
  *   This software is copyrighted by and is the sole property of Real
  *   Time Logic LLC.  All rights, title, ownership, or other interests in
- *   the software remain the property of Real Time Logic LLC.  This
+ *   the software remain the property of Real Time Logic LLC. This
  *   software may only be used in accordance with the terms and
  *   conditions stipulated in the corresponding license agreement under
- *   which the software has been supplied.  Any unauthorized use,
+ *   which the software has been supplied. Any unauthorized use,
  *   duplication, transmission, distribution, or disclosure of this
  *   software is expressly forbidden.
  *
@@ -29,10 +29,8 @@
  *   Real Time Logic LLC. reserves the right to modify this software
  *   without notice.
  *
- *               http://www.realtimelogic.com
- *               http://www.sharkssl.com
+ *               https://realtimelogic.com
  ****************************************************************************
- *
  */
 
 /**
@@ -49,6 +47,7 @@
 #include <limits.h>
 #include "TargConfig.h"
 #include "SharkSSL_cfg.h"
+#include "SharkSslKeccak.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -63,6 +62,11 @@ typedef uint8_t  psa_key_persistence_t;
 typedef uint32_t psa_key_location_t;
 typedef uint32_t psa_key_usage_t;
 typedef uint16_t psa_key_derivation_step_t;
+typedef uint32_t psa_pake_primitive_t;
+typedef uint8_t  psa_pake_primitive_type_t;
+typedef uint8_t  psa_pake_family_t;
+typedef uint8_t  psa_pake_role_t;
+typedef uint8_t  psa_pake_step_t;
 
 #define PSA_CRYPTO_API_VERSION_MAJOR  1
 #if (defined(SHARKSSL_PSA_PROFILE_1_4_1) && (SHARKSSL_PSA_PROFILE_1_4_1))
@@ -74,6 +78,7 @@ typedef uint16_t psa_key_derivation_step_t;
 #define PSA_BITS_TO_BYTES(bits)  (((bits) + CHAR_BIT - 1) / CHAR_BIT)
 
 /* SharkSSL-specific capability flags for this staged PSA subset. */
+#define SHARKSSL_PSA_HAS_SHAKE              SHARKSSL_USE_SHAKE
 #define SHARKSSL_PSA_HAS_SHA_256            1
 #define SHARKSSL_PSA_HAS_SHA_384            SHARKSSL_USE_SHA_384
 #define SHARKSSL_PSA_HAS_SHA_512            SHARKSSL_USE_SHA_512
@@ -98,6 +103,7 @@ typedef uint16_t psa_key_derivation_step_t;
 #define SHARKSSL_PSA_HAS_CIPHER_OPERATIONS  0
 #endif
 #define SHARKSSL_PSA_HAS_AES_KW        SHARKSSL_PSA_HAS_CIPHER_OPERATIONS
+#define SHARKSSL_PSA_HAS_AES_CMAC      (SHARKSSL_ENABLE_AES_CMAC && (SHARKSSL_USE_AES_128 || SHARKSSL_USE_AES_256))
 #define SHARKSSL_PSA_HAS_HKDF          1
 #define SHARKSSL_PSA_HAS_HKDF_SHA_384  SHARKSSL_USE_SHA_384
 #define SHARKSSL_PSA_HAS_HKDF_SHA_512  SHARKSSL_USE_SHA_512
@@ -128,24 +134,42 @@ typedef uint16_t psa_key_derivation_step_t;
 #else
 #define SHARKSSL_PSA_HAS_ECDSA_SIGN  0
 #endif
-#define SHARKSSL_PSA_HAS_RSA_PKCS1V15_VERIFY     SHARKSSL_ENABLE_RSA
-#define SHARKSSL_PSA_HAS_RSA_KEY_PAIR            SHARKSSL_ENABLE_RSA
-#define SHARKSSL_PSA_HAS_RSA_KEY_GENERATION      (SHARKSSL_ENABLE_RSA && SHARKSSL_ENABLE_RSA_API && SHARKSSL_ENABLE_RSAKEY_CREATE)
-#define SHARKSSL_PSA_HAS_RSA_PKCS1V15_SIGN       (SHARKSSL_ENABLE_RSA && SHARKSSL_ENABLE_RSA_API)
-#define SHARKSSL_PSA_HAS_RSA_PKCS1V15_ENCRYPT    SHARKSSL_ENABLE_RSA
-#define SHARKSSL_PSA_HAS_RSA_PKCS1V15_DECRYPT    (SHARKSSL_ENABLE_RSA && SHARKSSL_ENABLE_RSA_API)
-#define SHARKSSL_PSA_HAS_RSA_ASYMMETRIC_ENCRYPT  SHARKSSL_ENABLE_RSA
-#define SHARKSSL_PSA_HAS_RSA_ASYMMETRIC_DECRYPT  (SHARKSSL_ENABLE_RSA && SHARKSSL_ENABLE_RSA_API)
-#define SHARKSSL_PSA_HAS_RSA_OAEP_ENCRYPT        SHARKSSL_ENABLE_RSA
-#define SHARKSSL_PSA_HAS_RSA_OAEP_DECRYPT        (SHARKSSL_ENABLE_RSA && SHARKSSL_ENABLE_RSA_API)
-#define SHARKSSL_PSA_HAS_RSA_PSS_VERIFY          SHARKSSL_ENABLE_RSA
-#define SHARKSSL_PSA_HAS_RSA_PSS_SIGN            (SHARKSSL_ENABLE_RSA && SHARKSSL_ENABLE_RSA_API)
-#define SHARKSSL_PSA_RSA_PRIVATE_MAX_SIZE        ((size_t)1792)
-#define SHARKSSL_PSA_RSA_MAX_BITS                3072
-#define SHARKSSL_PSA_RSA_PUBLIC_MAX_BITS         4096
-#define SHARKSSL_PSA_RSA_PUBLIC_MAX_SIZE         ((size_t)(SHARKSSL_PSA_RSA_PUBLIC_MAX_BITS / 8 + 16))
-#define SHARKSSL_PSA_HAS_ECDH_P256               (SHARKSSL_PSA_HAS_ECDSA_P256 && SHARKSSL_PSA_HAS_ECDSA_SIGN)
-#define SHARKSSL_PSA_HAS_ECIES_P256              SHARKSSL_PSA_HAS_ECDH_P256
+#define SHARKSSL_PSA_HAS_RSA_PKCS1V15_VERIFY      SHARKSSL_ENABLE_RSA
+#define SHARKSSL_PSA_HAS_RSA_KEY_PAIR             SHARKSSL_ENABLE_RSA
+#define SHARKSSL_PSA_HAS_RSA_KEY_GENERATION       (SHARKSSL_ENABLE_RSA && SHARKSSL_ENABLE_RSA_API && SHARKSSL_ENABLE_RSAKEY_CREATE)
+#define SHARKSSL_PSA_HAS_RSA_PKCS1V15_SIGN        (SHARKSSL_ENABLE_RSA && SHARKSSL_ENABLE_RSA_API)
+#define SHARKSSL_PSA_HAS_RSA_PKCS1V15_ENCRYPT     SHARKSSL_ENABLE_RSA
+#define SHARKSSL_PSA_HAS_RSA_PKCS1V15_DECRYPT     (SHARKSSL_ENABLE_RSA && SHARKSSL_ENABLE_RSA_API)
+#define SHARKSSL_PSA_HAS_RSA_ASYMMETRIC_ENCRYPT   SHARKSSL_ENABLE_RSA
+#define SHARKSSL_PSA_HAS_RSA_ASYMMETRIC_DECRYPT   (SHARKSSL_ENABLE_RSA && SHARKSSL_ENABLE_RSA_API)
+#define SHARKSSL_PSA_HAS_RSA_OAEP_ENCRYPT         SHARKSSL_ENABLE_RSA
+#define SHARKSSL_PSA_HAS_RSA_OAEP_DECRYPT         (SHARKSSL_ENABLE_RSA && SHARKSSL_ENABLE_RSA_API)
+#define SHARKSSL_PSA_HAS_RSA_PSS_VERIFY           SHARKSSL_ENABLE_RSA
+#define SHARKSSL_PSA_HAS_RSA_PSS_SIGN             (SHARKSSL_ENABLE_RSA && SHARKSSL_ENABLE_RSA_API)
+#define SHARKSSL_PSA_RSA_PRIVATE_MAX_SIZE         ((size_t)1792)
+#define SHARKSSL_PSA_RSA_MAX_BITS                 3072
+#define SHARKSSL_PSA_RSA_PUBLIC_MAX_BITS          4096
+#define SHARKSSL_PSA_RSA_PUBLIC_MAX_SIZE          ((size_t)(SHARKSSL_PSA_RSA_PUBLIC_MAX_BITS / 8 + 16))
+#define SHARKSSL_PSA_HAS_ECDH_P256                (SHARKSSL_PSA_HAS_ECDSA_P256 && SHARKSSL_PSA_HAS_ECDSA_SIGN)
+#define SHARKSSL_PSA_HAS_MLKEM768                 SHARKSSL_USE_MLKEM
+#define SHARKSSL_PSA_HAS_MLKEM1024                SHARKSSL_USE_MLKEM
+#define SHARKSSL_PSA_MLKEM768_BITS                768
+#define SHARKSSL_PSA_MLKEM1024_BITS               1024
+#define SHARKSSL_PSA_MLKEM768_PUBLIC_LENGTH       1184
+#define SHARKSSL_PSA_MLKEM1024_PUBLIC_LENGTH      1568
+#define SHARKSSL_PSA_MLKEM768_CIPHERTEXT_LENGTH   1088
+#define SHARKSSL_PSA_MLKEM1024_CIPHERTEXT_LENGTH  1568
+#define SHARKSSL_PSA_MLKEM_SEED_PAIR_LENGTH       64
+#define SHARKSSL_PSA_MLDSA44_BITS                 128
+#define SHARKSSL_PSA_MLDSA44_PUBLIC_LENGTH        1312
+#define SHARKSSL_PSA_MLDSA44_SIGNATURE_LENGTH     2420
+#define SHARKSSL_PSA_MLDSA65_BITS                 192
+#define SHARKSSL_PSA_MLDSA65_PUBLIC_LENGTH        1952
+#define SHARKSSL_PSA_MLDSA65_SIGNATURE_LENGTH     3309
+#define SHARKSSL_PSA_MLDSA87_BITS                 256
+#define SHARKSSL_PSA_MLDSA87_PUBLIC_LENGTH        2592
+#define SHARKSSL_PSA_MLDSA87_SIGNATURE_LENGTH     4627
+#define SHARKSSL_PSA_HAS_ECIES_P256               SHARKSSL_PSA_HAS_ECDH_P256
 #if (SHARKSSL_USE_ECC && SHARKSSL_ECC_USE_SECP384R1 && SHARKSSL_ENABLE_ECDSA_API && \
      (!SHARKSSL_ECDSA_ONLY_VERIFY) && (SHARKSSL_ECC_VERIFY_POINT || SHARKSSL_TLS_1_3))
 #define SHARKSSL_PSA_HAS_ECDH_P384  1
@@ -188,7 +212,14 @@ typedef uint16_t psa_key_derivation_step_t;
 #define PSA_ALG_SHA_224   ((psa_algorithm_t)0x02000008)
 #define PSA_ALG_SHA_256   ((psa_algorithm_t)0x02000009)
 #define PSA_ALG_SHA_384   ((psa_algorithm_t)0x0200000a)
-#define PSA_ALG_SHA_512   ((psa_algorithm_t)0x0200000b)
+#define PSA_ALG_SHA_512       ((psa_algorithm_t)0x0200000b)
+#define PSA_ALG_SHAKE256_512  ((psa_algorithm_t)0x02000015)
+#if (PSA_CRYPTO_API_VERSION_MINOR >= 5)
+#define PSA_ALG_SHA_256_192   ((psa_algorithm_t)0x0200000e)
+#define PSA_ALG_SHAKE128_256  ((psa_algorithm_t)0x02000016)
+#define PSA_ALG_SHAKE256_192  ((psa_algorithm_t)0x02000017)
+#define PSA_ALG_SHAKE256_256  ((psa_algorithm_t)0x02000018)
+#endif
 /**
  * Concrete hashes supported by signature and derivation adapters.
  */
@@ -196,18 +227,72 @@ typedef uint16_t psa_key_derivation_step_t;
    ((PSA_ALG_SHA_256 == (alg)) || \
     (SHARKSSL_PSA_HAS_SHA_384 && (PSA_ALG_SHA_384 == (alg))) || \
     (SHARKSSL_PSA_HAS_SHA_512 && (PSA_ALG_SHA_512 == (alg))))
+#define PSA_ALG_SHAKE128              ((psa_algorithm_t)0x0d000100)
+#define PSA_ALG_SHAKE256              ((psa_algorithm_t)0x0d000200)
+#define PSA_ALG_IS_XOF(alg)           (0x0d000000 == (((psa_algorithm_t)(alg)) & 0x7f000000))
+#define PSA_ALG_XOF_HAS_CONTEXT(alg)  (0x0d008000 == (((psa_algorithm_t)(alg)) & 0x7f008000))
+
+#define PSA_ALG_IS_PAKE(alg)              (0x0a000000 == (((psa_algorithm_t)(alg)) & 0x7f000000))
+#define PSA_ALG_IS_SPAKE2P(alg)           (0x0a000400 == (((psa_algorithm_t)(alg)) & 0xfffffc00))
+#define PSA_ALG_SPAKE2P_HMAC(hash_alg)    ((psa_algorithm_t)(0x0a000400 | ((hash_alg) & 0xff)))
+#define PSA_ALG_IS_SPAKE2P_HMAC(alg)      (0x0a000400 == (((psa_algorithm_t)(alg)) & 0xffffff00))
+
+#define PSA_PAKE_ROLE_NONE    ((psa_pake_role_t)0x00)
+#define PSA_PAKE_ROLE_FIRST   ((psa_pake_role_t)0x01)
+#define PSA_PAKE_ROLE_SECOND  ((psa_pake_role_t)0x02)
+#define PSA_PAKE_ROLE_CLIENT  ((psa_pake_role_t)0x11)
+#define PSA_PAKE_ROLE_SERVER  ((psa_pake_role_t)0x12)
+
+#define PSA_PAKE_STEP_KEY_SHARE      ((psa_pake_step_t)0x01)
+#define PSA_PAKE_STEP_ZK_PUBLIC      ((psa_pake_step_t)0x02)
+#define PSA_PAKE_STEP_ZK_PROOF       ((psa_pake_step_t)0x03)
+#define PSA_PAKE_STEP_CONFIRM        ((psa_pake_step_t)0x04)
+#define PSA_PAKE_STEP_SALT           ((psa_pake_step_t)0x05)
+#define PSA_PAKE_STEP_COMMIT         ((psa_pake_step_t)0x06)
+#define PSA_PAKE_STEP_CONFIRM_COUNT  ((psa_pake_step_t)0x07)
+#define PSA_PAKE_STEP_KEY_ID         ((psa_pake_step_t)0x08)
+
+#define SHARKSSL_PSA_SPAKE2P_PRIMITIVE  PSA_PAKE_PRIMITIVE(PSA_PAKE_PRIMITIVE_TYPE_ECC, PSA_ECC_FAMILY_SECP_R1, 256)
+#define SHARKSSL_PSA_SPAKE2P_SUITE      PSA_ALG_SPAKE2P_HMAC(PSA_ALG_SHA_256)
+#define PSA_PAKE_OUTPUT_SIZE(alg, primitive, step) \
+   ((SHARKSSL_PSA_HAS_ECDH_P256 && (SHARKSSL_PSA_SPAKE2P_SUITE == (alg)) && (SHARKSSL_PSA_SPAKE2P_PRIMITIVE == (primitive))) ? \
+    ((PSA_PAKE_STEP_KEY_SHARE == (step)) ? (1 + 2 * PSA_BITS_TO_BYTES(256)) : ((PSA_PAKE_STEP_CONFIRM == (step)) ? PSA_HASH_LENGTH(PSA_ALG_SHA_256) : 0)) : 0)
+#define PSA_PAKE_INPUT_SIZE(alg, primitive, step)  PSA_PAKE_OUTPUT_SIZE(alg, primitive, step)
+#define PSA_PAKE_OUTPUT_MAX_SIZE                   PSA_PAKE_OUTPUT_SIZE(SHARKSSL_PSA_SPAKE2P_SUITE, SHARKSSL_PSA_SPAKE2P_PRIMITIVE, PSA_PAKE_STEP_KEY_SHARE)
+#define PSA_PAKE_INPUT_MAX_SIZE                    PSA_PAKE_OUTPUT_MAX_SIZE
+
+#define PSA_PAKE_PRIMITIVE_TYPE_ECC  ((psa_pake_primitive_type_t)0x01)
+#define PSA_PAKE_PRIMITIVE_TYPE_DH   ((psa_pake_primitive_type_t)0x02)
+#define PSA_PAKE_CONFIRMED_KEY       0
+#define PSA_PAKE_UNCONFIRMED_KEY     1
+#define PSA_PAKE_PRIMITIVE(type, family, bits) \
+   (((size_t)(bits) > UINT16_MAX) ? (psa_pake_primitive_t)0 : \
+    (((psa_pake_primitive_t)(psa_pake_primitive_type_t)(type) << 24) | \
+     ((psa_pake_primitive_t)(psa_pake_family_t)(family) << 16) | (psa_pake_primitive_t)(bits)))
+#define PSA_PAKE_PRIMITIVE_GET_TYPE(primitive)    ((psa_pake_primitive_type_t)((psa_pake_primitive_t)(primitive) >> 24))
+#define PSA_PAKE_PRIMITIVE_GET_FAMILY(primitive)  ((psa_pake_family_t)((psa_pake_primitive_t)(primitive) >> 16))
+#define PSA_PAKE_PRIMITIVE_GET_BITS(primitive)    ((size_t)((psa_pake_primitive_t)(primitive) & UINT16_MAX))
+
+#define PSA_ALG_CMAC  ((psa_algorithm_t)0x03c00200)
 #define PSA_ALG_HMAC(hash_alg) ((psa_algorithm_t)(0x03800000 | ((psa_algorithm_t)(hash_alg) & 0xff)))
 #define PSA_ALG_HKDF(hash_alg) ((psa_algorithm_t)(0x08000100 | ((psa_algorithm_t)(hash_alg) & 0xff)))
 #define PSA_ALG_HKDF_EXTRACT(hash_alg) ((psa_algorithm_t)(0x08000400 | ((psa_algorithm_t)(hash_alg) & 0xff)))
 #define PSA_ALG_HKDF_EXPAND(hash_alg) ((psa_algorithm_t)(0x08000500 | ((psa_algorithm_t)(hash_alg) & 0xff)))
 #define PSA_ALG_SP800_108_COUNTER_HMAC(hash_alg) ((psa_algorithm_t)(0x08000700 | ((psa_algorithm_t)(hash_alg) & 0xff)))
+#define PSA_ALG_SP800_108_COUNTER_CMAC ((psa_algorithm_t)0x08000800)
 #define PSA_ALG_TLS12_PRF(hash_alg) ((psa_algorithm_t)(0x08000200 | ((psa_algorithm_t)(hash_alg) & 0xff)))
 #define PSA_ALG_TLS12_PSK_TO_MS(hash_alg) ((psa_algorithm_t)(0x08000300 | ((psa_algorithm_t)(hash_alg) & 0xff)))
 #define PSA_ALG_PBKDF2_HMAC(hash_alg) ((psa_algorithm_t)(0x08800100 | ((psa_algorithm_t)(hash_alg) & 0xff)))
 /* SharkSSL policy extension: PASSWORD/PEPPER roots may authorize SHA-256 and SHA-512. */
 #define SHARKSSL_PSA_ALG_PBKDF2_HMAC_ANY_HASH PSA_ALG_PBKDF2_HMAC(PSA_ALG_ANY_HASH)
+#if SHARKSSL_USE_MLKEM
+/** SharkSSL policy for the component keys consumed by hybrid HKDF-Extract. */
+#define SHARKSSL_PSA_ALG_TLS13_HYBRID_EXTRACT ((psa_algorithm_t)0x88010000)
+#endif
 #define PSA_ALG_IS_KEY_DERIVATION(alg) \
    (0x08000000 == (((psa_algorithm_t)(alg)) & 0x7f000000))
+#define PSA_ALG_IS_KEY_DERIVATION_STRETCHING(alg) \
+   (0x08800000 == (((psa_algorithm_t)(alg)) & 0x7f800000))
 #define PSA_ALG_IS_HKDF(alg) \
    (0x08000100 == (((psa_algorithm_t)(alg)) & 0xffffff00))
 #define PSA_ALG_IS_HKDF_EXTRACT(alg) \
@@ -238,6 +323,7 @@ typedef uint16_t psa_key_derivation_step_t;
 #define PSA_ALG_IS_CIPHER(alg) \
    (0x04000000 == (((psa_algorithm_t)(alg)) & 0x7f000000))
 #define PSA_ALG_ECDH  ((psa_algorithm_t)0x09020000)
+#define PSA_ALG_ML_KEM      ((psa_algorithm_t)0x0c000200)
 #define PSA_ALG_ECIES_SEC1  ((psa_algorithm_t)0x0c000100)
 #define PSA_ALG_IS_KEY_ENCAPSULATION(alg) \
    (0x0c000000 == (((psa_algorithm_t)(alg)) & 0x7f000000))
@@ -315,16 +401,24 @@ typedef uint16_t psa_key_derivation_step_t;
      ((size_t)(key_bits) / 8 - 2 * PSA_HASH_LENGTH(PSA_ALG_GET_HASH(alg)) - 2)) : 0)
 #define PSA_ASYMMETRIC_ENCRYPT_OUTPUT_MAX_SIZE  (SHARKSSL_PSA_HAS_RSA_ASYMMETRIC_ENCRYPT ? 384 : 0)
 #define PSA_ASYMMETRIC_DECRYPT_OUTPUT_MAX_SIZE  (SHARKSSL_PSA_HAS_RSA_ASYMMETRIC_DECRYPT ? 373 : 0)
+#define PSA_ALG_IS_SIGN(alg)  (0x06000000 == (((psa_algorithm_t)(alg)) & 0x7f000000))
 #define PSA_ALG_IS_HASH_AND_SIGN(alg) \
-   ((PSA_ALG_IS_ECDSA(alg) || PSA_ALG_IS_RSA_PSS(alg) || PSA_ALG_IS_RSA_PKCS1V15_SIGN(alg)) && ((alg) & 0xff))
-#define PSA_ALG_IS_SIGN_MESSAGE(alg) \
-   (PSA_ALG_IS_HASH_AND_SIGN(alg) && ((alg) & 0xff))
-/**
- * None of the signature algorithms supported by this provider has a context.
- */
-#define PSA_ALG_SIGN_SUPPORTS_CONTEXT(alg) 0
+   ((PSA_ALG_IS_ECDSA(alg) || PSA_ALG_IS_RSA_PSS(alg) || PSA_ALG_IS_RSA_PKCS1V15_SIGN(alg) || PSA_ALG_IS_HASH_ML_DSA(alg)) && ((alg) & 0xff))
+#define PSA_ALG_HASH_ML_DSA(hash_alg)                ((psa_algorithm_t)(0x06004600 | ((hash_alg) & 0xff)))
+#define PSA_ALG_DETERMINISTIC_HASH_ML_DSA(hash_alg)  ((psa_algorithm_t)(0x06004700 | ((hash_alg) & 0xff)))
+#define PSA_ALG_IS_HASH_ML_DSA(alg)                  (PSA_ALG_HASH_ML_DSA(PSA_ALG_NONE) == (((psa_algorithm_t)(alg)) & 0xfffffe00))
+#define PSA_ALG_IS_HEDGED_HASH_ML_DSA(alg)           (PSA_ALG_HASH_ML_DSA(PSA_ALG_NONE) == (((psa_algorithm_t)(alg)) & 0xffffff00))
+#define PSA_ALG_IS_DETERMINISTIC_HASH_ML_DSA(alg)    (PSA_ALG_DETERMINISTIC_HASH_ML_DSA(PSA_ALG_NONE) == (((psa_algorithm_t)(alg)) & 0xffffff00))
+#define PSA_ALG_ML_DSA                      ((psa_algorithm_t)0x06004400)
+#define PSA_ALG_DETERMINISTIC_ML_DSA        ((psa_algorithm_t)0x06004500)
+#define SHARKSSL_PSA_PURE_ML_DSA(alg)       (PSA_ALG_ML_DSA == (((psa_algorithm_t)(alg)) & 0xfffffeff))
+#if (PSA_CRYPTO_API_VERSION_MINOR >= 5)
+#define PSA_ALG_IS_ML_DSA(alg)              SHARKSSL_PSA_PURE_ML_DSA(alg)
+#endif
+#define PSA_ALG_IS_SIGN_MESSAGE(alg)        ((PSA_ALG_IS_HASH_AND_SIGN(alg) && ((alg) & 0xff)) || SHARKSSL_PSA_PURE_ML_DSA(alg))
+#define PSA_ALG_SIGN_SUPPORTS_CONTEXT(alg)  (SHARKSSL_PSA_PURE_ML_DSA(alg) || PSA_ALG_IS_HASH_ML_DSA(alg))
 #define PSA_ALG_IS_SIGN_HASH(alg) \
-   (PSA_ALG_IS_ECDSA(alg) || PSA_ALG_IS_RSA_PKCS1V15_SIGN(alg) || PSA_ALG_IS_RSA_PSS(alg))
+   (PSA_ALG_IS_ECDSA(alg) || PSA_ALG_IS_RSA_PKCS1V15_SIGN(alg) || PSA_ALG_IS_RSA_PSS(alg) || PSA_ALG_IS_HASH_ML_DSA(alg))
 #define PSA_ALG_IS_KEY_AGREEMENT(alg) \
    (0x09000000 == (((psa_algorithm_t)(alg)) & 0x7f000000))
 #define PSA_ALG_IS_ECDH(alg) \
@@ -372,7 +466,7 @@ typedef uint16_t psa_key_derivation_step_t;
  * returns NONE, as required by the PSA macro contract.
  */
 #define PSA_ALG_GET_HASH(alg) \
-   (((PSA_ALG_IS_HMAC(alg) || PSA_ALG_IS_RSA_OAEP(alg) || PSA_ALG_IS_ANY_HKDF(alg) || \
+   (((PSA_ALG_IS_HMAC(alg) || PSA_ALG_IS_RSA_OAEP(alg) || PSA_ALG_IS_SPAKE2P_HMAC(alg) || PSA_ALG_IS_ANY_HKDF(alg) || \
       PSA_ALG_IS_TLS12_PRF(alg) || \
       PSA_ALG_IS_TLS12_PSK_TO_MS(alg) || \
       PSA_ALG_IS_PBKDF2_HMAC(alg) || PSA_ALG_IS_SP800_108_COUNTER_HMAC(alg) || \
@@ -382,7 +476,7 @@ typedef uint16_t psa_key_derivation_step_t;
      ((((psa_algorithm_t)(alg)) & 0xff) != 0)) ? \
     ((psa_algorithm_t)(0x02000000 | (((psa_algorithm_t)(alg)) & 0xff))) : \
     PSA_ALG_NONE)
-#define PSA_MAC_LENGTH(key_type, key_bits, alg) \
+#define SHARKSSL_PSA_HMAC_LENGTH(key_type, key_bits, alg) \
    (((key_type) == PSA_KEY_TYPE_HMAC) && ((key_bits) >= 8) && \
     ((key_bits) <= 512) && (((key_bits) & 7) == 0) && \
     ((PSA_ALG_FULL_LENGTH_MAC(alg) == PSA_ALG_HMAC(PSA_ALG_SHA_256)) || \
@@ -398,22 +492,56 @@ typedef uint16_t psa_key_derivation_step_t;
     ((((psa_algorithm_t)(alg) >> 16) & 0x3f) ? \
      (size_t)(((psa_algorithm_t)(alg) >> 16) & 0x3f) : \
      PSA_HASH_LENGTH(PSA_ALG_GET_HASH(alg))) : (size_t)0)
+#define SHARKSSL_PSA_CMAC_LENGTH(key_type, key_bits, alg) \
+   (SHARKSSL_PSA_HAS_AES_CMAC && ((key_type) == PSA_KEY_TYPE_AES) && \
+    ((SHARKSSL_USE_AES_128 && ((key_bits) == 128)) || (SHARKSSL_USE_AES_256 && ((key_bits) == 256))) && \
+    (!PSA_ALG_IS_WILDCARD(alg)) && \
+    ((PSA_ALG_CMAC == (alg)) || \
+     (((((psa_algorithm_t)(alg) >> 16) & 0x3f) >= 4) && \
+      ((((psa_algorithm_t)(alg) >> 16) & 0x3f) <= PSA_BLOCK_CIPHER_BLOCK_LENGTH(key_type)))) ? \
+    ((PSA_ALG_CMAC == (alg)) ? PSA_BLOCK_CIPHER_BLOCK_LENGTH(key_type) : (size_t)(((psa_algorithm_t)(alg) >> 16) & 0x3f)) : (size_t)0)
+#define PSA_MAC_LENGTH(key_type, key_bits, alg) \
+   ((PSA_ALG_CMAC == PSA_ALG_FULL_LENGTH_MAC(alg)) ? \
+    SHARKSSL_PSA_CMAC_LENGTH(key_type, key_bits, alg) : SHARKSSL_PSA_HMAC_LENGTH(key_type, key_bits, alg))
 #define PSA_MAC_MAX_SIZE  ((size_t)(SHARKSSL_PSA_HAS_HMAC_SHA_512 ? 64 : (SHARKSSL_PSA_HAS_HMAC_SHA_384 ? 48 : 32)))
 #define PSA_ALG_IS_HASH(alg) (0x02000000 == (((psa_algorithm_t)(alg)) & 0x7f000000))
+#define SHARKSSL_PSA_HASH_OR_HMAC_IS(alg, hash_alg) \
+   (((hash_alg) == (alg)) || (PSA_ALG_HMAC(hash_alg) == PSA_ALG_FULL_LENGTH_MAC(alg)))
+#if ((PSA_CRYPTO_API_VERSION_MINOR >= 5) && SHARKSSL_USE_SHAKE)
+#define SHARKSSL_PSA_SHAKE_HASH_RATE(alg) \
+   ((PSA_ALG_SHAKE128_256 == (alg)) ? SHARKSSL_KECCAK_RATE_SHAKE128 : \
+    (((PSA_ALG_SHAKE256_512 == (alg)) || (PSA_ALG_SHAKE256_192 == (alg)) || (PSA_ALG_SHAKE256_256 == (alg))) ? SHARKSSL_KECCAK_RATE_SHAKE256 : 0))
+#elif SHARKSSL_USE_SHAKE
+#define SHARKSSL_PSA_SHAKE_HASH_RATE(alg)  ((PSA_ALG_SHAKE256_512 == (alg)) ? SHARKSSL_KECCAK_RATE_SHAKE256 : 0)
+#else
+#define SHARKSSL_PSA_SHAKE_HASH_RATE(alg)  0
+#endif
+#if (PSA_CRYPTO_API_VERSION_MINOR >= 5)
+#define SHARKSSL_PSA_FIXED_HASH_LENGTH(alg) \
+   ((SHARKSSL_PSA_HASH_OR_HMAC_IS(alg, PSA_ALG_SHA_256_192) || SHARKSSL_PSA_HASH_OR_HMAC_IS(alg, PSA_ALG_SHAKE256_192)) ? (size_t)24 : \
+    ((SHARKSSL_PSA_HASH_OR_HMAC_IS(alg, PSA_ALG_SHAKE128_256) || SHARKSSL_PSA_HASH_OR_HMAC_IS(alg, PSA_ALG_SHAKE256_256)) ? (size_t)32 : (size_t)0))
+#define SHARKSSL_PSA_SHA256_BLOCK_HASH(alg)  ((PSA_ALG_SHA_256 == (alg)) || (PSA_ALG_SHA_256_192 == (alg)))
+#else
+#define SHARKSSL_PSA_FIXED_HASH_LENGTH(alg)  ((size_t)0)
+#define SHARKSSL_PSA_SHA256_BLOCK_HASH(alg)  (PSA_ALG_SHA_256 == (alg))
+#endif
 #define PSA_HASH_LENGTH(alg) \
-   (((PSA_ALG_SHA_256 == (alg)) || \
-     (PSA_ALG_HMAC(PSA_ALG_SHA_256) == PSA_ALG_FULL_LENGTH_MAC(alg))) ? \
-    ((size_t)32) : \
-    (((PSA_ALG_SHA_384 == (alg)) || \
-      (PSA_ALG_HMAC(PSA_ALG_SHA_384) == PSA_ALG_FULL_LENGTH_MAC(alg))) ? \
-     ((size_t)48) : \
-     (((PSA_ALG_SHA_512 == (alg)) || \
-       (PSA_ALG_HMAC(PSA_ALG_SHA_512) == PSA_ALG_FULL_LENGTH_MAC(alg))) ? \
-      ((size_t)64) : ((size_t)0))))
+   (SHARKSSL_PSA_HASH_OR_HMAC_IS(alg, PSA_ALG_SHA_256) ? (size_t)32 : \
+    (SHARKSSL_PSA_HASH_OR_HMAC_IS(alg, PSA_ALG_SHA_384) ? (size_t)48 : \
+     ((SHARKSSL_PSA_HASH_OR_HMAC_IS(alg, PSA_ALG_SHA_512) || (PSA_ALG_SHAKE256_512 == (alg))) ? (size_t)64 : SHARKSSL_PSA_FIXED_HASH_LENGTH(alg))))
 #define PSA_HASH_BLOCK_LENGTH(alg) \
-   ((PSA_ALG_SHA_256 == (alg)) ? ((size_t)64) : \
-    (((PSA_ALG_SHA_384 == (alg)) || (PSA_ALG_SHA_512 == (alg))) ? ((size_t)128) : ((size_t)0)))
-#define PSA_HASH_MAX_SIZE  ((size_t)(SHARKSSL_PSA_HAS_SHA_512 ? 64 : (SHARKSSL_PSA_HAS_SHA_384 ? 48 : 32)))
+   (SHARKSSL_PSA_SHA256_BLOCK_HASH(alg) ? ((size_t)64) : \
+    (((PSA_ALG_SHA_384 == (alg)) || (PSA_ALG_SHA_512 == (alg))) ? ((size_t)128) : (size_t)SHARKSSL_PSA_SHAKE_HASH_RATE(alg)))
+#define PSA_HASH_MAX_SIZE  ((size_t)((SHARKSSL_PSA_HAS_SHA_512 || SHARKSSL_USE_SHAKE) ? 64 : (SHARKSSL_PSA_HAS_SHA_384 ? 48 : 32)))
+#if (PSA_CRYPTO_API_VERSION_MINOR >= 5)
+#define SHARKSSL_PSA_HASH_MLDSA_SHAKE128(alg)  (SHARKSSL_USE_SHAKE && (PSA_ALG_SHAKE128_256 == (alg)))
+#else
+#define SHARKSSL_PSA_HASH_MLDSA_SHAKE128(alg)  0
+#endif
+#define SHARKSSL_PSA_MLDSA_PREHASH_SUPPORTED(alg) \
+   (SHARKSSL_PSA_HASH_SUPPORTED(alg) || (SHARKSSL_USE_SHAKE && (PSA_ALG_SHAKE256_512 == (alg))) || SHARKSSL_PSA_HASH_MLDSA_SHAKE128(alg))
+#define SHARKSSL_PSA_HASH_MLDSA_SUPPORTED(alg) \
+   (PSA_ALG_IS_HASH_ML_DSA(alg) && SHARKSSL_PSA_MLDSA_PREHASH_SUPPORTED(PSA_ALG_GET_HASH(alg)))
 #define PSA_HASH_SUSPEND_ALGORITHM_FIELD_LENGTH  ((size_t)sizeof(psa_algorithm_t))
 #define PSA_HASH_SUSPEND_INPUT_LENGTH_FIELD_LENGTH(alg) \
    ((PSA_ALG_SHA_256 == (alg)) ? ((size_t)sizeof(uint64_t)) : \
@@ -434,6 +562,11 @@ typedef uint16_t psa_key_derivation_step_t;
     (SHARKSSL_PSA_HAS_SHA_384 ? PSA_HASH_SUSPEND_OUTPUT_SIZE(PSA_ALG_SHA_384) : \
      PSA_HASH_SUSPEND_OUTPUT_SIZE(PSA_ALG_SHA_256)))
 
+#define PSA_KEY_TYPE_IS_UNSTRUCTURED(type) \
+   ((0x1000 == (((psa_key_type_t)(type)) & 0x7000)) || (0x2000 == (((psa_key_type_t)(type)) & 0x7000)))
+#define PSA_KEY_TYPE_IS_ASYMMETRIC(type)  (0 != (((psa_key_type_t)(type)) & 0x4000))
+#define PSA_KEY_TYPE_IS_PUBLIC_KEY(type)  (0x4000 == (((psa_key_type_t)(type)) & 0x7000))
+#define PSA_KEY_TYPE_IS_KEY_PAIR(type)    (0x7000 == (((psa_key_type_t)(type)) & 0x7000))
 #define PSA_KEY_TYPE_NONE            ((psa_key_type_t)0x0000)
 #define PSA_KEY_TYPE_RAW_DATA        ((psa_key_type_t)0x1001)
 #define PSA_KEY_TYPE_HMAC            ((psa_key_type_t)0x1100)
@@ -441,6 +574,36 @@ typedef uint16_t psa_key_derivation_step_t;
 #define PSA_KEY_TYPE_PASSWORD        ((psa_key_type_t)0x1203)
 #define PSA_KEY_TYPE_PASSWORD_HASH   ((psa_key_type_t)0x1205)
 #define PSA_KEY_TYPE_PEPPER          ((psa_key_type_t)0x1206)
+#define PSA_KEY_TYPE_ML_DSA_PUBLIC_KEY  ((psa_key_type_t)0x4002)
+#define PSA_KEY_TYPE_ML_DSA_KEY_PAIR    ((psa_key_type_t)0x7002)
+#define PSA_KEY_TYPE_IS_ML_DSA(type)    ((type) == PSA_KEY_TYPE_ML_DSA_PUBLIC_KEY || \
+                                       (type) == PSA_KEY_TYPE_ML_DSA_KEY_PAIR)
+#define SHARKSSL_PSA_MLDSA_SEED_LENGTH   32
+#define SHARKSSL_PSA_MLDSA_PUBLIC_LENGTH(bits) \
+   ((SHARKSSL_PSA_MLDSA44_BITS == (bits)) ? SHARKSSL_PSA_MLDSA44_PUBLIC_LENGTH : \
+    ((SHARKSSL_PSA_MLDSA65_BITS == (bits)) ? SHARKSSL_PSA_MLDSA65_PUBLIC_LENGTH : \
+     ((SHARKSSL_PSA_MLDSA87_BITS == (bits)) ? SHARKSSL_PSA_MLDSA87_PUBLIC_LENGTH : 0)))
+#define SHARKSSL_PSA_MLDSA_SIGNATURE_LENGTH(bits) \
+   ((SHARKSSL_PSA_MLDSA44_BITS == (bits)) ? SHARKSSL_PSA_MLDSA44_SIGNATURE_LENGTH : \
+    ((SHARKSSL_PSA_MLDSA65_BITS == (bits)) ? SHARKSSL_PSA_MLDSA65_SIGNATURE_LENGTH : \
+     ((SHARKSSL_PSA_MLDSA87_BITS == (bits)) ? SHARKSSL_PSA_MLDSA87_SIGNATURE_LENGTH : 0)))
+#define SHARKSSL_PSA_MLDSA_PAIR_SUPPORTED(type, bits) \
+   (SHARKSSL_PSA_ENABLE_MLDSA_SIGN && (PSA_KEY_TYPE_ML_DSA_KEY_PAIR == (type)) && SHARKSSL_PSA_MLDSA_PUBLIC_LENGTH(bits))
+#define SHARKSSL_PSA_MLDSA65_SUPPORTED(type, bits) \
+   (SHARKSSL_USE_MLDSA && ((type) == PSA_KEY_TYPE_ML_DSA_PUBLIC_KEY) && ((bits) == SHARKSSL_PSA_MLDSA65_BITS))
+#define PSA_KEY_TYPE_ML_KEM_PUBLIC_KEY  ((psa_key_type_t)0x4004)
+#define PSA_KEY_TYPE_ML_KEM_KEY_PAIR    ((psa_key_type_t)0x7004)
+#define PSA_KEY_TYPE_IS_ML_KEM(type) \
+   (((type) == PSA_KEY_TYPE_ML_KEM_PUBLIC_KEY) || ((type) == PSA_KEY_TYPE_ML_KEM_KEY_PAIR))
+#define SHARKSSL_PSA_MLKEM_SUPPORTED(type, bits) \
+   (PSA_KEY_TYPE_IS_ML_KEM(type) && SHARKSSL_USE_MLKEM && \
+    (((bits) == SHARKSSL_PSA_MLKEM768_BITS) || ((bits) == SHARKSSL_PSA_MLKEM1024_BITS)))
+#define SHARKSSL_PSA_MLKEM_PUBLIC_LENGTH(bits) \
+   (((bits) == SHARKSSL_PSA_MLKEM768_BITS) ? SHARKSSL_PSA_MLKEM768_PUBLIC_LENGTH : \
+    ((bits) == SHARKSSL_PSA_MLKEM1024_BITS) ? SHARKSSL_PSA_MLKEM1024_PUBLIC_LENGTH : 0)
+#define SHARKSSL_PSA_MLKEM_CIPHERTEXT_LENGTH(bits) \
+   (((bits) == SHARKSSL_PSA_MLKEM768_BITS) ? SHARKSSL_PSA_MLKEM768_CIPHERTEXT_LENGTH : \
+    ((bits) == SHARKSSL_PSA_MLKEM1024_BITS) ? SHARKSSL_PSA_MLKEM1024_CIPHERTEXT_LENGTH : 0)
 #define PSA_KEY_TYPE_RSA_PUBLIC_KEY  ((psa_key_type_t)0x4001)
 #define PSA_KEY_TYPE_RSA_KEY_PAIR    ((psa_key_type_t)0x7001)
 #define PSA_KEY_TYPE_IS_RSA(type) \
@@ -455,6 +618,12 @@ typedef uint8_t psa_ecc_family_t;
 #define PSA_ECC_FAMILY_TWISTED_EDWARDS  ((psa_ecc_family_t)0x42)
 #define PSA_KEY_TYPE_ECC_KEY_PAIR(family) ((psa_key_type_t)(0x7100 | ((psa_key_type_t)(family) & 0x007f)))
 #define PSA_KEY_TYPE_ECC_PUBLIC_KEY(family) ((psa_key_type_t)(0x4100 | ((psa_key_type_t)(family) & 0x007f)))
+#define PSA_KEY_TYPE_SPAKE2P_KEY_PAIR(family)     ((psa_key_type_t)(0x7400 | ((psa_key_type_t)(family) & 0x007f)))
+#define PSA_KEY_TYPE_SPAKE2P_PUBLIC_KEY(family)   ((psa_key_type_t)(0x4400 | ((psa_key_type_t)(family) & 0x007f)))
+#define PSA_KEY_TYPE_IS_SPAKE2P_KEY_PAIR(type)    (0x7400 == (((psa_key_type_t)(type)) & 0xff80))
+#define PSA_KEY_TYPE_IS_SPAKE2P_PUBLIC_KEY(type)  (0x4400 == (((psa_key_type_t)(type)) & 0xff80))
+#define PSA_KEY_TYPE_IS_SPAKE2P(type)             (0x4400 == (((psa_key_type_t)(type)) & 0xcf80))
+#define PSA_KEY_TYPE_SPAKE2P_GET_FAMILY(type)     ((psa_ecc_family_t)((type) & 0x007f))
 #define PSA_KEY_TYPE_PUBLIC_KEY_OF_KEY_PAIR(type) \
    ((psa_key_type_t)((psa_key_type_t)(type) & (psa_key_type_t)0xcfff))
 #define PSA_KEY_TYPE_KEY_PAIR_OF_PUBLIC_KEY(type) \
@@ -589,8 +758,11 @@ typedef struct psa_custom_key_parameters_t
     ((SHARKSSL_PSA_HAS_AES_KW && (SHARKSSL_PSA_HAS_X25519 || SHARKSSL_PSA_HAS_SECP_R1_PRIVATE)) ? \
      (size_t)(SHARKSSL_PSA_WRAP_ECC_MAX_PRIVATE_LENGTH + SHARKSSL_PSA_KW_SEMIBLOCK_LENGTH) : (size_t)0))
 
+/* P-384 (48 bytes) plus ML-KEM (32 bytes) TLS hybrid secret. */
+#define SHARKSSL_PSA_SYMMETRIC_KEY_MAX_BYTES  80
+
 /**
- * RAW_DATA, HMAC and DERIVE keys in this provider have lengths of 1..64 bytes.
+ * RAW_DATA, HMAC and DERIVE keys in this provider have lengths of 1..80 bytes.
  * AES-GCM keys have lengths of 16 or 32 bytes. X25519 keys are 255 bits
  * and have a 32-byte binary representation. P-256 private keys are 32-byte
  * big-endian scalars; public keys are 65-byte uncompressed SEC1 points.
@@ -603,8 +775,19 @@ typedef struct psa_custom_key_parameters_t
    (PSA_KEY_TYPE_IS_RSA(type) && (((bits) == 2048) || ((bits) == 3072) || \
     (((type) == PSA_KEY_TYPE_RSA_PUBLIC_KEY) && ((bits) == SHARKSSL_PSA_RSA_PUBLIC_MAX_BITS))) ? \
     ((size_t)(bits) / 8 + 16) : (size_t)0)
+#define SHARKSSL_PSA_SPAKE2P_P256_KEY(type, bits) \
+   (SHARKSSL_PSA_HAS_ECDH_P256 && ((bits) == 256) && PSA_KEY_TYPE_IS_SPAKE2P(type) && \
+    (PSA_KEY_TYPE_SPAKE2P_GET_FAMILY(type) == PSA_ECC_FAMILY_SECP_R1))
+/* The pair is w0 || w1. The verifier is w0 || SEC1(w1 * G). */
+#define SHARKSSL_PSA_SPAKE2P_PAIR_LENGTH(bits)      (2 * ((size_t)(bits) / CHAR_BIT))
+#define SHARKSSL_PSA_SPAKE2P_VERIFIER_LENGTH(bits)  (1 + 3 * ((size_t)(bits) / CHAR_BIT))
 #define PSA_EXPORT_KEY_OUTPUT_SIZE(type, bits) \
-   ((((type) == PSA_KEY_TYPE_RSA_KEY_PAIR) && SHARKSSL_PSA_RSA_EXPORT_SIZE(type, bits)) ? \
+   (SHARKSSL_PSA_SPAKE2P_P256_KEY(type, bits) ? (PSA_KEY_TYPE_IS_SPAKE2P_KEY_PAIR(type) ? SHARKSSL_PSA_SPAKE2P_PAIR_LENGTH(bits) : SHARKSSL_PSA_SPAKE2P_VERIFIER_LENGTH(bits)) : \
+    (SHARKSSL_USE_MLDSA && (PSA_KEY_TYPE_ML_DSA_PUBLIC_KEY == (type))) ? (size_t)SHARKSSL_PSA_MLDSA_PUBLIC_LENGTH(bits) : \
+    SHARKSSL_PSA_MLDSA_PAIR_SUPPORTED(type, bits) ? (size_t)SHARKSSL_PSA_MLDSA_SEED_LENGTH : \
+    SHARKSSL_PSA_MLKEM_SUPPORTED(type, bits) ? (size_t)(((type) == PSA_KEY_TYPE_ML_KEM_KEY_PAIR) ? \
+    SHARKSSL_PSA_MLKEM_SEED_PAIR_LENGTH : SHARKSSL_PSA_MLKEM_PUBLIC_LENGTH(bits)) : \
+   (((type) == PSA_KEY_TYPE_RSA_KEY_PAIR) && SHARKSSL_PSA_RSA_EXPORT_SIZE(type, bits)) ? \
     ((size_t)(bits) / 16 * 9 + 64) : \
    (SHARKSSL_PSA_RSA_EXPORT_SIZE(type, bits) ? SHARKSSL_PSA_RSA_EXPORT_SIZE(type, bits) : \
    ((((type) == PSA_KEY_TYPE_ECC_PUBLIC_KEY(PSA_ECC_FAMILY_SECP_R1)) && \
@@ -616,7 +799,7 @@ typedef struct psa_custom_key_parameters_t
        ((type) == PSA_KEY_TYPE_PASSWORD) || \
        ((type) == PSA_KEY_TYPE_PASSWORD_HASH) || \
        ((type) == PSA_KEY_TYPE_PEPPER)) && \
-      ((bits) >= 8) && ((bits) <= 512) && (((bits) & 7) == 0)) || \
+      ((bits) >= 8) && ((bits) <= SHARKSSL_PSA_SYMMETRIC_KEY_MAX_BYTES * CHAR_BIT) && (((bits) & 7) == 0)) || \
      (((type) == PSA_KEY_TYPE_AES) && (((bits) == 128) || ((bits) == 256))) || \
      (((type) == PSA_KEY_TYPE_CHACHA20) && ((bits) == 256)) || \
      ((((type) == PSA_KEY_TYPE_ECC_KEY_PAIR(PSA_ECC_FAMILY_MONTGOMERY)) || \
@@ -625,16 +808,21 @@ typedef struct psa_custom_key_parameters_t
      (((size_t)(bits) + 7) / 8) : ((size_t)0))))))
 
 #define PSA_EXPORT_PUBLIC_KEY_OUTPUT_SIZE(type, bits) \
-   (SHARKSSL_PSA_RSA_EXPORT_SIZE(type, bits) ? SHARKSSL_PSA_RSA_EXPORT_SIZE(type, bits) : \
+   (SHARKSSL_PSA_SPAKE2P_P256_KEY(type, bits) ? SHARKSSL_PSA_SPAKE2P_VERIFIER_LENGTH(bits) : \
+    (SHARKSSL_USE_MLDSA && (PSA_KEY_TYPE_ML_DSA_PUBLIC_KEY == (type))) ? (size_t)SHARKSSL_PSA_MLDSA_PUBLIC_LENGTH(bits) : \
+    SHARKSSL_PSA_MLDSA_PAIR_SUPPORTED(type, bits) ? (size_t)SHARKSSL_PSA_MLDSA_PUBLIC_LENGTH(bits) : \
+    SHARKSSL_PSA_MLKEM_SUPPORTED(type, bits) ? (size_t)SHARKSSL_PSA_MLKEM_PUBLIC_LENGTH(bits) : \
+    SHARKSSL_PSA_RSA_EXPORT_SIZE(type, bits) ? SHARKSSL_PSA_RSA_EXPORT_SIZE(type, bits) : \
    (((((type) == PSA_KEY_TYPE_ECC_KEY_PAIR(PSA_ECC_FAMILY_SECP_R1)) || \
       ((type) == PSA_KEY_TYPE_ECC_PUBLIC_KEY(PSA_ECC_FAMILY_SECP_R1))) && \
      (((bits) == 256) || ((bits) == 384))) ? ((size_t)(1 + (bits) / 4)) : \
     (((((type) == PSA_KEY_TYPE_ECC_KEY_PAIR(PSA_ECC_FAMILY_MONTGOMERY)) || \
       ((type) == PSA_KEY_TYPE_ECC_PUBLIC_KEY(PSA_ECC_FAMILY_MONTGOMERY))) && \
       ((bits) == 255)) ? ((size_t)32) : ((size_t)0))))
-#define PSA_EXPORT_PUBLIC_KEY_MAX_SIZE      SHARKSSL_PSA_RSA_PUBLIC_MAX_SIZE
+#define PSA_EXPORT_PUBLIC_KEY_MAX_SIZE      (SHARKSSL_USE_MLDSA ? (size_t)SHARKSSL_PSA_MLDSA87_PUBLIC_LENGTH : \
+                                             SHARKSSL_PSA_HAS_MLKEM1024 ? (size_t)SHARKSSL_PSA_MLKEM1024_PUBLIC_LENGTH : SHARKSSL_PSA_RSA_PUBLIC_MAX_SIZE)
 #define PSA_EXPORT_KEY_PAIR_MAX_SIZE        SHARKSSL_PSA_RSA_PRIVATE_MAX_SIZE
-#define PSA_EXPORT_ASYMMETRIC_KEY_MAX_SIZE  SHARKSSL_PSA_RSA_PRIVATE_MAX_SIZE
+#define PSA_EXPORT_ASYMMETRIC_KEY_MAX_SIZE  (SHARKSSL_USE_MLDSA ? PSA_EXPORT_PUBLIC_KEY_MAX_SIZE : PSA_EXPORT_KEY_PAIR_MAX_SIZE)
 
 /**
  * Signing supports 64-byte raw (r || s) P-256 signatures and 256/384-byte
@@ -644,14 +832,17 @@ typedef struct psa_custom_key_parameters_t
 #define PSA_ECDSA_SIGNATURE_SIZE(curve_bits) \
    ((((curve_bits) == 256) || ((curve_bits) == 384)) ? ((size_t)(curve_bits) / 4) : ((size_t)0))
 #define PSA_SIGN_OUTPUT_SIZE(key_type, key_bits, alg) \
+   ((SHARKSSL_PSA_MLDSA_PAIR_SUPPORTED(key_type, key_bits) && (SHARKSSL_PSA_PURE_ML_DSA(alg) || SHARKSSL_PSA_HASH_MLDSA_SUPPORTED(alg))) ? \
+    (size_t)SHARKSSL_PSA_MLDSA_SIGNATURE_LENGTH(key_bits) : \
    ((((key_type) == PSA_KEY_TYPE_RSA_KEY_PAIR) && \
      (((key_bits) == 2048) || ((key_bits) == 3072)) && \
      (SHARKSSL_PSA_RSA_PKCS1V15_SUPPORTED(alg) || \
       SHARKSSL_PSA_RSA_PSS_SUPPORTED(alg))) ? ((size_t)(key_bits) / 8) : \
    ((((key_type) == PSA_KEY_TYPE_ECC_KEY_PAIR(PSA_ECC_FAMILY_SECP_R1)) && \
      SHARKSSL_PSA_ECDSA_CURVE_SUPPORTED(key_bits) && (SHARKSSL_PSA_ECDSA_SUPPORTED(alg))) ? \
-    PSA_ECDSA_SIGNATURE_SIZE(key_bits) : ((size_t)0)))
-#define PSA_SIGNATURE_MAX_SIZE  ((size_t)(SHARKSSL_PSA_RSA_PUBLIC_MAX_BITS / 8))
+    PSA_ECDSA_SIGNATURE_SIZE(key_bits) : ((size_t)0))))
+#define SHARKSSL_PSA_HASH_SIGNATURE_MAX_SIZE  ((size_t)(SHARKSSL_PSA_RSA_PUBLIC_MAX_BITS / 8))
+#define PSA_SIGNATURE_MAX_SIZE                (SHARKSSL_USE_MLDSA ? (size_t)SHARKSSL_PSA_MLDSA87_SIGNATURE_LENGTH : SHARKSSL_PSA_HASH_SIGNATURE_MAX_SIZE)
 #define PSA_RAW_KEY_AGREEMENT_OUTPUT_SIZE(key_type, key_bits) \
    ((((key_type) == PSA_KEY_TYPE_ECC_KEY_PAIR(PSA_ECC_FAMILY_MONTGOMERY)) && \
      ((key_bits) == 255)) ? ((size_t)32) : \
@@ -661,14 +852,17 @@ typedef struct psa_custom_key_parameters_t
 #define PSA_RAW_KEY_AGREEMENT_OUTPUT_MAX_SIZE  ((size_t)48)
 #define SHARKSSL_PSA_ECIES_P256_BITS  256
 #define PSA_ENCAPSULATE_CIPHERTEXT_SIZE(key_type, key_bits, alg) \
-   ((SHARKSSL_PSA_HAS_ECIES_P256 && ((alg) == PSA_ALG_ECIES_SEC1) && \
+   ((SHARKSSL_PSA_MLKEM_SUPPORTED(key_type, key_bits) && ((alg) == PSA_ALG_ML_KEM)) ? \
+    (size_t)SHARKSSL_PSA_MLKEM_CIPHERTEXT_LENGTH(key_bits) : \
+    (SHARKSSL_PSA_HAS_ECIES_P256 && ((alg) == PSA_ALG_ECIES_SEC1) && \
      (((key_type) == PSA_KEY_TYPE_ECC_KEY_PAIR(PSA_ECC_FAMILY_SECP_R1)) || \
       ((key_type) == PSA_KEY_TYPE_ECC_PUBLIC_KEY(PSA_ECC_FAMILY_SECP_R1))) && \
      ((key_bits) == SHARKSSL_PSA_ECIES_P256_BITS)) ? \
     PSA_EXPORT_PUBLIC_KEY_OUTPUT_SIZE(PSA_KEY_TYPE_ECC_PUBLIC_KEY(PSA_ECC_FAMILY_SECP_R1), \
                                       SHARKSSL_PSA_ECIES_P256_BITS) : (size_t)0)
 #define PSA_ENCAPSULATE_CIPHERTEXT_MAX_SIZE \
-   (SHARKSSL_PSA_HAS_ECIES_P256 ? \
+   (SHARKSSL_PSA_HAS_MLKEM1024 ? (size_t)SHARKSSL_PSA_MLKEM1024_CIPHERTEXT_LENGTH : \
+    SHARKSSL_PSA_HAS_ECIES_P256 ? \
     PSA_EXPORT_PUBLIC_KEY_OUTPUT_SIZE(PSA_KEY_TYPE_ECC_PUBLIC_KEY(PSA_ECC_FAMILY_SECP_R1), \
                                       SHARKSSL_PSA_ECIES_P256_BITS) : (size_t)0)
 
@@ -768,9 +962,56 @@ typedef struct psa_custom_key_parameters_t
 #define PSA_CIPHER_FINISH_OUTPUT_SIZE(key_type, alg) ((size_t)0)
 #define PSA_CIPHER_FINISH_OUTPUT_MAX_SIZE  ((size_t)16)
 
+/** Password-authenticated key-exchange suite, initialized with
+ * PSA_PAKE_CIPHER_SUITE_INIT or psa_pake_cipher_suite_init(). Use the suite
+ * accessors to configure it before psa_pake_setup().
+ * \ingroup SharkSslPsaPakeApi
+ */
+typedef struct psa_pake_cipher_suite_s
+{
+   psa_algorithm_t algorithm; /**< Algorithm selector; initially PSA_ALG_NONE. */
+   psa_pake_primitive_t primitive; /**< Encoded primitive; initially 0. */
+   uint32_t key_confirmation; /**< Confirmation mode; initially PSA_PAKE_CONFIRMED_KEY. */
+} psa_pake_cipher_suite_t;
+
+#define PSA_PAKE_CIPHER_SUITE_INIT  {PSA_ALG_NONE, 0, PSA_PAKE_CONFIRMED_KEY}
+
+/** Opaque PAKE operation storage owned by the caller.
+ * \ingroup SharkSslPsaPakeApi
+ * Initialize with PSA_PAKE_OPERATION_INIT or psa_pake_operation_init(). Do not
+ * inspect members, copy, or move an active operation. The provider owns its
+ * allocated context and retains a dependency on the credential key. Keep the
+ * key available until successful shared-key extraction or psa_pake_abort().
+ */
+typedef struct psa_pake_operation_s
+{
+   struct SharkSslPSAPake *context; /**< Provider-owned exchange state. */
+   uint8_t error; /**< Internal failure flag; reset through psa_pake_abort(). */
+} psa_pake_operation_t;
+
+#define PSA_PAKE_OPERATION_INIT  {NULL, 0}
+
+/** Opaque extendable-output function (XOF) state owned by the caller.
+ * \ingroup SharkSslPsaXofApi
+ * Initialize with PSA_XOF_OPERATION_INIT or psa_xof_operation_init(). Do not
+ * inspect or modify members. Input and output buffers must not overlap this
+ * object. Finish with psa_xof_abort() to clear it before reuse or release.
+ */
+typedef struct psa_xof_operation_s
+{
+   SharkSslKeccak sponge; /**< Embedded provider sponge; no heap allocation. */
+   uint8_t state; /**< Internal input/output lifecycle state. */
+} psa_xof_operation_t;
+
+#ifdef __cplusplus
+#define PSA_XOF_OPERATION_INIT  psa_xof_operation_t()
+#else
+#define PSA_XOF_OPERATION_INIT  {{{0}, 0, 0, 0}, 0}
+#endif
+
 /**
  * Hash operation storage is implementation-defined. The context reserves
- * 208 bytes for SHA-384 and a possible SHA-512 implementation; callers must not
+ * 208 bytes for the native SHA-2 or Keccak context; callers must not
  * inspect or modify either member.
  */
 typedef struct psa_hash_operation_s
@@ -795,6 +1036,9 @@ typedef struct psa_sign_operation_s
 {
    psa_hash_operation_t hash;
    void *key_references;
+   #if SHARKSSL_PSA_ENABLE_MLDSA_SIGN
+   union SharkSslPSAMldsaContext *mldsa_context;
+   #endif
    psa_algorithm_t alg;
    psa_key_id_t key;
    uint32_t state;
@@ -805,12 +1049,18 @@ typedef struct psa_verify_operation_s
 {
    psa_hash_operation_t hash;
    void *key_references;
-   size_t signature_length;
+   union
+   {
+      size_t signature_length;
+      #if SHARKSSL_USE_MLDSA
+      struct SharkSslPSAMldsaVerify *mldsa;
+      #endif
+   } storage;
    psa_algorithm_t alg;
    psa_key_id_t key;
    uint32_t state;
    uint8_t flags;
-   uint8_t signature[PSA_SIGNATURE_MAX_SIZE];
+   uint8_t signature[SHARKSSL_PSA_HASH_SIGNATURE_MAX_SIZE];
 } psa_verify_operation_t;
 
 #ifdef __cplusplus
@@ -823,7 +1073,8 @@ typedef struct psa_verify_operation_s
 #endif
 
 /**
- * MAC operation storage is implementation-defined. Key dependency handles in
+ * MAC operation storage is implementation-defined. 
+ * AES-CMAC uses the existing context storage. Key dependency handles in
  * MAC, cipher, AEAD and derivation operations require matching client/provider
  * builds. Active objects must not be copied or moved; terminate them with abort.
  */
@@ -957,6 +1208,230 @@ psa_status_t psa_hash_compute(psa_algorithm_t alg, const uint8_t *input,
 psa_status_t psa_hash_compare(psa_algorithm_t alg, const uint8_t *input,
                               size_t input_length, const uint8_t *hash,
                               size_t hash_length);
+/** Create an inactive PAKE operation.
+ * \ingroup SharkSslPsaPakeApi
+ * Do not overwrite an active operation with this value; abort it first.
+ * \return psa_pake_operation_t; inactive storage equivalent to PSA_PAKE_OPERATION_INIT.
+ */
+psa_pake_operation_t psa_pake_operation_init(void);
+/** Start a SPAKE2+ exchange using an existing credential key.
+ * \ingroup SharkSslPsaPakeApi
+ * This provider supports confirmed P-256 with PSA_ALG_SPAKE2P_HMAC(PSA_ALG_SHA_256).
+ * It copies the suite and credential data and retains a key dependency until
+ * extraction or abort. Set the role, optional identities and context next;
+ * see \ref SharkSslPsaPakeApi for the message order and error cleanup.
+ * \param operation psa_pake_operation_t *; required initialized, inactive object.
+ * \param password_key psa_key_id_t; live 256-bit SPAKE2+ SECP_R1 key-pair or
+ * public-key handle, with PSA_KEY_USAGE_DERIVE and the suite's algorithm policy.
+ * The client requires a key pair; the server accepts either credential type.
+ * \param cipher_suite const psa_pake_cipher_suite_t *; required suite, borrowed
+ * for this call; use SHARKSSL_PSA_SPAKE2P_PRIMITIVE and PSA_PAKE_CONFIRMED_KEY.
+ * \return psa_status_t; PSA_SUCCESS, or a negative error for invalid arguments,
+ * active/failed state, unsupported suite, key access/policy, allocation, or hash setup.
+ */
+psa_status_t psa_pake_setup(psa_pake_operation_t *operation, psa_key_id_t password_key, const psa_pake_cipher_suite_t *cipher_suite);
+/** Select the local SPAKE2+ role once, before exchanging messages.
+ * \ingroup SharkSslPsaPakeApi
+ * \param operation psa_pake_operation_t *; required operation after successful setup.
+ * \param role psa_pake_role_t; PSA_PAKE_ROLE_CLIENT or PSA_PAKE_ROLE_SERVER.
+ * A public-key credential cannot be used for the client role.
+ * \return psa_status_t; PSA_SUCCESS, or a negative error for invalid arguments,
+ * repeated role selection, invalid operation state, or an unavailable credential key.
+ */
+psa_status_t psa_pake_set_role(psa_pake_operation_t *operation, psa_pake_role_t role);
+/** Set the local identity once, before any exchange message.
+ * \ingroup SharkSslPsaPakeApi
+ * The provider copies the bytes. An omitted identity is empty.
+ * \param operation psa_pake_operation_t *; required operation after setup.
+ * \param user_id const uint8_t *; borrowed identity bytes; NULL only if user_id_len is 0.
+ * \param user_id_len size_t; identity length in bytes; 0 is allowed.
+ * \return psa_status_t; PSA_SUCCESS, or a negative error for invalid arguments,
+ * allocation failure, an unavailable key, repeated setting, or an exchange already started.
+ */
+psa_status_t psa_pake_set_user(psa_pake_operation_t *operation, const uint8_t *user_id, size_t user_id_len);
+/** Set the peer identity once, before any exchange message.
+ * \ingroup SharkSslPsaPakeApi
+ * The provider copies the bytes. Match the peer's local identity; an omitted
+ * identity is empty.
+ * \param operation psa_pake_operation_t *; required operation after setup.
+ * \param peer_id const uint8_t *; borrowed identity bytes; NULL only if peer_id_len is 0.
+ * \param peer_id_len size_t; identity length in bytes; 0 is allowed.
+ * \return psa_status_t; PSA_SUCCESS, or a negative error for invalid arguments,
+ * allocation failure, an unavailable key, repeated setting, or an exchange already started.
+ */
+psa_status_t psa_pake_set_peer(psa_pake_operation_t *operation, const uint8_t *peer_id, size_t peer_id_len);
+/** Add an optional context to the exchange transcript before any message.
+ * \ingroup SharkSslPsaPakeApi
+ * May be called once. An explicit empty context adds a zero-length transcript
+ * field; omitting this call adds no field. Both peers must make the same choice.
+ * \param operation psa_pake_operation_t *; required operation after setup.
+ * \param context const uint8_t *; bytes borrowed for this call; NULL only if context_length is 0.
+ * \param context_length size_t; context length in bytes; 0 is allowed.
+ * \return psa_status_t; PSA_SUCCESS, or a negative error for invalid arguments,
+ * operation state, an unavailable key, or transcript hashing failure.
+ */
+psa_status_t psa_pake_set_context(psa_pake_operation_t *operation, const uint8_t *context, size_t context_length);
+/** Consume the next peer message in the SPAKE2+ exchange.
+ * \ingroup SharkSslPsaPakeApi
+ * Follow the order in \ref SharkSslPsaPakeApi. Input is borrowed for this call.
+ * \param operation psa_pake_operation_t *; required active operation with its role set.
+ * \param step psa_pake_step_t; PSA_PAKE_STEP_KEY_SHARE or PSA_PAKE_STEP_CONFIRM
+ * as required by the next peer message.
+ * \param input const uint8_t *; required message buffer, disjoint from operation.
+ * \param input_length size_t; exactly 65 bytes for a P-256 share or 32 for confirmation.
+ * \return psa_status_t; PSA_SUCCESS, PSA_ERROR_INVALID_SIGNATURE for a bad
+ * confirmation, or another negative error for malformed input, incorrect call
+ * order, unavailable key, or cryptographic failure. Errors require abort before reuse.
+ */
+psa_status_t psa_pake_input(psa_pake_operation_t *operation, psa_pake_step_t step, const uint8_t *input, size_t input_length);
+/** Produce the next local SPAKE2+ message.
+ * \ingroup SharkSslPsaPakeApi
+ * Follow the order in \ref SharkSslPsaPakeApi. Even a buffer-capacity error
+ * terminates this exchange; it cannot be retried on the same active state.
+ * \param operation psa_pake_operation_t *; required active operation with its role set.
+ * \param step psa_pake_step_t; PSA_PAKE_STEP_KEY_SHARE or PSA_PAKE_STEP_CONFIRM
+ * as required by the next local message.
+ * \param output uint8_t *; required caller-owned buffer, disjoint from operation.
+ * \param output_size size_t; buffer capacity in bytes, at least 65 for a share
+ * or 32 for confirmation; PSA_PAKE_OUTPUT_SIZE supplies the required size.
+ * \param output_length size_t *; required byte-count output, set to 0 on failure.
+ * \return psa_status_t; PSA_SUCCESS, PSA_ERROR_BUFFER_TOO_SMALL, or another
+ * negative argument/state/key/RNG/cryptographic error. Output is usable only on success.
+ */
+psa_status_t psa_pake_output(psa_pake_operation_t *operation, psa_pake_step_t step, uint8_t *output, size_t output_size, size_t *output_length);
+/** Import the confirmed shared secret as a provider key and end the exchange.
+ * \ingroup SharkSslPsaPakeApi
+ * Both confirmation steps must have completed. Success clears the operation
+ * and releases its credential dependency. The returned key remains live until
+ * the application destroys it with psa_destroy_key().
+ * \param operation psa_pake_operation_t *; required completed operation.
+ * \param attributes const psa_key_attributes_t *; required output-key policy,
+ * borrowed for this call. Leave bits at 0; the imported secret is 32 bytes.
+ * Supported types are PSA_KEY_TYPE_DERIVE, PSA_KEY_TYPE_HMAC, PSA_KEY_TYPE_AES,
+ * and PSA_KEY_TYPE_CHACHA20, subject to the provider's import policy.
+ * \param key psa_key_id_t *; required handle output; set to PSA_KEY_ID_NULL on failure.
+ * \return psa_status_t; PSA_SUCCESS, or a negative argument/state/key-import error.
+ * On failure, abort the operation before reusing it.
+ */
+psa_status_t psa_pake_get_shared_key(psa_pake_operation_t *operation, const psa_key_attributes_t *attributes, psa_key_id_t *key);
+/** Release a PAKE operation and reset it to the inactive state.
+ * \ingroup SharkSslPsaPakeApi
+ * Frees allocated state, clears exchange secrets, and releases the credential
+ * dependency. Does not destroy the credential key. Safe after success, failure,
+ * or a previous abort.
+ * \param operation psa_pake_operation_t *; required initialized operation.
+ * \return psa_status_t; PSA_SUCCESS, or PSA_ERROR_INVALID_ARGUMENT for NULL.
+ */
+psa_status_t psa_pake_abort(psa_pake_operation_t *operation);
+
+/** Create an unconfigured PAKE suite.
+ * \ingroup SharkSslPsaPakeApi
+ * \return psa_pake_cipher_suite_t; algorithm PSA_ALG_NONE, primitive 0,
+ * and PSA_PAKE_CONFIRMED_KEY. Set algorithm and primitive before setup.
+ */
+psa_pake_cipher_suite_t psa_pake_cipher_suite_init(void);
+/** Read a suite's algorithm selector.
+ * \ingroup SharkSslPsaPakeApi
+ * \param cipher_suite const psa_pake_cipher_suite_t *; required initialized suite.
+ * \return psa_algorithm_t; stored selector, initially PSA_ALG_NONE.
+ */
+psa_algorithm_t psa_pake_cs_get_algorithm(const psa_pake_cipher_suite_t *cipher_suite);
+/** Store a suite's algorithm selector without validating provider support.
+ * \ingroup SharkSslPsaPakeApi
+ * \param cipher_suite psa_pake_cipher_suite_t *; required writable suite.
+ * \param alg psa_algorithm_t; algorithm selector; this provider supports
+ * PSA_ALG_SPAKE2P_HMAC(PSA_ALG_SHA_256). Validation occurs at setup.
+ * \note This function returns no status.
+ */
+void psa_pake_cs_set_algorithm(psa_pake_cipher_suite_t *cipher_suite, psa_algorithm_t alg);
+/** Read a suite's encoded primitive.
+ * \ingroup SharkSslPsaPakeApi
+ * \param cipher_suite const psa_pake_cipher_suite_t *; required initialized suite.
+ * \return psa_pake_primitive_t; stored primitive, initially 0.
+ */
+psa_pake_primitive_t psa_pake_cs_get_primitive(const psa_pake_cipher_suite_t *cipher_suite);
+/** Store a suite's primitive without validating provider support.
+ * \ingroup SharkSslPsaPakeApi
+ * \param cipher_suite psa_pake_cipher_suite_t *; required writable suite.
+ * \param primitive psa_pake_primitive_t; encoded primitive; use
+ * SHARKSSL_PSA_SPAKE2P_PRIMITIVE for this provider's P-256 suite.
+ * \note This function returns no status. Validation occurs at setup.
+ */
+void psa_pake_cs_set_primitive(psa_pake_cipher_suite_t *cipher_suite, psa_pake_primitive_t primitive);
+/** Read a suite's key-confirmation mode.
+ * \ingroup SharkSslPsaPakeApi
+ * \param cipher_suite const psa_pake_cipher_suite_t *; required initialized suite.
+ * \return uint32_t; stored mode, initially PSA_PAKE_CONFIRMED_KEY.
+ */
+uint32_t psa_pake_cs_get_key_confirmation(const psa_pake_cipher_suite_t *cipher_suite);
+/** Store a suite's key-confirmation mode without validation.
+ * \ingroup SharkSslPsaPakeApi
+ * \param cipher_suite psa_pake_cipher_suite_t *; required writable suite.
+ * \param key_confirmation uint32_t; mode selector. This provider supports
+ * PSA_PAKE_CONFIRMED_KEY only; other values are rejected at setup.
+ * \note This function returns no status.
+ */
+void psa_pake_cs_set_key_confirmation(psa_pake_cipher_suite_t *cipher_suite, uint32_t key_confirmation);
+
+/** Create an inactive XOF operation.
+ * \ingroup SharkSslPsaXofApi
+ * \return psa_xof_operation_t; inactive state equivalent to PSA_XOF_OPERATION_INIT.
+ */
+psa_xof_operation_t psa_xof_operation_init(void);
+/** Start a SHAKE operation with no customization context.
+ * \ingroup SharkSslPsaXofApi
+ * Requires SHARKSSL_USE_SHAKE. Failure leaves an inactive operation inactive;
+ * attempting setup on an active operation does not replace it.
+ * \param operation psa_xof_operation_t *; required initialized, inactive state.
+ * \param alg psa_algorithm_t; PSA_ALG_SHAKE128 or PSA_ALG_SHAKE256.
+ * \return psa_status_t; PSA_SUCCESS, PSA_ERROR_INVALID_ARGUMENT for NULL or a
+ * non-XOF selector, PSA_ERROR_BAD_STATE for active state, or
+ * PSA_ERROR_NOT_SUPPORTED for an unavailable algorithm.
+ */
+psa_status_t psa_xof_setup(psa_xof_operation_t *operation, psa_algorithm_t alg);
+/** Reject customization contexts for this provider's SHAKE algorithms.
+ * \ingroup SharkSslPsaXofApi
+ * Do not call this function for SHAKE, even with an empty context. An active
+ * operation is cleared and marked failed; abort it before reuse.
+ * \param operation psa_xof_operation_t *; operation to configure.
+ * \param context const uint8_t *; ignored; no bytes are read or retained.
+ * \param context_length size_t; ignored requested context length in bytes.
+ * \return psa_status_t; PSA_ERROR_INVALID_ARGUMENT just after setup or for
+ * NULL operation, otherwise PSA_ERROR_BAD_STATE. Never returns success.
+ */
+psa_status_t psa_xof_set_context(psa_xof_operation_t *operation, const uint8_t *context, size_t context_length);
+/** Append SHAKE input before the first output call.
+ * \ingroup SharkSslPsaXofApi
+ * May be called repeatedly. Input is consumed synchronously and not retained.
+ * \param operation psa_xof_operation_t *; required state after successful setup,
+ * with no output call yet.
+ * \param input const uint8_t *; borrowed input, disjoint from operation;
+ * NULL is allowed only when input_length is 0.
+ * \param input_length size_t; input length in bytes; 0 is allowed.
+ * \return psa_status_t; PSA_SUCCESS, PSA_ERROR_INVALID_ARGUMENT for an invalid
+ * pointer, or PSA_ERROR_BAD_STATE for invalid call order. Abort after an error.
+ */
+psa_status_t psa_xof_update(psa_xof_operation_t *operation, const uint8_t *input, size_t input_length);
+/** Read bytes from the SHAKE output stream.
+ * \ingroup SharkSslPsaXofApi
+ * The first call finalizes input, even for zero output bytes. Further calls
+ * continue the stream; no later update is allowed. Abort after the last output.
+ * \param operation psa_xof_operation_t *; required active SHAKE state.
+ * \param output uint8_t *; caller-owned buffer of at least output_length bytes,
+ * disjoint from operation; NULL only when output_length is 0.
+ * \param output_length size_t; requested byte count; 0 is allowed.
+ * \return psa_status_t; PSA_SUCCESS, PSA_ERROR_INVALID_ARGUMENT for an invalid
+ * pointer, or PSA_ERROR_BAD_STATE for inactive/failed state. Abort after an error.
+ */
+psa_status_t psa_xof_output(psa_xof_operation_t *operation, uint8_t *output, size_t output_length);
+/** Clear an XOF operation and reset it for setup or release.
+ * \ingroup SharkSslPsaXofApi
+ * Safe for an initialized operation in any phase, including after an error.
+ * \param operation psa_xof_operation_t *; required initialized operation.
+ * \return psa_status_t; PSA_SUCCESS, or PSA_ERROR_INVALID_ARGUMENT for NULL.
+ */
+psa_status_t psa_xof_abort(psa_xof_operation_t *operation);
+
 psa_hash_operation_t psa_hash_operation_init(void);
 psa_status_t psa_hash_setup(psa_hash_operation_t *operation, psa_algorithm_t alg);
 psa_status_t psa_hash_update(psa_hash_operation_t *operation, const uint8_t *input,
@@ -1186,6 +1661,24 @@ psa_status_t psa_key_derivation_input_bytes(psa_key_derivation_operation_t *oper
 psa_status_t psa_key_derivation_input_key(psa_key_derivation_operation_t *operation,
                                           psa_key_derivation_step_t step,
                                           psa_key_id_t key);
+#if SHARKSSL_USE_MLKEM
+/**
+ * Compute HKDF-Extract over the ordered TLS hybrid component keys.
+ * The caller retains the input keys. Pass them in the order defined by the
+ * negotiated TLS group. Both components require PSA_KEY_TYPE_DERIVE,
+ * PSA_KEY_USAGE_DERIVE and SHARKSSL_PSA_ALG_TLS13_HYBRID_EXTRACT.
+ * \param first Handle of the first component (32 or 48 bytes).
+ * \param second Distinct handle of the second component (32 bytes).
+ * \param salt Handle of a RAW_DATA key authorized for HKDF-Extract with hash_alg.
+ * \param hash_alg PSA_ALG_SHA_256 or PSA_ALG_SHA_384, as negotiated by TLS.
+ * \param[out] key Receives a hash-length derivation key authorized for
+ *        HKDF-Expand with hash_alg. The caller owns and destroys this key.
+ * \return PSA_SUCCESS on success, otherwise a PSA error status.
+ */
+psa_status_t sharkssl_psa_tls13_hybrid_extract(psa_key_id_t first, psa_key_id_t second,
+                                               psa_key_id_t salt, psa_algorithm_t hash_alg,
+                                               psa_key_id_t *key);
+#endif
 psa_status_t psa_key_derivation_key_agreement(psa_key_derivation_operation_t *operation,
                                               psa_key_derivation_step_t step,
                                               psa_key_id_t private_key,

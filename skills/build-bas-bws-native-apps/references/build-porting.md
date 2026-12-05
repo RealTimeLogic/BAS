@@ -44,6 +44,12 @@ Never infer a source path from the full internal SDK. Run `rg --files src/arch s
 - Do not add separate Lua, zlib, SharkSSL, JSON, HTTP, WebSocket, or BAS component sources that the selected amalgamation already contains.
 - Add optional external modules only when the current build manifest and symbols prove they are not amalgamated.
 
+For TLS, select native SharkSSL or an external PSA Crypto provider before
+choosing assembly files. Both amalgamations include hybrid TLS 1.3 key
+exchange by default. With a PSA provider, match its headers and library and
+check that it implements ML-KEM, or set `SHARKSSL_ENABLE_PQC=0` consistently.
+See the [cryptography build options](../../../doc/compiling.md#optional-shake-and-post-quantum-cryptography).
+
 Inspect generated resource symbols with `rg`/`dumpbin`/`nm` when duplicate or missing symbols are suspected. A dependency used by an amalgamation tool is not necessarily embedded in its generated output.
 
 ## Choosing a REST language layer
@@ -71,7 +77,7 @@ gcc -Iinc -Iinc/arch/Posix -Iinc/arch/NET/Posix \
 
 Add `src/DiskIo/posix/BaFile.c` and the appropriate macro/include settings when using `DiskIo`.
 
-For Linux scale beyond `select`, inspect the `epoll` port and its required includes/macros. Do not merely add `-DBA_USE_EPOLL=1` while compiling the generic dispatcher.
+For many concurrent sockets, use the `epoll` port on Linux or the `poll` port on QNX. Select the matching `SoDisp.c`, network include directory, and build definition together. [Dispatcher build options](../../../doc/compiling.md#choose-a-socket-dispatcher)
 
 Representative Windows project composition:
 

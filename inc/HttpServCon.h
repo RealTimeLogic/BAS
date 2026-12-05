@@ -6,34 +6,31 @@
  * /_/ |_|\___/\__,_/_/ /_/ /_/_/ /_/ /_/\___/_____/\____/\__, /_/\___/
  *                                                       /____/
  *
- *                  Barracuda Embedded Web-Server
- *
+ *                 Barracuda Embedded Web-Server
  ****************************************************************************
- *			      HEADER
+ *   PROGRAM MODULE
  *
- *   $Id: HttpServCon.h 6657 2026-10-28 18:19:39Z wini $
+ *   $Id: HttpServCon.h 7038 2026-11-30 20:47:21Z wini $
  *
  *   COPYRIGHT:  Real Time Logic LLC, 2003-2026
  *
  *   This software is copyrighted by and is the sole property of Real
  *   Time Logic LLC.  All rights, title, ownership, or other interests in
- *   the software remain the property of Real Time Logic LLC.  This
+ *   the software remain the property of Real Time Logic LLC. This
  *   software may only be used in accordance with the terms and
  *   conditions stipulated in the corresponding license agreement under
- *   which the software has been supplied.  Any unauthorized use,
+ *   which the software has been supplied. Any unauthorized use,
  *   duplication, transmission, distribution, or disclosure of this
  *   software is expressly forbidden.
- *                                                                        
+ *
  *   This Copyright notice may not be removed or modified without prior
  *   written consent of Real Time Logic LLC.
- *                                                                         
+ *
  *   Real Time Logic LLC. reserves the right to modify this software
  *   without notice.
  *
- *               http://www.realtimelogic.com
+ *               https://realtimelogic.com
  ****************************************************************************
- *
- *
  */
 
 /** @file HttpServCon.h */
@@ -210,7 +207,7 @@ BA_API int HttpServCon_init(
    BaBool setIP6,
    const void* interfaceName);
 
-/* Exclusively used by SoDispCon_connect */
+/* Existing listener/client entry point; delegates to SoDispCon_bindExec. */
 BA_API void HttpServCon_bindExec(SoDispCon* con);
 
 #ifdef __cplusplus

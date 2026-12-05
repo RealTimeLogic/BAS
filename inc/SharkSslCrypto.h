@@ -10,16 +10,16 @@
  ****************************************************************************
  *   PROGRAM MODULE
  *
- *   $Id: SharkSslCrypto.h 6818 2026-11-08 21:18:02Z gianluca $
+ *   $Id: SharkSslCrypto.h 7084 2026-12-03 21:14:09Z wini $
  *
  *   COPYRIGHT:  Real Time Logic LLC, 2010 - 2026
  *
  *   This software is copyrighted by and is the sole property of Real
  *   Time Logic LLC.  All rights, title, ownership, or other interests in
- *   the software remain the property of Real Time Logic LLC.  This
+ *   the software remain the property of Real Time Logic LLC. This
  *   software may only be used in accordance with the terms and
  *   conditions stipulated in the corresponding license agreement under
- *   which the software has been supplied.  Any unauthorized use,
+ *   which the software has been supplied. Any unauthorized use,
  *   duplication, transmission, distribution, or disclosure of this
  *   software is expressly forbidden.
  *
@@ -29,16 +29,18 @@
  *   Real Time Logic LLC. reserves the right to modify this software
  *   without notice.
  *
- *               http://www.realtimelogic.com
- *               http://www.sharkssl.com
+ *               https://realtimelogic.com
  ****************************************************************************
- *
  */
 #ifndef _SharkSslCrypto_h
 #define _SharkSslCrypto_h
 
 #define SHARKSSL_LIB 1
 #include "SharkSSL.h"
+#include <stddef.h>
+#if SHARKSSL_USE_MLDSA
+#include "SharkSslKeccak.h"
+#endif
 
 
 #define SHARKSSL_MD5_HASH_LEN       16
@@ -49,6 +51,7 @@
 #define SHARKSSL_SHA512_HASH_LEN    64
 #define SHARKSSL_POLY1305_HASH_LEN  16
 
+#define SHARKSSL_AES_BLOCK_LEN      16
 #define SHARKSSL_MD5_BLOCK_LEN      64
 #define SHARKSSL_SHA1_BLOCK_LEN     64
 #define SHARKSSL_SHA256_BLOCK_LEN   64
@@ -165,17 +168,21 @@ typedef struct SharkSslSha384Ctx SharkSslSha512Ctx;
     \ingroup RayCryptoHMAC
 */
 /**
- * In PSA consumer builds, this context owns a volatile PSA key. Do not copy
- * it. Finish and destructor release the key; call destructor if a message is
- * abandoned. Consumer methods return zero on success and -1 on error.
+ * In PSA consumer builds, finish and destructor close the MAC operation and
+ * destroy any temporary key imported by SharkSSL. The caller owns any
+ * handle supplied to SharkSslHMACCtx_constructorPSA or
+ * SharkSslHMACCtx_verifySetupPSA. Do not copy the context.
+ * Call destructor when abandoning a message. Consumer methods return zero
+ * on success and -1 on error.
  */
 typedef struct SharkSslHMACCtx
 {
    #if SHARKSSL_PSA_CONSUMER
    psa_mac_operation_t operation;
-   psa_key_id_t key;
+   psa_key_id_t key;  /* temporary key imported by this context */
    psa_status_t status;
    U8 hashID;
+   U8 verifying;
    #else
    union 
    {
@@ -230,7 +237,7 @@ typedef struct SharkSslPoly1305Ctx
 #endif
 
 
-#if SHARKSSL_USE_CHACHA20
+#if (SHARKSSL_USE_CHACHA20 && ((!SHARKSSL_PSA_CONSUMER_STANDALONE_CHACHA20) || defined(PSA_ALG_STREAM_CIPHER)))
 /** CHACHA20
     \ingroup RayCryptoCHACHA20
 */
@@ -243,6 +250,7 @@ typedef struct
    U8 stream[64];
    U8 used;
    U8 active;
+   U8 ownsKey;
    #else
    U32 state[16];
    #endif
@@ -257,8 +265,12 @@ typedef struct
 typedef struct SharkSslAesCtx
 {
    #if SHARKSSL_PSA_CONSUMER_STANDALONE_AES
-   U8 key[32];
-   U8 keyLen;
+   union
+   {
+      U8 bytes[32];
+      psa_key_id_t handle;
+   } key;
+   U8 keyLen;  /* Zero for a borrowed key. */
    U8 valid;
    #else
    #if (SHARKSSL_USE_AES_256 || SHARKSSL_NOPACK)
@@ -269,8 +281,33 @@ typedef struct SharkSslAesCtx
    U32 key[44];
    #endif
    U16 nr;
+   #if SHARKSSL_ESP32P4_HW_AES
+   U8 p4Key[32];
+   U8 p4KeyLen;
+   #endif
+   #if (SHARKSSL_ESP32S3_HW_AES_CBC || SHARKSSL_ESP32S3_HW_AES_ECB || SHARKSSL_ESP32S3_HW_GCM)
+   U8 s3Key[32];
+   U8 s3KeyLen;
+   #endif
    #endif
 } SharkSslAesCtx;
+
+#if (SHARKSSL_ENABLE_AES_CMAC && (!SHARKSSL_PSA_CONSUMER)) || defined(__DOXYGEN__)
+/** \ingroup RayCryptoAES
+ * Caller-owned state for an incremental AES cipher-based message authentication
+ * code (CMAC). Requires SHARKSSL_ENABLE_AES_CMAC=1 and SHARKSSL_PSA_CONSUMER=0.
+ * Copy an initialized context by value to continue two messages from the same
+ * prefix. Clear each copy with SharkSslAesCmacCtx_destructor when finished.
+ */
+typedef struct SharkSslAesCmacCtx
+{
+   SharkSslAesCtx aes;
+   U8 subkey[SHARKSSL_AES_BLOCK_LEN];
+   U8 chain[SHARKSSL_AES_BLOCK_LEN];
+   U8 pending[SHARKSSL_AES_BLOCK_LEN];
+   U8 pendingLen;
+} SharkSslAesCmacCtx;
+#endif
 
 typedef enum
 {
@@ -287,6 +324,10 @@ typedef struct SharkSslAesGcmCtx
    SharkSslAesCtx super;
    #if (!SHARKSSL_PSA_CONSUMER_STANDALONE_AES)
    U8 M0[16][16];
+   #endif
+   #if SHARKSSL_ESP32P4_HW_GCM
+   U8 p4Key[32];
+   U8 p4KeyLen;
    #endif
 } SharkSslAesGcmCtx;
 #endif
@@ -308,12 +349,224 @@ typedef struct SharkSslAesCcmCtx
 extern "C" {
 #endif
 
+#if SHARKSSL_USE_MLDSA
+#define SHARKSSL_MLDSA44_PUBLIC_KEY_LEN  1312
+#define SHARKSSL_MLDSA44_SIGNATURE_LEN   2420
+#define SHARKSSL_MLDSA65_PUBLIC_KEY_LEN  1952
+#define SHARKSSL_MLDSA65_SIGNATURE_LEN   3309
+#define SHARKSSL_MLDSA87_PUBLIC_KEY_LEN  2592
+#define SHARKSSL_MLDSA87_SIGNATURE_LEN   4627
+#define SHARKSSL_MLDSA_CONTEXT_MAX_LEN   255
+#define SHARKSSL_MLDSA_INVALID           (-1)
+#define SHARKSSL_MLDSA_NO_MEMORY         (-2)
+#define SHARKSSL_MLDSA_RNG_FAILURE       (-3)
+
+#if SHARKSSL_ENABLE_MLDSA_SIGN
+/** Sign an original message using hedged pure ML-DSA.
+ * \ingroup RayCryptoApi
+ * The raw public key selects ML-DSA-44, ML-DSA-65 or ML-DSA-87 and must match
+ * the private key. Initialize the native RNG before signing.
+ * \param[out] signature Caller-owned buffer for the raw signature.
+ * \param signatureCapacity Buffer capacity in bytes, at least the signature size for the selected set.
+ * \param privateKey A 32-byte seed or the raw FIPS 204 expanded private key.
+ * \param privateKeyLen Private key size in bytes. Expanded keys are 2560, 4032 or
+ *        4896 bytes for ML-DSA-44, ML-DSA-65 or ML-DSA-87, respectively.
+ * \param publicKey Raw public key corresponding to privateKey.
+ * \param publicKeyLen Public key size in bytes (1312, 1952 or 2592).
+ * \param message Original message bytes. May be NULL for an empty message.
+ * \param messageLen Message length in bytes.
+ * \param context Application context bytes. May be NULL when contextLen is zero.
+ * \param contextLen Context length in bytes, from 0 through 255.
+ * \return 0 on success, SHARKSSL_MLDSA_INVALID for an invalid input or signing
+ *         failure, SHARKSSL_MLDSA_NO_MEMORY for workspace allocation failure,
+ *         or SHARKSSL_MLDSA_RNG_FAILURE if the RNG fails.
+ */
+SHARKSSL_API int sharkssl_mldsa_sign_private(U8 *signature, size_t signatureCapacity,
+                                             const U8 *privateKey, size_t privateKeyLen,
+                                             const U8 *publicKey, size_t publicKeyLen,
+                                             const U8 *message, size_t messageLen,
+                                             const U8 *context, size_t contextLen);
+/** Derive a raw ML-DSA-44 public key from a 32-byte seed.
+ * \ingroup RayCryptoApi
+ * \param[out] publicKey Caller-owned buffer for the raw public key.
+ * \param publicKeyCapacity Buffer size in bytes, at least the public key size for this parameter set.
+ * \param seed Private seed bytes.
+ * \param seedLen Seed length in bytes, exactly 32.
+ * \return 0 on success, SHARKSSL_MLDSA_INVALID for invalid input or
+ *         SHARKSSL_MLDSA_NO_MEMORY if the workspace allocation fails.
+ * \see \ref shark_pqc_mldsa
+ */
+SHARKSSL_API int sharkssl_mldsa44_public_from_seed(U8 *publicKey, size_t publicKeyCapacity, const U8 *seed, size_t seedLen);
+
+/** Derive a raw ML-DSA-65 public key from a 32-byte seed.
+ * \ingroup RayCryptoApi
+ * \copydetails sharkssl_mldsa44_public_from_seed
+ */
+SHARKSSL_API int sharkssl_mldsa65_public_from_seed(U8 *publicKey, size_t publicKeyCapacity, const U8 *seed, size_t seedLen);
+
+/** Derive a raw ML-DSA-87 public key from a 32-byte seed.
+ * \ingroup RayCryptoApi
+ * \copydetails sharkssl_mldsa44_public_from_seed
+ */
+SHARKSSL_API int sharkssl_mldsa87_public_from_seed(U8 *publicKey, size_t publicKeyCapacity, const U8 *seed, size_t seedLen);
+
+/** Create a hedged pure ML-DSA-44 signature from a 32-byte seed.
+ * \ingroup RayCryptoApi
+ * Initialize the native RNG before signing.
+ * \param[out] signature Caller-owned buffer for the raw signature.
+ * \param signatureCapacity Buffer size in bytes, at least the signature size for this parameter set.
+ * \param seed Private seed bytes.
+ * \param seedLen Seed length in bytes, exactly 32.
+ * \param publicKey Raw public key. Signing checks that it matches the seed.
+ * \param publicKeyLen Exact public key size in bytes for this parameter set.
+ * \param message Original message bytes. May be NULL for an empty message.
+ * \param messageLen Message length in bytes.
+ * \param context Application context bytes. May be NULL when contextLen is zero.
+ * \param contextLen Context length in bytes, from 0 through 255.
+ * \return 0 on success, SHARKSSL_MLDSA_INVALID for an invalid input or signing
+ *         failure, SHARKSSL_MLDSA_NO_MEMORY for workspace allocation failure,
+ *         or SHARKSSL_MLDSA_RNG_FAILURE if the RNG fails.
+ * \see \ref shark_pqc_mldsa
+ */
+SHARKSSL_API int sharkssl_mldsa44_sign_seed(U8 *signature, size_t signatureCapacity,
+                                            const U8 *seed, size_t seedLen,
+                                            const U8 *publicKey, size_t publicKeyLen,
+                                            const U8 *message, size_t messageLen,
+                                            const U8 *context, size_t contextLen);
+
+/** Create a hedged pure ML-DSA-65 signature from a 32-byte seed.
+ * \ingroup RayCryptoApi
+ * \copydetails sharkssl_mldsa44_sign_seed
+ */
+SHARKSSL_API int sharkssl_mldsa65_sign_seed(U8 *signature, size_t signatureCapacity,
+                                            const U8 *seed, size_t seedLen,
+                                            const U8 *publicKey, size_t publicKeyLen,
+                                            const U8 *message, size_t messageLen,
+                                            const U8 *context, size_t contextLen);
+
+/** Create a hedged pure ML-DSA-87 signature from a 32-byte seed.
+ * \ingroup RayCryptoApi
+ * \copydetails sharkssl_mldsa44_sign_seed
+ */
+SHARKSSL_API int sharkssl_mldsa87_sign_seed(U8 *signature, size_t signatureCapacity,
+                                            const U8 *seed, size_t seedLen,
+                                            const U8 *publicKey, size_t publicKeyLen,
+                                            const U8 *message, size_t messageLen,
+                                            const U8 *context, size_t contextLen);
+#endif  /* SHARKSSL_ENABLE_MLDSA_SIGN */
+
+/** The public key must remain available and unchanged until verification finishes. */
+typedef struct SharkSslMldsa65VerifyCtx
+{
+   SharkSslKeccak sponge;
+   const U8 *publicKey;
+} SharkSslMldsa65VerifyCtx;
+
+/** Pure ML-DSA verification selects the parameter set from the raw public key length.
+ * Keep the key unchanged from start through finish. Only finish allocates working memory.
+ */
+typedef struct SharkSslMldsaVerifyCtx
+{
+   SharkSslMldsa65VerifyCtx message;
+   size_t publicKeyLen;
+} SharkSslMldsaVerifyCtx;
+
+/** Start pure ML-DSA verification. The public key length selects the parameter set.
+ * \ingroup RayCryptoApi
+ * \param[out] ctx Caller-owned verification state.
+ * \param publicKey Trusted raw public key. Keep these bytes valid and unchanged through finish.
+ * \param publicKeyLen Exact raw public key size in bytes for the selected parameter set.
+ * \param context Signer's application context. May be NULL when contextLen is zero.
+ * \param contextLen Context length in bytes, from 0 through 255.
+ * \return 0 when ready to accept message bytes, or SHARKSSL_MLDSA_INVALID for invalid input.
+ */
+SHARKSSL_API int sharkssl_mldsa_verify_start(SharkSslMldsaVerifyCtx *ctx, const U8 *publicKey, size_t publicKeyLen,
+                                             const U8 *context, size_t contextLen);
+/** Append message bytes to an active pure ML-DSA verification.
+ * \ingroup RayCryptoApi
+ * \param[in,out] ctx Verification state after a successful start.
+ * \param message Next consecutive chunk of the original message. May be NULL for an empty chunk.
+ * \param messageLen Number of bytes in this chunk.
+ * \return 0 when the chunk was absorbed, or SHARKSSL_MLDSA_INVALID for invalid input.
+ */
+SHARKSSL_API int sharkssl_mldsa_verify_update(SharkSslMldsaVerifyCtx *ctx, const U8 *message, size_t messageLen);
+/** Check a pure ML-DSA signature after the final message chunk.
+ * \ingroup RayCryptoApi
+ * \param[in,out] ctx Active state after the complete message has been supplied.
+ * \param signature Raw signature from the signer.
+ * \param signatureLen Exact signature size in bytes for the selected parameter set.
+ * \return 0 for a valid signature, SHARKSSL_MLDSA_INVALID for invalid input or
+ *         signature, or SHARKSSL_MLDSA_NO_MEMORY if the verification workspace
+ *         cannot be allocated. Start a new verification before reusing the state.
+ */
+SHARKSSL_API int sharkssl_mldsa_verify_finish(SharkSslMldsaVerifyCtx *ctx, const U8 *signature, size_t signatureLen);
+/** Verify a pure ML-DSA-44, ML-DSA-65 or ML-DSA-87 signature in one call.
+ * \ingroup RayCryptoApi
+ * \param publicKey Trusted raw public key. Its length selects the parameter set.
+ * \param publicKeyLen Public key length in bytes (1312, 1952 or 2592).
+ * \param signature Raw signature from the signer.
+ * \param signatureLen Signature length in bytes (2420, 3309 or 4627, respectively).
+ * \param message Original message bytes. May be NULL for an empty message.
+ * \param messageLen Message length in bytes.
+ * \param context Signer's application context. May be NULL when contextLen is zero.
+ * \param contextLen Context length in bytes, from 0 through 255.
+ * \return 0 for a valid signature, SHARKSSL_MLDSA_INVALID for invalid input or
+ *         signature, or SHARKSSL_MLDSA_NO_MEMORY on workspace allocation failure.
+ */
+SHARKSSL_API int sharkssl_mldsa_verify(const U8 *publicKey, size_t publicKeyLen, const U8 *signature,
+                                       size_t signatureLen, const U8 *message, size_t messageLen,
+                                       const U8 *context, size_t contextLen);
+
+/** Start ML-DSA-65 verification with a 1952-byte public key.
+ * \ingroup RayCryptoApi
+ * \copydetails sharkssl_mldsa_verify_start
+ */
+SHARKSSL_API int sharkssl_mldsa65_verify_start(SharkSslMldsa65VerifyCtx *ctx, const U8 *publicKey, size_t publicKeyLen,
+                                               const U8 *context, size_t contextLen);
+/** Append message bytes to an active ML-DSA-65 verification.
+ * \ingroup RayCryptoApi
+ * \copydetails sharkssl_mldsa_verify_update
+ */
+SHARKSSL_API int sharkssl_mldsa65_verify_update(SharkSslMldsa65VerifyCtx *ctx, const U8 *message, size_t messageLen);
+/** Check a 3309-byte ML-DSA-65 signature after the final message chunk.
+ * \ingroup RayCryptoApi
+ * \copydetails sharkssl_mldsa_verify_finish
+ */
+SHARKSSL_API int sharkssl_mldsa65_verify_finish(SharkSslMldsa65VerifyCtx *ctx, const U8 *signature, size_t signatureLen);
+
+/** Verify a pure ML-DSA-65 signature as defined by FIPS 204.
+ * \ingroup RayCryptoApi
+ * Requires SHARKSSL_USE_MLDSA. Pass the original message, not a prehash.
+ * The context must match the signer's context. All input buffers are borrowed
+ * for this synchronous call and are not modified. The function allocates and
+ * releases its workspace internally; it does not retain any input pointer.
+ * See \ref SharkSslPqc for build requirements and the distinction between
+ * signature verification and post-quantum TLS key agreement.
+ * \param publicKey const U8 *; required raw ML-DSA-65 public key, not DER.
+ * \param publicKeyLen size_t; exactly SHARKSSL_MLDSA65_PUBLIC_KEY_LEN (1952) bytes.
+ * \param signature const U8 *; required raw signature, not DER.
+ * \param signatureLen size_t; exactly SHARKSSL_MLDSA65_SIGNATURE_LEN (3309) bytes.
+ * \param message const U8 *; message bytes; NULL is allowed when messageLen is 0.
+ * \param messageLen size_t; message length in bytes; 0 is allowed.
+ * \param context const U8 *; context bytes; NULL is allowed when contextLen is 0.
+ * \param contextLen size_t; context length in bytes, from 0 through
+ * SHARKSSL_MLDSA_CONTEXT_MAX_LEN (255).
+ * \return int; 0 for a valid signature, SHARKSSL_MLDSA_INVALID for invalid
+ * input or signature, or SHARKSSL_MLDSA_NO_MEMORY on allocation failure.
+ */
+SHARKSSL_API int sharkssl_mldsa65_verify(const U8 *publicKey, size_t publicKeyLen, const U8 *signature,
+                                         size_t signatureLen, const U8 *message, size_t messageLen,
+                                         const U8 *context, size_t contextLen);
+#endif
+
 /* SharkSslCrypto.c */
 #if SHARKSSL_PSA_CONSUMER
 /**
+ * \ingroup SharkSslPsaConsumerApi
  * Initialize the selected PSA Crypto provider. Complete any platform-specific
  * hardware or storage setup before calling this function. Entropy is managed
- * by the provider. Returns zero on success, -1 on initialization failure.
+ * by the provider.
+ * \return int; zero on success, -1 on initialization failure.
  */
 SHARKSSL_API int sharkssl_entropy(void);
 #endif
@@ -515,6 +768,26 @@ SHARKSSL_API int   sharkssl_sha512(const U8*, U32, U8*);
 */
 SHARKSSL_API int SharkSslHMACCtx_constructor(SharkSslHMACCtx *ctx, U8 hashID, const U8 *key, U16 keyLen);
 
+#if SHARKSSL_PSA_CONSUMER
+/**
+ * Initialize an HMAC context using a caller-owned PSA key.
+ * The key must permit signing with the HMAC algorithm for hashID. Keep the
+ * key valid until finish or destructor closes the operation.
+ */
+SHARKSSL_API int SharkSslHMACCtx_constructorPSA(SharkSslHMACCtx *o, psa_key_id_t key, U8 hashID);
+
+/** Begin multipart HMAC verification with a caller-owned PSA key.
+ * The key must permit PSA_KEY_USAGE_VERIFY_MESSAGE for the selected HMAC.
+ * Keep it valid until verifyFinish or destructor closes the operation.
+ */
+SHARKSSL_API int SharkSslHMACCtx_verifySetupPSA(SharkSslHMACCtx *ctx, psa_key_id_t key, U8 hashID);
+
+/** Verify a full-length HMAC in the provider and close the operation.
+ * Returns 0 on a match, or -1 on verification or cleanup failure.
+ */
+SHARKSSL_API int SharkSslHMACCtx_verifyFinish(SharkSslHMACCtx *ctx, const U8 *mac, U16 macLen);
+#endif
+
 /** append
     \ingroup RayCryptoHMAC
 */
@@ -573,6 +846,7 @@ SHARKSSL_API int   sharkssl_poly1305(const U8 *data, U32 len, U8 *digest, const 
 #endif
 
 #if SHARKSSL_USE_CHACHA20
+#if ((!SHARKSSL_PSA_CONSUMER_STANDALONE_CHACHA20) || defined(PSA_ALG_STREAM_CIPHER))
 #if SHARKSSL_PSA_CONSUMER_STANDALONE_CHACHA20
 #define SHARKSSL_CHACHA_API_STATUS int
 #else
@@ -589,6 +863,10 @@ SHARKSSL_API SHARKSSL_CHACHA_API_STATUS SharkSslChaChaCtx_constructor(SharkSslCh
                                                                       const U8 *key, U8 keyLen);
 
 #if SHARKSSL_PSA_CONSUMER_STANDALONE_CHACHA20
+/** Initialize with a caller-owned ChaCha20 key that permits PSA stream encryption.
+ * Keep the key valid until the context is destroyed. The caller destroys it.
+ */
+SHARKSSL_API int SharkSslChaChaCtx_constructorPSA(SharkSslChaChaCtx *ctx, psa_key_id_t key);
 SHARKSSL_API int SharkSslChaChaCtx_destructor(SharkSslChaChaCtx *ctx);
 #else
 #define SharkSslChaChaCtx_destructor(ctx) sharkssl_clear(ctx, sizeof(SharkSslChaChaCtx))
@@ -608,11 +886,19 @@ SHARKSSL_API SHARKSSL_CHACHA_API_STATUS SharkSslChaChaCtx_setIV(SharkSslChaChaCt
 SHARKSSL_API SHARKSSL_CHACHA_API_STATUS SharkSslChaChaCtx_crypt(
    SharkSslChaChaCtx *ctx, const U8 *input, U8 *output, U32 len);
 #undef SHARKSSL_CHACHA_API_STATUS
+#endif
 #if SHARKSSL_PSA_CONSUMER_STANDALONE_CHACHA20
 SHARKSSL_API int sharkssl_chacha20poly1305_encrypt(const U8 key[32], const U8 nonce[12],
                                                    const U8 *aad, const U8 *input, U8 *output, U8 tag[16], U32 len, U16 aadLen);
 SHARKSSL_API int sharkssl_chacha20poly1305_decrypt(const U8 key[32], const U8 nonce[12],
                                                    const U8 *aad, const U8 *input, const U8 tag[16], U8 *output, U32 len, U16 aadLen);
+
+/** Encrypt with a caller-owned PSA ChaCha20-Poly1305 key. Use a unique nonce for each message. */
+SHARKSSL_API int sharkssl_chacha20poly1305_encryptPSA(psa_key_id_t key, const U8 nonce[12],
+                                                      const U8 *aad, const U8 *input, U8 *output, U8 tag[16], U32 len, U16 aadLen);
+/** Decrypt and authenticate with a caller-owned PSA ChaCha20-Poly1305 key. */
+SHARKSSL_API int sharkssl_chacha20poly1305_decryptPSA(psa_key_id_t key, const U8 nonce[12],
+                                                      const U8 *aad, const U8 *input, const U8 tag[16], U8 *output, U32 len, U16 aadLen);
 #endif
 #endif
 
@@ -634,6 +920,15 @@ SHARKSSL_API int sharkssl_chacha20poly1305_decrypt(const U8 key[32], const U8 no
 SHARKSSL_API SHARKSSL_AES_API_STATUS SharkSslAesCtx_constructor(SharkSslAesCtx *ctx,
                                                                 SharkSslAesCtx_Type type,
                                                                 const U8 *key, U8 keyLen);
+#if SHARKSSL_PSA_CONSUMER_STANDALONE_AES
+/** Initialize with a borrowed PSA AES key of an enabled size.
+ * The caller keeps the key valid for the lifetime of the context and destroys
+ * it when finished. The provider enforces the key policy on each operation.
+ * SharkSslAesCtx_ctr_mode uses AES-ECB encryption for its counter blocks.
+ * Returns 0 on success or -1 if the key cannot be used to initialize the context.
+ */
+SHARKSSL_API int SharkSslAesCtx_constructorPSA(SharkSslAesCtx *ctx, psa_key_id_t key);
+#endif
 #define SharkSslAesCtx_destructor(ctx) sharkssl_clear(ctx, sizeof(SharkSslAesCtx))
 
 #if (!SHARKSSL_DISABLE_AES_ECB_DECRYPT)
@@ -647,6 +942,43 @@ SHARKSSL_API SHARKSSL_AES_API_STATUS SharkSslAesCtx_decrypt(SharkSslAesCtx *ctx,
     \ingroup RayCryptoAES
 */
 SHARKSSL_API SHARKSSL_AES_API_STATUS SharkSslAesCtx_encrypt(SharkSslAesCtx *ctx, U8 input[16], U8 output[16]);
+
+#if (SHARKSSL_ENABLE_AES_CMAC && (!SHARKSSL_PSA_CONSUMER)) || defined(__DOXYGEN__)
+/** \ingroup RayCryptoAES
+ * Start a message with a native AES key. The context stores the expanded key.
+ * \param[out] o Caller-owned context to initialize. A failed call clears it
+ *               when the pointer is non-NULL.
+ * \param[in] key Key bytes. The caller may release the key after this call.
+ * \param[in] keyLen Key length in bytes. Use 16, 24 or 32 for an AES key size
+ *                   enabled in this build.
+ * \return 0 on success or -1 for a NULL context, NULL key or unsupported length.
+ */
+SHARKSSL_API int SharkSslAesCmacCtx_constructor(SharkSslAesCmacCtx *o, const U8 *key, U8 keyLen);
+
+/** \ingroup RayCryptoAES
+ * Append the next part of the message. Call this function for each chunk,
+ * in message order.
+ * \param[in,out] o Initialized CMAC context.
+ * \param[in] data Message bytes. May be NULL when len is zero.
+ * \param[in] len Number of bytes to append. Zero leaves the context unchanged.
+ */
+SHARKSSL_API void SharkSslAesCmacCtx_append(SharkSslAesCmacCtx *o, const U8 *data, size_t len);
+
+/** \ingroup RayCryptoAES
+ * Write the tag for all bytes appended so far. To authenticate an empty
+ * message, call this function immediately after initialization.
+ * \param[in] o Initialized CMAC context. It retains the message state.
+ * \param[out] mac Caller-owned output buffer of at least 16 bytes, separate
+ *                 from the context. Receives the full authentication tag.
+ */
+SHARKSSL_API void SharkSslAesCmacCtx_finish(SharkSslAesCmacCtx *o, U8 mac[SHARKSSL_AES_BLOCK_LEN]);
+
+/** \ingroup RayCryptoAES
+ * Clear the key schedule and buffered message data.
+ * \param[in,out] o Caller-owned CMAC context to clear.
+ */
+#define SharkSslAesCmacCtx_destructor(o) sharkssl_clear((o), sizeof(SharkSslAesCmacCtx))
+#endif
 
 #if SHARKSSL_ENABLE_AES_CBC
 /** Encrypt
@@ -689,6 +1021,10 @@ SHARKSSL_API SHARKSSL_AES_API_STATUS SharkSslAesCtx_ctr_mode(SharkSslAesCtx *ctx
 SHARKSSL_API SHARKSSL_AES_API_STATUS SharkSslAesGcmCtx_constructor(SharkSslAesGcmCtx *ctx,
                                                                    const U8 *key, U8 keyLen);
 
+#if SHARKSSL_PSA_CONSUMER_STANDALONE_AES
+/** Initialize AES-GCM with a borrowed PSA key. See SharkSslAesCtx_constructorPSA. */
+SHARKSSL_API int SharkSslAesGcmCtx_constructorPSA(SharkSslAesGcmCtx *ctx, psa_key_id_t key);
+#endif
 #define SharkSslAesGcmCtx_destructor(ctx) sharkssl_clear(ctx, sizeof(SharkSslAesGcmCtx))
 
 /** Encrypt and authenticate one complete message.
@@ -753,6 +1089,12 @@ SHARKSSL_API int   SharkSslAesGcmCtx_decrypt(SharkSslAesGcmCtx *ctx,
 SHARKSSL_API SHARKSSL_AES_API_STATUS SharkSslAesCcmCtx_constructor(SharkSslAesCcmCtx *ctx,
                                                                    const U8 *key, U8 keyLen, U8 tagLen);
 
+#if SHARKSSL_PSA_CONSUMER_STANDALONE_AES
+/** Initialize AES-CCM with a borrowed PSA key and an 8- or 16-byte tag.
+ * See SharkSslAesCtx_constructorPSA for key ownership and policy.
+ */
+SHARKSSL_API int SharkSslAesCcmCtx_constructorPSA(SharkSslAesCcmCtx *ctx, psa_key_id_t key, U8 tagLen);
+#endif
 #define SharkSslAesCcmCtx_destructor(ctx) sharkssl_clear(ctx, sizeof(SharkSslAesCcmCtx))
 
 /** Encrypt

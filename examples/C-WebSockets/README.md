@@ -9,42 +9,55 @@ uses the [Barracuda Embedded Web Server (BWS) WebSocket API](https://realtimelog
 The supplied Linux and Windows projects compile `src/BWS.c`. You can also
 use the example in a Barracuda App Server (BAS) application that compiles
 `src/BAS.c`; compile only one of those libraries. For application logic in
-Lua, see the [BAS Lua WebSocket API](https://realtimelogic.com/ba/doc/?url=SockLib.html#WebSockets)
+Lua, see the [BAS Lua WebSocket API](https://realtimelogic.com/ba/doc/en/lua/SockLib.html#WebSockets)
 and [interactive tutorials](https://tutorial.realtimelogic.com/).
 
-## How to compile and run the WebSocket chat example
+<a id="how-to-compile-and-run-the-websocket-chat-example"></a>
+
+## Try the chat
 
 Build on your computer first, then adapt the startup and porting layers
 for your device.
 
-1. [Compile the example](#how-to-compile-the-c-code) and start the server.
-2. Open the server address shown in its startup output in two browser windows.
+1. [Build the server](#build-the-server) and start it.
+2. Read the HTTP port in the startup output. Open `http://localhost:<port>/` in two browser windows on the same computer.
 3. Enter a message in the text box at the bottom of either window.
 4. Drop a JPEG image of at most 65,535 bytes into either window.
 
-Messages and images appear in all connected clients. Text uses WebSocket
-text frames; JPEGs use binary frames. The size limit is `0xFFFF` bytes.
+Messages and images appear in both windows. The client sends messages as WebSocket text frames and JPEGs as binary frames.
 
 ![Host Build](HostBuild.gif)
 
-## How to compile the C code
+<a id="how-to-compile-the-c-code"></a>
+
+## Build the server
 
 ### Linux
 
-Install GCC, G++, and Make, then run:
+With GCC, G++, and Make installed, run these commands from the repository root.
 
 ```sh
-# Clone the repository and build the chat example.
-git clone https://github.com/RealTimeLogic/BAS.git
-cd BAS/examples/C-WebSockets/
+cd examples/C-WebSockets
 make
 ./ChatServer
 ```
 
 ### Windows
 
-Open `examples/C-WebSockets/VcMake/example.sln` in Visual Studio, build,
-and run the project.
+For a first run, open [VcMake/example.sln](VcMake/example.sln) in Visual Studio,
+select `Debug|Win32`, and run the project. This configuration reads the
+browser files from [html](html), so you can edit them and reload the page.
+
+The `Release|Win32` configuration embeds the same files. With `zip.exe` and
+`bin2c.exe` on your path, run these commands in Command Prompt from
+`examples\C-WebSockets`, then build the Release configuration in Visual Studio.
+
+```bat
+if not exist obj\release mkdir obj\release
+BuildZip.bat
+```
+
+The project compiles the generated `obj\release\html.zip.c` into the executable.
 
 ### RTOS
 
@@ -109,21 +122,11 @@ bin2c -z getZipReader html.zip html.zip.c
 
 Add `html.zip.c` to the device build and leave `BAIO_DISK` undefined.
 
-### Ready-to-run RTOS build
-
-The [SharkSSL ESP32 IDE](https://realtimelogic.com/downloads/sharkssl/ESP32/)
-includes this chat example. The animation shows building and uploading it,
-then opening the chat server in a browser.
-
-![ESP32 C++ WebSocket Example](https://realtimelogic.com/images/BWSChatServerESP32.gif)
-
 ## Random-generator initialization
 
-
-The native example calls the shared `HostInit/ExampleRng.h` helper before
-creating server objects. This is a platform-neutral demonstration: hashing an
-address into a 48-byte seed does not create entropy. Replace it with a checked
-`sharkssl_entropyEx` call using at least 48 bytes from a secure platform source
-before production TLS or authentication. Later native reseeds require at
-least 32 bytes. A PSA build must initialize its provider first; the helper
-uses the PSA-only no-argument initializer instead of injecting a seed.
+The [example RNG helper](../HostInit/ExampleRng.h) uses a predictable seed
+for native SharkSSL. For production TLS or authentication, call
+`sharkssl_entropyEx` with at least 48 bytes from a secure platform source
+and check the result. Later native reseeds require at least 32 fresh bytes.
+In a PSA Crypto build, the helper calls the provider's no-argument
+initializer. Configure a secure entropy source in that provider.

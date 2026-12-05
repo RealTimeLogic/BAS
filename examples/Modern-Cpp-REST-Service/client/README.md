@@ -1,21 +1,21 @@
 # Device console for the C++ REST example
 
 This Svelte application lets you try the [native REST service](../README.md)
-from a browser. It displays server health, exercises simulated device and
-GPIO operations, and tests request inspection, streaming, and concurrency.
+from a browser. It displays server health, lets you set a simulated output
+pin, and shows how the API handles streaming and concurrent requests.
 
-To use the prebuilt console, follow the parent README's release-build
-instructions. The steps below are for editing the interface. They require
+To use the prebuilt console, follow the [native release build](../README.md#build-and-run).
+To edit the interface, install
 Node.js 20.19 or newer in the 20.x series, or Node.js 22.12 or newer, plus npm.
 
 ## Develop against the native server
 
-Start the native example on port 9357. In a second terminal, run these
-commands from this `client` directory:
+Start the native example and open [its health endpoint](http://127.0.0.1:9357/api/health).
+Once it returns `{"status":"ok"}`, open a second terminal in this `client`
+directory and start the development server.
 
 ```sh
-# Install dependencies and start Vite's development server.
-npm install
+npm ci
 npm run dev
 ```
 
@@ -47,15 +47,14 @@ npm run build
 npm run preview
 ```
 
-The build writes HTML, CSS, and JavaScript to `dist/`, which is excluded
-from Git. API requests use `/api` on the same origin as the page. The
-preview serves the assets; use the native server for a deployed console.
+The build writes HTML, CSS, and JavaScript to `dist/`. Open the
+[local preview](http://127.0.0.1:4173) to see the result. When you deploy
+the console, serve those files and the native `/api` routes from the same origin.
 
 To include your changes in the native executable, follow
 [Committed embedded UI](../README.md#committed-embedded-ui). For another
 BAS/BWS application, serve the assets from an embedded ZIP or a filesystem
 through `HttpResRdr`.
 
-The interface uses local CSS and SVG icons, with no external font or image
-requests. Its charcoal background, green controls, and yellow highlights
-keep status and actions visible on the device console.
+The console includes its own CSS and icons, so the browser can load the
+interface directly from the device while offline from the internet.

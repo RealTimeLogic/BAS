@@ -1,39 +1,39 @@
 /*
- *     ____             _________                __                _     
+ *     ____             _________                __                _
  *    / __ \___  ____ _/ /_  __(_)___ ___  ___  / /   ____  ____ _(_)____
  *   / /_/ / _ \/ __ `/ / / / / / __ `__ \/ _ \/ /   / __ \/ __ `/ / ___/
- *  / _, _/  __/ /_/ / / / / / / / / / / /  __/ /___/ /_/ / /_/ / / /__  
- * /_/ |_|\___/\__,_/_/ /_/ /_/_/ /_/ /_/\___/_____/\____/\__, /_/\___/  
- *                                                       /____/          
+ *  / _, _/  __/ /_/ / / / / / / / / / / /  __/ /___/ /_/ / /_/ / / /__
+ * /_/ |_|\___/\__,_/_/ /_/ /_/_/ /_/ /_/\___/_____/\____/\__, /_/\___/
+ *                                                       /____/
  *
- *                  Barracuda Embedded Web-Server
- *
+ *                 Barracuda Embedded Web-Server
  ****************************************************************************
- *                            HEADER
+ *   PROGRAM MODULE
  *
- *   $Id: GenPrimT.h 6657 2026-10-28 18:19:39Z wini $
+ *   $Id: GenPrimT.h 7038 2026-11-30 20:47:21Z wini $
  *
- *   COPYRIGHT:  Real Time Logic, 2004 - 2026
+ *   COPYRIGHT:  Real Time Logic LLC, 2004 - 2026
  *
  *   This software is copyrighted by and is the sole property of Real
  *   Time Logic LLC.  All rights, title, ownership, or other interests in
- *   the software remain the property of Real Time Logic LLC.  This
+ *   the software remain the property of Real Time Logic LLC. This
  *   software may only be used in accordance with the terms and
  *   conditions stipulated in the corresponding license agreement under
- *   which the software has been supplied.  Any unauthorized use,
+ *   which the software has been supplied. Any unauthorized use,
  *   duplication, transmission, distribution, or disclosure of this
  *   software is expressly forbidden.
- *                                                                        
+ *
  *   This Copyright notice may not be removed or modified without prior
  *   written consent of Real Time Logic LLC.
- *                                                                         
+ *
  *   Real Time Logic LLC. reserves the right to modify this software
  *   without notice.
  *
- *               http://www.realtimelogic.com
+ *               https://realtimelogic.com
  ****************************************************************************
- *
- *
+ */
+
+/*
  *              Do not directly include this file!!!
  *  This header file contains Generic Primitive Type definitions.
  *  The header file is included by the architecture dependent header file
@@ -88,12 +88,14 @@ typedef int16_t S16;
 typedef int32_t S32;
 /** Signed 64-bit integer. */
 typedef int64_t S64;
+#ifndef BA_PORT_HAS_U8_U16_U32
 /** Unsigned 8-bit integer. */
 typedef uint8_t  U8;
 /** Unsigned 16-bit integer. */
 typedef uint16_t U16;
 /** Unsigned 32-bit integer. */
 typedef uint32_t U32;
+#endif
 /** Unsigned 64-bit integer. */
 typedef uint64_t U64;
 

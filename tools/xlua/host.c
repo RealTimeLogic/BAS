@@ -10,7 +10,7 @@
  ****************************************************************************
  *   PROGRAM MODULE
  *
- *   $Id: host.c 7073 2026-12-03 03:25:01Z wini $
+ *   $Id: host.c 7080 2026-12-03 19:45:48Z wini $
  *
  *   COPYRIGHT:  Real Time Logic LLC, 2026
  *
@@ -33,7 +33,8 @@
  ****************************************************************************
  */
 
-/* Standalone xlua host. The CLI owns the mutex except while waiting for input. */
+/* Start and stop the BAS services behind xlua. Scripts open their own listeners.
+ * The interpreter holds the dispatcher mutex while running Lua. */
 #include <barracuda.h>
 #include <SharkSslCrypto.h>
 #include <stdio.h>
@@ -92,7 +93,8 @@ static void dispatch(Thread* self)
    ThreadMutex_release(&mutex);
 }
 
-/* The prompt string remains anchored on the CLI's Lua stack. */
+/* Print the prompt and release the dispatcher mutex while stdin blocks. The
+ * Lua stack keeps the prompt alive until the read returns. */
 char* xluaReadLine(char* buffer, int capacity, const char* prompt)
 {
    char* result;
@@ -191,7 +193,8 @@ static int seedHost(void)
    return status;
 }
 
-/* Early failure terminates this CLI process before any user script runs. */
+/* Create the Lua state, mount its resources and start the dispatcher. Return
+ * the state with the dispatcher mutex held, or NULL on startup failure. */
 lua_State* xluaOpen(void)
 {
    BaLua_param p = {0};
@@ -297,7 +300,8 @@ lua_State* xluaOpen(void)
    return L;
 }
 
-/* Stop dispatch, wait for workers, and finalize Lua while the native owners live. */
+/* Called by the console thread with the mutex held. Stop dispatch and join
+ * workers before closing Lua so finalizers can still use the native objects. */
 void xluaClose(lua_State* L)
 {
    stopping = 1;

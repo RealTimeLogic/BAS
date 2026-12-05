@@ -1,3 +1,4 @@
+# Copyright (c) Real Time Logic LLC, 2026.
 # GNU Make build for the BAS command-line interpreter.
 # See tools/xlua/README.md for prerequisites, plugins and cross builds.
 .DEFAULT_GOAL := all
@@ -110,6 +111,8 @@ endif
 includes += $(root)/inc/arch/$(port) $(root)/inc/arch/NET/$(netinc) $(ODIR)
 
 ifneq ($(wildcard $(root)/amalgamation/BAS.c),)
+sharkssl_make_dir := $(root)/examples/MakoServer/make
+SHARKSSL_CRYPTO_DIR := $(root)/src/plugins/SharkSSL/src/crypto
 sources += $(root)/amalgamation/BAS.c
 sqlwrap := $(root)/xrc/sql
 opcua := $(wildcard $(root)/xrc/lua/opcua/opcua_ns0_full.c)
@@ -120,6 +123,10 @@ ifeq ($(XLUA_MODULE_INTERFACE),1)
 includes += $(root)/examples/MakoServer/src/lua/internal
 endif
 else
+sharkssl_make_dir := $(root)
+SHARKSSL_CRYPTO_DIR := $(root)/src/crypto
+# Desktop backends shipped in the public package.
+SHARKSSL_BACKENDS := X64_GCC ARM64_GCC X86_MSVC X64_MSVC
 sources += $(root)/src/BAS.c $(root)/src/arch/$(port)/ThreadLib.c \
            $(root)/src/arch/NET/$(dispatcher)/SoDisp.c $(root)/src/DiskIo/$(disk)/BaFile.c
 sqlwrap := $(root)/src
@@ -130,7 +137,9 @@ sources += $(root)/src/arch/NET/BamDNS-Sock.c
 endif
 
 # A plugin's sources and companion VM modules always use the same selection.
+# Look for the plugin marker only when a source directory is configured.
 present = $(if $(strip $(1)),$(wildcard $(1)/$(2)))
+# Print each plugin decision when Make reads the build configuration.
 report = $(info $(if $(1),Including,Excluding) $(2))
 lpeg := $(if $(call present,$(LPEGDIR),lpcode.c),$(LPEGDIR))
 protobuf := $(if $(call present,$(PROTOBUFDIR),pb.c),$(PROTOBUFDIR))
@@ -186,40 +195,58 @@ defines += XLUA_OPEN_BINDINGS=$(XLUA_OPEN_BINDINGS)
 endif
 sources += $(XLUA_CUSTOM_SOURCES)
 
-objects := $(addprefix $(ODIR)/,$(addsuffix $(ext),$(basename $(notdir $(sources)))))
-ifneq ($(words $(objects)),$(words $(sort $(objects))))
-$(error Each xlua source must have a distinct filename)
-endif
-prefix := $(if $(filter Windows,$(XLUA_TARGET)),/,-)
-flags := $(options) $(addprefix $(prefix)D,$(defines)) $(addprefix $(prefix)I,$(includes)) $(CPPFLAGS) $(CFLAGS)
-# Changing compiler, options or plugin paths invalidates previous objects.
-export XLUA_BUILD_CONFIG := $(CC) | $(flags) | $(linkopts) $(LDFLAGS) $(libs) $(LDLIBS) | $(sources)
-config := $(ODIR)/config.txt
-vmconfig := $(ODIR)/resources.txt
-
 # Prefer the SDK's native Windows utilities (also shipped alongside make.exe).
 # Standalone public builds can supply the same tools on PATH.
 ifeq ($(host_os),Windows)
-SHELL := $(or $(COMSPEC),cmd.exe)
+SHELL := $(subst \,/,$(or $(COMSPEC),cmd.exe))
 tool_dir := $(firstword $(foreach d,$(root)/bin $(patsubst %/,%,$(dir $(MAKE))) $(subst \,/,$(BAROOT))/bin,$(if $(wildcard $(d)/sed.exe),$(d))))
 tool = $(if $(tool_dir),$(tool_dir)/$(1).exe,$(1))
 cd_dir := cd /d
 make_dir = cmd /d /c "mkdir "$(call winpath,$(1))" 2>nul & if exist "$(call winpath,$(1))\." (exit /b 0) else (exit /b 1)"
+# Convert paths at the point where a cmd.exe built-in receives them.
 winpath = $(subst /,\,$(1))
+# Preserve the destination timestamp when the generated contents match.
 replace = cmd /d /c "fc /b "$(call winpath,$(1))" "$(call winpath,$(2))" >nul 2>&1 && (del /q "$(call winpath,$(1))") || (move /y "$(call winpath,$(1))" "$(call winpath,$(2))" >nul)"
 else
 tool = $(1)
 cd_dir := cd
 make_dir = mkdir -p "$(1)"
+# Preserve the destination timestamp when the generated contents match.
 replace = if cmp -s "$(1)" "$(2)"; then rm -f "$(1)"; else mv -f "$(1)" "$(2)"; fi
 endif
+# GNU Make 3.81 already receives absolute Windows paths in drive-letter form.
 abs_path = $(if $(findstring :/,$(1)),$(1),$(abspath $(1)))
 SED ?= $(call tool,sed)
 ZIP_TOOL ?= $(call tool,zip)
 
+# Give Mako's selector the same target flags used to compile xlua. It adds
+# the selected defines to CFLAGS, C adapters to SOURCE, and rules for assembly.
+prefix := $(if $(filter Windows,$(XLUA_TARGET)),/,-)
+MFT := $(prefix)D
+O := $(ext)
+SHARKSSL_INCLUDE_DIR := $(root)/inc
+override CFLAGS := $(options) $(addprefix $(MFT),$(defines)) $(addprefix $(prefix)I,$(includes)) $(CPPFLAGS) $(CFLAGS)
+include $(sharkssl_make_dir)/SharkSslAsm.mk
+ifeq ($(XLUA_TARGET)-$(SHARKSSL_BACKEND),QNX-X64_GCC)
+# QNX x64 startup objects lack the stack note used by the assembly objects.
+linkopts += -Wl,-z,noexecstack
+endif
+sources += $(addprefix $(SHARKSSL_BACKEND_DIR)/,$(SOURCE))
+c_objects := $(addprefix $(ODIR)/,$(addsuffix $(ext),$(basename $(notdir $(sources)))))
+objects := $(c_objects) $(SHARKSSL_ASM_OBJS)
+ifneq ($(words $(objects)),$(words $(sort $(objects))))
+$(error Each xlua source must have a distinct filename)
+endif
+export XLUA_BUILD_CONFIG := $(CC) | $(CFLAGS) | $(SHARKSSL_MASM) $(SHARKSSL_ASFLAGS) $(SHARKSSL_SELECTED_ASM) | $(linkopts) $(LDFLAGS) $(libs) $(LDLIBS) | $(sources)
+config := $(ODIR)/config.txt
+vmconfig := $(ODIR)/resources.txt
+$(SHARKSSL_STAMP): | $(ODIR)
+$(objects): $(SHARKSSL_STAMP) $(config)
+
 # Native Windows Make 3.81 compares file times in whole seconds. When settings
 # change, explicitly invalidate consumers even if two builds share a timestamp.
 saved_setting = $(if $(wildcard $(1)),$(shell $(call tool,cat) $(1)))
+# cmd.exe writes NAME=value, while the POSIX recipe writes only the value.
 setting_value = $(if $(filter Windows,$(host_os)),$(1)=)$($(1))
 ifneq ($(call saved_setting,$(config)),$(call setting_value,XLUA_BUILD_CONFIG))
 $(config) $(objects) $(program): FORCE
@@ -249,8 +276,8 @@ $(foreach src,$(sources),$(eval $(ODIR)/$(basename $(notdir $(src)))$(ext): $(sr
 source_for_object = $(filter %/$*.c $*.c,$(sources))
 ifeq ($(XLUA_TARGET),Windows)
 # Convert the compiler JSON include list into prerequisites, escaping Make path characters.
-$(objects): $(ODIR)/%.obj: $(config) $(root)/xlua.mk
-	$(CC) $(flags) /sourceDependencies "$@.json" /c "$(source_for_object)" /Fo"$@"
+$(c_objects): $(ODIR)/%.obj: $(root)/xlua.mk
+	$(CC) $(CFLAGS) /sourceDependencies "$@.json" /c "$(source_for_object)" /Fo"$@"
 	@"$(SED)" -n -e "/\x22Includes\x22: *\[/,/^ *\]/{" \
 	    -e "s|^ *\x22\(.*\)\x22,* *$$|\1|" -e "t header" -e "b" -e ":header" \
 	    -e "s|\\\\|/|g" -e "s/ /\\ /g" -e "s/#/\\#/g" -e "s/[$$]/$$$$/g" \
@@ -260,13 +287,13 @@ $(program): $(objects)
 	link /nologo /incremental:no $(if $(filter 1,$(DEBUG)),/debug) $(LDFLAGS) /out:"$@" $(objects) $(libs) $(LDLIBS)
 else
 depflags ?= -MMD -MP -MF "$@.d" -MT "$@"
-$(objects): $(ODIR)/%.o: $(config) $(root)/xlua.mk
-	$(CC) $(flags) $(depflags) -c "$(source_for_object)" -o "$@"
+$(c_objects): $(ODIR)/%.o: $(root)/xlua.mk
+	$(CC) $(CFLAGS) $(depflags) -c "$(source_for_object)" -o "$@"
 
 $(program): $(objects)
 	$(CC) $(linkopts) $(LDFLAGS) -o "$@" $(objects) $(libs) $(LDLIBS)
 endif
--include $(addsuffix .d,$(objects))
+-include $(addsuffix .d,$(c_objects))
 
 # The SDK invokes install only for host tools. Cross builds use all.
 ifneq ($(filter install,$(MAKECMDGOALS)),)

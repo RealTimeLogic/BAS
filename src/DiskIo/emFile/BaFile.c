@@ -6,32 +6,31 @@
  * /_/ |_|\___/\__,_/_/ /_/ /_/_/ /_/ /_/\___/_____/\____/\__, /_/\___/
  *                                                       /____/
  *
- *                  Barracuda Embedded Web-Server
+ *                 Barracuda Embedded Web-Server
  ****************************************************************************
- *            PROGRAM MODULE
+ *   PROGRAM MODULE
  *
- *   $Id: BaFile.c 4914 2021-12-01 18:24:30Z wini $
+ *   $Id: BaFile.c 7038 2026-11-30 20:47:21Z wini $
  *
- *   COPYRIGHT:  Real Time Logic, 2011
+ *   COPYRIGHT:  Real Time Logic LLC, 2011 - 2026
  *
  *   This software is copyrighted by and is the sole property of Real
  *   Time Logic LLC.  All rights, title, ownership, or other interests in
- *   the software remain the property of Real Time Logic LLC.  This
+ *   the software remain the property of Real Time Logic LLC. This
  *   software may only be used in accordance with the terms and
  *   conditions stipulated in the corresponding license agreement under
- *   which the software has been supplied.  Any unauthorized use,
+ *   which the software has been supplied. Any unauthorized use,
  *   duplication, transmission, distribution, or disclosure of this
  *   software is expressly forbidden.
- *                                                                        
+ *
  *   This Copyright notice may not be removed or modified without prior
  *   written consent of Real Time Logic LLC.
- *                                                                         
+ *
  *   Real Time Logic LLC. reserves the right to modify this software
  *   without notice.
  *
- *               http://www.realtimelogic.com
+ *               https://realtimelogic.com
  ****************************************************************************
- *
  */
 
 
@@ -85,26 +84,26 @@ doErr(int err)
    {
       case FS_ERROR_ALLOC:
       case FS_ERROR_NOMEMORY:
-         err = IOINTF_MEM;
+         return IOINTF_MEM;
 
       case FS_ERR_INVALIDPAR:
       case FS_ERR_CMDNOTSUPPORTED:
       case FS_ERROR_ILLEGAL_FORMAT_STRING:
       case FS_ERROR_UNKNOWN_DEVICE:
-         err = IOINTF_INVALIDNAME;
+         return IOINTF_INVALIDNAME;
 
       case FS_ERR_DISKFULL:
-         err = IOINTF_NOSPACE;
+         return IOINTF_NOSPACE;
 
       case FS_ERR_WRITEONLY:
       case FS_ERR_READONLY:
       case FS_ERR_READERROR:
       case FS_ERR_WRITEERROR:
-         err = IOINTF_NOACCESS;
+         return IOINTF_NOACCESS;
 
       #if 0  /* how to implement? */   
       case FS_ERR_FILE_ALREADY_OPENED:
-         err = IOINTF_EXIST; 
+         return IOINTF_EXIST;
       #endif   
 
       default:
@@ -185,7 +184,7 @@ DirIter_constructor(DirIter* o, char* aname)
                        DirIter_stat);
    o->isFirstTime=TRUE;
    o->notFound = FS_FindFirstFile(
-      &o->fileinfo, aname, o->filename, sizeof(&o->filename));
+      &o->fileinfo, aname, o->filename, sizeof(o->filename));
 }
 
 
@@ -253,7 +252,7 @@ DiskRes_close(ResIntfPtr super)
    hndl = ((DiskRes*)super)->fh;
    baFree(super);
    super=0;
-   return FS_FClose(hndl) ? doErr(FS_FError(hndl)) : 0;
+   return FS_FClose(hndl) ? IOINTF_IOERROR : 0;
 }
 
 
@@ -282,15 +281,32 @@ DiskIo_mkAbsPath(DiskIo* o, const char* name, int extraChars, int* status)
 {
    int len;
    char* aptr;
+   const char* scan=name;
+   const char* component=name;
 
-   /* The char \ is not seen as a dir sep by BA, thus a security problem */ 
-   if(strchr(name, '\\'))
+   /* Check the resource name before native path resolution or conversion. */
+   do
    {
-      *status=IOINTF_INVALIDNAME;
-      return 0;
-   }
+      switch(*scan)
+      {
+         case 0:
+         case '/':
+            if(scan-component == 2 && component[0] == '.' && component[1] == '.')
+            {
+               *status=IOINTF_INVALIDNAME;
+               return 0;
+            }
+            component=scan+1;
+            break;
+         case '\\':
+         case ':':
+            *status=IOINTF_INVALIDNAME;
+            return 0;
+      }
+   } while(*scan++);
+
    if(*name == '/') name++;
-   len = strlen(name)+1;
+   len = (int)(scan-name);
    aptr = baMalloc((o->rootPathLen+len+extraChars));
    if(aptr)
    {
@@ -301,6 +317,7 @@ DiskIo_mkAbsPath(DiskIo* o, const char* name, int extraChars, int* status)
       }
       else
          strcpy(aptr, name);
+      *status=0;
       return unix2DosPath(aptr);
    }
    *status=E_MALLOC;
@@ -318,8 +335,8 @@ DiskIo_openDir(IoIntfPtr super, const char* dirname,
    if(ecode) *ecode=0;
 
    IoStat st;
-   if(DiskIo_stat(super, dirname, &st))
-      *status=IOINTF_NOTFOUND;
+   if((*status=DiskIo_stat(super, dirname, &st)) != 0)
+      return 0;
    else if( ! st.isDir )
       *status=IOINTF_EXIST;
    else
@@ -331,8 +348,11 @@ DiskIo_openDir(IoIntfPtr super, const char* dirname,
          if(di)
          {
             int len = strlen(aname)-1;
-            if(len > 0 && aname[len] != '\\')
-               strcat(aname, "\\");
+            if(len >= 0 && aname[len] != FS_DIRECTORY_DELIMITER)
+            {
+               aname[len+1]=FS_DIRECTORY_DELIMITER;
+               aname[len+2]=0;
+            }
             DirIter_constructor(di,aname);
          }
          else
@@ -340,8 +360,6 @@ DiskIo_openDir(IoIntfPtr super, const char* dirname,
          baFree(aname);
          return (DirIntfPtr)di;
       }
-      else
-         *status=IOINTF_MEM;
    }
    return 0;
 }
@@ -501,6 +519,7 @@ DiskIo_openRes(IoIntfPtr super, const char* name, U32 mode,
          }
          else
          {
+            baFree(dr);
             *status = mode == OpenRes_READ ?
                IOINTF_NOTFOUND : IOINTF_NOACCESS;
          }
@@ -516,7 +535,7 @@ DiskIo_openRes(IoIntfPtr super, const char* name, U32 mode,
 static int
 DiskIo_closeDir(IoIntfPtr super, DirIntfPtr* dirIntf)
 {
-   if(dirIntf)
+   if(dirIntf && *dirIntf)
    {
       DirIter_destructor((DirIter*)*dirIntf);
       baFree(*dirIntf);
@@ -552,8 +571,6 @@ DiskIo_property(IoIntfPtr super,const char* name,void* a,void* b)
          }
          baFree(aname);
       }
-      else
-         status = IOINTF_MEM;
       return status;
    }
    if( ! strcmp(name, "type") )
@@ -617,16 +634,7 @@ DiskIo_property(IoIntfPtr super,const char* name,void* a,void* b)
       {
          status=DiskIo_setRootDir(di, path);
          baFree(path);
-         if(status == IOINTF_NOTFOUND)
-         {
-            /* The path could be an absolute path */
-            status=DiskIo_setRootDir(di, (const char*)b);
-            if(status)
-               status = IOINTF_NOTFOUND; /* Set to original error */
-         }
       }
-      else
-         status=E_MALLOC;
       if(status)
          DiskIo_destructor(di);
       return status;
@@ -656,7 +664,7 @@ DiskIo_constructor(DiskIo* o)
                         DiskIo_rmDir,
                         DiskIo_stat);
    o->rootPath=0;
-   o->rootPathLen=1;
+   o->rootPathLen=0;
 }
 
 
@@ -668,6 +676,8 @@ DiskIo_destructor(DiskIo* o)
       super->onTerminate(super->attachedIo, super);
    if(o->rootPath)
       baFree(o->rootPath);
+   o->rootPath=0;
+   o->rootPathLen=0;
 }
 
 
@@ -675,7 +685,7 @@ int
 DiskIo_setRootDir(DiskIo* o, const char* root)
 {
    int status;
-   if( !root || (root[0] == '/' && !root[1]) )
+   if( !root || !*root || (root[0] == '/' && !root[1]) )
    { /* Absolute root path */
       if(o->rootPath)
          baFree(o->rootPath);
@@ -701,11 +711,13 @@ DiskIo_setRootDir(DiskIo* o, const char* root)
       }
       if(!status)
       {
-         o->rootPath = baMalloc(strlen(root)+2);
-         if(o->rootPath)
+         char* path = baMalloc(strlen(root)+2);
+         if(path)
          {
-            strcpy(o->rootPath, root);
-            if(root[strlen(root)-1] != '/')
+            strcpy(path, root);
+            if(o->rootPath) baFree(o->rootPath);
+            o->rootPath=path;
+            if(path[strlen(path)-1] != '/')
                strcat(o->rootPath, "/");
             o->rootPathLen = strlen(o->rootPath);
             status=0;
@@ -723,14 +735,14 @@ DiskIo_setRootDir(DiskIo* o, const char* root)
 int
 DiskIo_getRootDir(DiskIo* o, char* buf, int len)
 {
-   if(len < o->rootPathLen || len < 2)
+   if(len <= o->rootPathLen || len < 2)
    {
       return -1;
    }
    if(!o->rootPath)
    {
       strcpy(buf, "");
-      return 1;
+      return 0;
    }
    strcpy(buf,o->rootPath);
    return strlen(o->rootPath);

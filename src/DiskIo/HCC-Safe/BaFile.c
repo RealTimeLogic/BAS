@@ -6,20 +6,20 @@
  * /_/ |_|\___/\__,_/_/ /_/ /_/_/ /_/ /_/\___/_____/\____/\__, /_/\___/
  *                                                       /____/
  *
- *                  Barracuda Embedded Web-Server
+ *                 Barracuda Embedded Web-Server
  ****************************************************************************
- *            PROGRAM MODULE
+ *   PROGRAM MODULE
  *
- *   $I$
+ *   $Id: BaFile.c 7038 2026-11-30 20:47:21Z wini $
  *
- *   COPYRIGHT:  Real Time Logic, 2012
+ *   COPYRIGHT:  Real Time Logic LLC, 2012 - 2026
  *
  *   This software is copyrighted by and is the sole property of Real
  *   Time Logic LLC.  All rights, title, ownership, or other interests in
- *   the software remain the property of Real Time Logic LLC.  This
+ *   the software remain the property of Real Time Logic LLC. This
  *   software may only be used in accordance with the terms and
  *   conditions stipulated in the corresponding license agreement under
- *   which the software has been supplied.  Any unauthorized use,
+ *   which the software has been supplied. Any unauthorized use,
  *   duplication, transmission, distribution, or disclosure of this
  *   software is expressly forbidden.
  *
@@ -29,9 +29,8 @@
  *   Real Time Logic LLC. reserves the right to modify this software
  *   without notice.
  *
- *               http://www.realtimelogic.com
+ *               https://realtimelogic.com
  ****************************************************************************
- *
  */
 
 /*
@@ -127,70 +126,26 @@ utf8ToWChar(W_CHAR* wptr, const U8* ptr)
 {
    while(*ptr)
    {
-      U8 c = ptr[0];
-      unsigned long uc = 0; /* UTF 32 */
-      if (c < 0xc0)
-         uc = c;
-      else if (c < 0xe0)
+      unsigned int c=*ptr++;
+      unsigned int uc;
+      if(c < 0x80)
+         uc=c;
+      else if(c >= 0xc2 && c <= 0xdf && (ptr[0] & 0xc0) == 0x80)
       {
-         if ((ptr[1] & 0xc0) == 0x80)
-         {
-            uc = ((c & 0x1f) << 6) | (ptr[1] & 0x3f);
-            ++ptr;
-         }
-         else
-            uc = c;
+         uc=((c & 0x1f) << 6) | (ptr[0] & 0x3f);
+         ptr++;
       }
-      else if (c < 0xf0)
+      else if(c >= 0xe0 && c <= 0xef &&
+              (ptr[0] & 0xc0) == 0x80 && (ptr[1] & 0xc0) == 0x80 &&
+              (c != 0xe0 || ptr[0] >= 0xa0) &&
+              (c != 0xed || ptr[0] < 0xa0))
       {
-         if ((ptr[1] & 0xc0) == 0x80 &&
-             (ptr[2] & 0xc0) == 0x80)
-         {
-            uc = ((c & 0x0f) << 12) |
-               ((ptr[1] & 0x3f) << 6) | (ptr[2] & 0x3f);
-            ptr += 2;
-         }
-         else
-            uc = c;
-      }
-      else if (c < 0xf8)
-      {
-         if ((ptr[1] & 0xc0) == 0x80 &&
-             (ptr[2] & 0xc0) == 0x80 &&
-             (ptr[3] & 0xc0) == 0x80)
-         {
-            uc = ((c & 0x03) << 18) |
-               ((ptr[1] & 0x3f) << 12) |
-               ((ptr[2] & 0x3f) << 6) |
-               (ptr[4] & 0x3f);
-            ptr += 3;
-         }
-         else
-            uc = c;
-      }
-      else if (c < 0xfc)
-      {
-         if ((ptr[1] & 0xc0) == 0x80 &&
-             (ptr[2] & 0xc0) == 0x80 &&
-             (ptr[3] & 0xc0) == 0x80 &&
-             (ptr[4] & 0xc0) == 0x80)
-         {
-            uc = ((c & 0x01) << 24) |
-               ((ptr[1] & 0x3f) << 18) |
-               ((ptr[2] & 0x3f) << 12) |
-               ((ptr[4] & 0x3f) << 6) |
-               (ptr[5] & 0x3f);
-            ptr += 4;
-         }
-         else
-            uc = c;
+         uc=((c & 0x0f) << 12) | ((ptr[0] & 0x3f) << 6) | (ptr[1] & 0x3f);
+         ptr+=2;
       }
       else
-         ++ptr; /* ignore */
-      if (uc >= 0x10000)
-         return -1;
+         return -1; /* Invalid, overlong, surrogate, or outside the BMP. */
       *wptr++=(W_CHAR)uc;
-      ++ptr;
    }
    *wptr=0;
    return 0;
@@ -200,19 +155,21 @@ static int
 wCharToUtf8(U8* ptr, int ptrLen,const W_CHAR* wptr)
 {
    int len=0;
+   if(ptrLen <= 0) return -1;
    while(*wptr)
    {
       unsigned int uc = *wptr;
+      if(uc >= 0xd800 && uc <= 0xdfff) return -1;
       if (uc < 0x80)
       {
-         if(len >= ptrLen)
+         if(len+1 >= ptrLen)
             return -1;
          *ptr++ = (U8)uc;
          len++;
       }
       else if(uc < 0x800)
       {
-         if(len+1 >= ptrLen)
+         if(len+2 >= ptrLen)
             return -1;
          *ptr++=(U8)(0xc0 | (uc >> 6));
          *ptr++=(U8)(0x80 | (uc & 0x3f));
@@ -220,7 +177,7 @@ wCharToUtf8(U8* ptr, int ptrLen,const W_CHAR* wptr)
       }
       else
       {
-         if(len+2 >= ptrLen)
+         if(len+3 >= ptrLen)
             return -1;
          *ptr++ = (U8)(0xe0 | (uc >> 12));
          *ptr++ = (U8)(0x80 | ((uc >> 6) & 0x3f));
@@ -257,7 +214,7 @@ static int
 ba_xstat(W_CHAR* name, FS_STAT *st)
 {
    int status=ba_stat(name,st);
-   if(status && name[1] == ':' && name[2] == 0)
+   if(status && name[0] && name[1] == ':' && name[2] == 0)
    {
       memset(st,0,sizeof(st));
       st->secure=FSSEC_ATTR_DIR;
@@ -384,6 +341,7 @@ typedef struct DirIter
 {
    DirIntf super;
    BA_FIND find;
+   BaBool firstEntry;
    int err;
 #ifdef HCC_UNICODE
    char* name;
@@ -399,7 +357,11 @@ DirIter_read(DirIntfPtr super)
       return toBaErr(o->err);
    for(;;)
    {
-      if((o->err=ba_findnext(&o->find)) == 0)
+      if(o->firstEntry)
+         o->firstEntry=FALSE;
+      else
+         o->err=ba_findnext(&o->find);
+      if(!o->err)
       {
          const W_CHAR* wn = o->find.filename;
          if(wn[0]== '.' && (!wn[1] || (wn[1]=='.' && !wn[2])))
@@ -426,7 +388,7 @@ DirIter_getName(DirIntfPtr super)
       int len=(ba_strlen(o->find.filename)+1)*3;
       o->name=baMalloc(len);
       if(!o->name) return 0;
-      if(wCharToUtf8(o->name, len, o->find.filename) < 0) return 0;
+      if(wCharToUtf8((U8*)o->name, len, o->find.filename) < 0) return 0;
       return o->name;
    }
 #else
@@ -458,6 +420,7 @@ DirIter_constructor(DirIter* o, W_CHAR* aname)
 #ifdef HCC_UNICODE
    o->name=0;
 #endif
+   o->firstEntry=TRUE;
    o->err=ba_findfirst(aname,&o->find);
    return o->err;
 }
@@ -571,9 +534,37 @@ DiskRes_constructor(DiskRes* o, FS_FILE* fp)
 static W_CHAR*
 DiskIo_mkAbsPath(DiskIo* o, const char* name, int* status)
 {
+   const char* scan=name;
+   const char* component=name;
 #ifdef HCC_UNICODE
    size_t len;
    W_CHAR* aname;
+#else
+   int len;
+   char* retVal;
+   const char* rootPath;
+#endif
+   do
+   {
+      switch(*scan)
+      {
+         case 0:
+         case '/':
+            if(scan-component == 2 && component[0] == '.' && component[1] == '.')
+            {
+               *status=IOINTF_INVALIDNAME;
+               return 0;
+            }
+            component=scan+1;
+            break;
+         case '\\':
+         case ':':
+            *status=IOINTF_INVALIDNAME;
+            return 0;
+      }
+   } while(*scan++);
+
+#ifdef HCC_UNICODE
    if(*name == '/') name++;
    if( ! o->rootPath )
    {  /* If not using an offset start path i.e. if reading from '/',
@@ -581,10 +572,8 @@ DiskIo_mkAbsPath(DiskIo* o, const char* name, int* status)
        */
       const char* ptr;
 
-       /* Char \ is not seen as a dir sep by BA: potential security issue */
-      if(strchr(name, '\\') ||
-         /* Must have at minimum the drive i.e. 'c' */
-         !name[0] || (name[1] && name[1] != '/') )
+      /* Must have at minimum the drive i.e. 'c'. */
+      if(!name[0] || (name[1] && name[1] != '/'))
       {
          *status=IOINTF_INVALIDNAME;
          return 0;
@@ -593,50 +582,43 @@ DiskIo_mkAbsPath(DiskIo* o, const char* name, int* status)
          ptr=name+1;
       else
          ptr="";
-      len = 3 + strlen(ptr);
+      len = (size_t)(scan-name)+1;
       aname = (W_CHAR*)baMalloc(len*sizeof(W_CHAR));
       if(aname)
       {
          aname[0]=name[0]; /* Set drive */
          aname[1]=':';
          aname[2]=0;
-         utf8ToWChar(aname+2, ptr);
+         if(utf8ToWChar(aname+2, (const U8*)ptr))
+         {
+            baFree(aname);
+            *status=IOINTF_INVALIDNAME;
+            return 0;
+         }
+         *status=0;
          return unix2DosPath(aname);
       }
       *status=IOINTF_MEM;
       return 0;
    }
    /* If using an offset start path */
-   len = strlen(name)+1;
+   len = (size_t)(scan-name);
    aname = (W_CHAR*)baMalloc((o->rootPathLen+len)*sizeof(W_CHAR));
    if(aname)
    {
-      W_CHAR* wptr;
       ba_strcpy(aname, o->rootPath);
-      utf8ToWChar(aname+o->rootPathLen, name);
-      wptr=aname+o->rootPathLen;
-      while(*wptr)
-      {  /* The server removes all .. by using baElideDotDot. A
-            .. sequence after converting UTF8 to wide char indicates a
-            security penetration attempt.
-          */
-         if(wptr[0] == '.' && wptr[1] == '.')
-            break;
-         wptr++;
+      if(utf8ToWChar(aname+o->rootPathLen, (const U8*)name))
+      {
+         baFree(aname);
+         *status=IOINTF_INVALIDNAME;
+         return 0;
       }
-      if( ! *wptr )
-         return unix2DosPath(aname);
-      baFree(aname);
-      *status=IOINTF_INVALIDNAME; /* Security penetration attempt */
-      return 0;
+      *status=0;
+      return unix2DosPath(aname);
    }
    *status=E_MALLOC;
    return 0;
 #else
-   int len;
-   char* retVal;
-
-   const char* rootPath;
    if(o->rootPath)
    {
       rootPath = o->rootPath;
@@ -647,7 +629,7 @@ DiskIo_mkAbsPath(DiskIo* o, const char* name, int* status)
       o->rootPathLen=1;
    }
    if(*name == '/') name++;
-   len = o->rootPathLen+strlen(name)+1;
+   len = o->rootPathLen+(int)(scan-name);
    retVal = baMalloc(len);
    if(retVal)
    {
@@ -785,9 +767,9 @@ DiskIo_stat(IoIntfPtr super, const char* rname, IoStat* st)
    if( (aname = DiskIo_mkAbsPath(o, rname, &status)) != 0)
    {
       FS_STAT fst;
-      W_CHAR* ptr = aname+ba_strlen(aname)-1;
-      if(FS_SEPARATORCHAR == *ptr)
-         *ptr=0;
+      int len=ba_strlen(aname);
+      if(len > 1 && aname[len-1] == FS_SEPARATORCHAR)
+         aname[len-1]=0;
       if( (status=ba_xstat(aname, &fst)) != 0 )
       {
          setErrCode(status,&status,0);
@@ -814,6 +796,11 @@ DiskIo_openRes(IoIntfPtr super, const char* rname, U32 mode,
    W_CHAR* aname;
    ResIntfPtr retVal=0;
    if(ecode) *ecode=0;
+   if(mode != OpenRes_READ && mode != OpenRes_WRITE)
+   {
+      *status=IOINTF_NOIMPLEMENTATION;
+      return 0;
+   }
    if( (aname = DiskIo_mkAbsPath(o, rname, status)) != 0)
    {
       DiskRes* dr = (DiskRes*)baMalloc(sizeof(DiskRes));
@@ -846,7 +833,7 @@ DiskIo_openRes(IoIntfPtr super, const char* rname, U32 mode,
 static int
 DiskIo_closeDir(IoIntfPtr super, DirIntfPtr* dirIntf)
 {
-   if(dirIntf)
+   if(dirIntf && *dirIntf)
    {
       DirIter_destructor((DirIter*)*dirIntf);
       baFree(*dirIntf);
@@ -890,7 +877,7 @@ DiskIo_property(IoIntfPtr super,const char* name,void* a,void* b)
          char* path=baMalloc(len);
          if(path)
          {
-            if(wCharToUtf8(path, len, wpath) < 0)
+            if(wCharToUtf8((U8*)path, len, wpath) < 0)
             {
                baFree(path);
                path=0;
@@ -943,30 +930,17 @@ DiskIo_property(IoIntfPtr super,const char* name,void* a,void* b)
          char* path=baMalloc(len);
          if(path)
          {
-            if(wCharToUtf8(path, len, wpath) < 0)
-            {
-               baFree(path);
-               path=0;
-            }
-            else
-               status=DiskIo_setRootDir(di, path);
+            status=wCharToUtf8((U8*)path, len, wpath) < 0 ?
+               IOINTF_INVALIDNAME : DiskIo_setRootDir(di, path);
+            baFree(path);
          }
-         baFree(wpath);
-         status = path ? 0 : IOINTF_MEM;
+         else
+            status=IOINTF_MEM;
 #else
          status=DiskIo_setRootDir(di, wpath);
 #endif
          baFree(wpath);
-         if(status == IOINTF_NOTFOUND)
-         {
-            /* The path could be an absolute path */
-            status=DiskIo_setRootDir(di, (const char*)b);
-            if(status)
-               status = IOINTF_NOTFOUND; /* Set to original error */
-         }
       }
-      else
-         status=E_MALLOC;
       if(status)
          DiskIo_destructor(di);
       return status;
@@ -1020,7 +994,7 @@ int
 DiskIo_setRootDir(DiskIo* o, const char* root)
 {
    int status;
-   if( !root || (root[0] == '/' && !root[1]) )
+   if( !root || !*root || (root[0] == '/' && !root[1]) )
    { /* Absolute root path */
       if(o->rootPath)
          baFree(o->rootPath);
@@ -1037,7 +1011,7 @@ DiskIo_setRootDir(DiskIo* o, const char* root)
 #ifndef HCC_UNICODE
       strcpy(aname, root);
 #else
-      if(utf8ToWChar(aname, root))
+      if(utf8ToWChar(aname, (const U8*)root))
          status=IOINTF_INVALIDNAME;
       else
 #endif
@@ -1046,13 +1020,13 @@ DiskIo_setRootDir(DiskIo* o, const char* root)
             setErrCode(status,&status, 0);
          else if(FSSEC_ATTR_DIR & st.secure)
          {
-            if(o->rootPath)
-               baFree(o->rootPath);
-            o->rootPath = baMalloc((ba_strlen(aname)+2)*sizeof(W_CHAR));
-            if(o->rootPath)
+            W_CHAR* path = baMalloc((ba_strlen(aname)+2)*sizeof(W_CHAR));
+            if(path)
             {
                W_CHAR* ptr;
-               ba_strcpy(o->rootPath, aname);
+               ba_strcpy(path, aname);
+               if(o->rootPath) baFree(o->rootPath);
+               o->rootPath=path;
                ptr=o->rootPath;
                while(ptr[1]) ptr++;
                if(*ptr != '/')
@@ -1078,7 +1052,7 @@ DiskIo_setRootDir(DiskIo* o, const char* root)
 int
 DiskIo_getRootDir(DiskIo* o, char* buf, int len)
 {
-   if(len < o->rootPathLen || len < 2)
+   if(len <= o->rootPathLen || len < 2)
    {
       return -1;
    }

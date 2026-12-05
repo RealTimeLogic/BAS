@@ -6,36 +6,37 @@
  * /_/ |_|\___/\__,_/_/ /_/ /_/_/ /_/ /_/\___/_____/\____/\__, /_/\___/
  *                                                       /____/
  *
- *                  Barracuda Embedded Web-Server
- *
+ *                 Barracuda Embedded Web-Server
  ****************************************************************************
- *			      HEADER
+ *   PROGRAM MODULE
  *
- *   $Id: HttpCfg.h 6807 2026-11-08 14:20:27Z wini $
+ *   $Id: HttpCfg.h 7062 2026-12-02 18:27:38Z wini $
  *
- *   COPYRIGHT:  Real Time Logic, 2022 - 2026
+ *   COPYRIGHT:  Real Time Logic LLC, 2022 - 2026
  *
  *   This software is copyrighted by and is the sole property of Real
  *   Time Logic LLC.  All rights, title, ownership, or other interests in
- *   the software remain the property of Real Time Logic LLC.  This
+ *   the software remain the property of Real Time Logic LLC. This
  *   software may only be used in accordance with the terms and
  *   conditions stipulated in the corresponding license agreement under
- *   which the software has been supplied.  Any unauthorized use,
+ *   which the software has been supplied. Any unauthorized use,
  *   duplication, transmission, distribution, or disclosure of this
  *   software is expressly forbidden.
- *                                                                        
+ *
  *   This Copyright notice may not be removed or modified without prior
  *   written consent of Real Time Logic LLC.
- *                                                                         
+ *
  *   Real Time Logic LLC. reserves the right to modify this software
  *   without notice.
  *
  *               https://realtimelogic.com
  ****************************************************************************
- *
- *
+ */
+
+/*
  *  Platform: Zephyr
  */
+
 #ifndef _HttpConfig_h
 #define _HttpConfig_h
 
@@ -87,6 +88,49 @@
 #define socketSocket zsock_socket
 #define socketInetNtoa zsock_inet_ntoa
 
+/* Explicit stream I/O never releases the caller's dispatcher mutex and never
+   waits for network progress. Preserve EOF and errno separately from data;
+   the legacy receive API does not provide this distinction. */
+#define BA_HAVE_SOCKET_STREAM_IO 1
+#define HttpSocket_streamError(e) \
+   (((e) == EAGAIN || (e) == EWOULDBLOCK) ? SoDispCon_IoWouldBlock : \
+    (e) == EINTR ? SoDispCon_IoInterrupted : \
+    (e) == ETIMEDOUT ? SoDispCon_IoTimeout : SoDispCon_IoError)
+#define HttpSocket_readSome(o, data, len, info, status) do { \
+   ssize_t count = zsock_recv((o)->hndl, (data), (size_t)(len), 0); \
+   if(count > 0) \
+   { \
+      (info)->bytes = (int)count; \
+      *(status) = SoDispCon_IoData; \
+   } \
+   else if(count == 0) \
+   { \
+      *(status) = SoDispCon_IoEof; \
+   } \
+   else \
+   { \
+      (info)->nativeError = errno; \
+      *(status) = HttpSocket_streamError((info)->nativeError); \
+   } \
+} while(0)
+#define HttpSocket_writeSome(o, data, len, info, status) do { \
+   ssize_t count = zsock_send((o)->hndl, (data), (size_t)(len), 0); \
+   if(count > 0) \
+   { \
+      (info)->bytes = (int)count; \
+      *(status) = SoDispCon_IoData; \
+   } \
+   else if(count == 0) \
+   { \
+      *(status) = SoDispCon_IoWouldBlock; \
+   } \
+   else \
+   { \
+      (info)->nativeError = errno; \
+      *(status) = HttpSocket_streamError((info)->nativeError); \
+   } \
+} while(0)
+
 #define BaAddrinfo_get(node, service,hints,res,status,errinfo) do {     \
       *(status) = zsock_getaddrinfo(node, service, hints, res);         \
       *(errinfo) = *(status) ? (char*)zsock_gai_strerror(*(status)) : 0; \
@@ -102,14 +146,14 @@
 
 #define HttpSocket_setBlocking(o, status) do {                  \
       int flags=zsock_fcntl((o)->hndl, F_GETFL, 0);             \
-      zsock_fcntl((o)->hndl,F_SETFL,flags & ~O_NONBLOCK);       \
-      *(status)=0;                                              \
+      *(status)=flags < 0 ? -1 :                              \
+         zsock_fcntl((o)->hndl,F_SETFL,flags & ~O_NONBLOCK);   \
    } while(0)
 
 #define HttpSocket_setNonblocking(o, status) do {               \
       int flags=zsock_fcntl((o)->hndl, F_GETFL, 0);             \
-      zsock_fcntl((o)->hndl,F_SETFL,flags | O_NONBLOCK);        \
-      *(status)=0;                                              \
+      *(status)=flags < 0 ? -1 :                              \
+         zsock_fcntl((o)->hndl,F_SETFL,flags | O_NONBLOCK);     \
    } while(0)
 
 #define HttpSocket_soReuseaddr(o, status) do {                          \

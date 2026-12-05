@@ -1,41 +1,42 @@
 /*
- *     ____             _________                __                _     
+ *     ____             _________                __                _
  *    / __ \___  ____ _/ /_  __(_)___ ___  ___  / /   ____  ____ _(_)____
  *   / /_/ / _ \/ __ `/ / / / / / __ `__ \/ _ \/ /   / __ \/ __ `/ / ___/
- *  / _, _/  __/ /_/ / / / / / / / / / / /  __/ /___/ /_/ / /_/ / / /__  
- * /_/ |_|\___/\__,_/_/ /_/ /_/_/ /_/ /_/\___/_____/\____/\__, /_/\___/  
- *                                                       /____/          
+ *  / _, _/  __/ /_/ / / / / / / / / / / /  __/ /___/ /_/ / /_/ / / /__
+ * /_/ |_|\___/\__,_/_/ /_/ /_/_/ /_/ /_/\___/_____/\____/\__, /_/\___/
+ *                                                       /____/
  *
- *                  Barracuda Embedded Web-Server
- *
+ *                 Barracuda Embedded Web-Server
  ****************************************************************************
- *			      HEADER
+ *   PROGRAM MODULE
  *
- *   $Id: HttpCfg.h 4914 2021-12-01 18:24:30Z wini $
+ *   $Id: HttpCfg.h 7038 2026-11-30 20:47:21Z wini $
  *
- *   COPYRIGHT:  Real Time Logic, 2014
+ *   COPYRIGHT:  Real Time Logic LLC, 2014 - 2026
  *
  *   This software is copyrighted by and is the sole property of Real
  *   Time Logic LLC.  All rights, title, ownership, or other interests in
- *   the software remain the property of Real Time Logic LLC.  This
+ *   the software remain the property of Real Time Logic LLC. This
  *   software may only be used in accordance with the terms and
  *   conditions stipulated in the corresponding license agreement under
- *   which the software has been supplied.  Any unauthorized use,
+ *   which the software has been supplied. Any unauthorized use,
  *   duplication, transmission, distribution, or disclosure of this
  *   software is expressly forbidden.
- *                                                                        
+ *
  *   This Copyright notice may not be removed or modified without prior
  *   written consent of Real Time Logic LLC.
- *                                                                         
+ *
  *   Real Time Logic LLC. reserves the right to modify this software
  *   without notice.
  *
- *               http://realtimelogic.com
+ *               https://realtimelogic.com
  ****************************************************************************
- *
- *
+ */
+
+/*
  *  Nucleus
  */
+
 #ifndef _HttpConfig_h
 #define _HttpConfig_h
 
@@ -57,12 +58,17 @@
          *(status) = (conSock)->hndl;                                   \
    }while(0)
 
+/* NU_Bind treats any nonnegative result as success. BAS expects zero. */
 #define HttpSocket_bind(o, sa, portMA, status) do {                     \
-   struct addr_struct  servaddr;                                        \
+   struct addr_struct servaddr;                                         \
+   int bindStatus;                                                      \
+   memset(&servaddr, 0, sizeof(servaddr));                              \
    servaddr.family = (sa)->isIp6 ? NU_FAMILY_IP6 : NU_FAMILY_IP;        \
    servaddr.port = portMA;                                              \
    memcpy(servaddr.id.is_ip_addrs,(sa)->addr,(sa)->isIp6 ? 16 : 4);     \
-   } while(0)
+   bindStatus=NU_Bind((o)->hndl, &servaddr, sizeof(servaddr));          \
+   *(status)=bindStatus < 0 ? bindStatus : 0;                           \
+} while(0)
 
 #define HttpSocket_hardClose(o) NU_Abort((o)->hndl),HttpSocket_invalidate(o)
 

@@ -1,7 +1,9 @@
 /*
 ** $Id: lua.c $
-** Lua stand-alone interpreter
-** See Copyright Notice in lua.h
+** xlua command-line interpreter. Run Lua scripts or an interactive prompt
+** in the BAS host, with asynchronous services active while waiting for input.
+** See Copyright Notice in lua.h for the Lua interpreter.
+** BAS host integration copyright (c) Real Time Logic LLC, 2026.
 */
 
 #define lua_c
@@ -45,6 +47,8 @@ static lua_State *globalL = NULL;
 ** Lua coroutines on that thread share the same host-owned main state. */
 static _Thread_local lua_State *consoleState;
 
+/* Detach the console state before closing the host so a finalizer cannot close it
+ * twice. */
 static void closeConsole(void)
 {
   lua_State *L = consoleState;
@@ -98,6 +102,7 @@ static void laction (int i) {
 }
 
 
+/* Explain the invalid option and show the command-line syntax on stderr. */
 static void print_usage (const char *badoption) {
   lua_writestringerror("%s: ", progname);
   if (badoption[1] == 'e' || badoption[1] == 'l')
@@ -148,7 +153,7 @@ static int report (lua_State *L, int status) {
 
 
 /*
-** Message handler used to run all chunks
+** Format a caught Lua error for the console and add a traceback when available.
 */
 static int msghandler (lua_State *L) {
   const char *msg = lua_tostring(L, 1);
@@ -183,6 +188,7 @@ static int docall (lua_State *L, int narg, int nres) {
 }
 
 
+/* Print the Lua version and copyright shown by the -v option. */
 static void print_version (void) {
   lua_writestring(LUA_COPYRIGHT, strlen(LUA_COPYRIGHT));
   lua_writeline();
@@ -211,17 +217,20 @@ static void createargtable (lua_State *L, char **argv, int argc, int script) {
 }
 
 
+/* Run a successfully loaded chunk and report any load or execution error. */
 static int dochunk (lua_State *L, int status) {
   if (status == LUA_OK) status = docall(L, 0, 0);
   return report(L, status);
 }
 
 
+/* Load a Lua file and run it through the console error handler. */
 static int dofile (lua_State *L, const char *name) {
   return dochunk(L, luaL_loadfilex(L, name, "bt"));
 }
 
 
+/* Compile a string as a named chunk and run it through the console error handler. */
 static int dostring (lua_State *L, const char *s, const char *name) {
   return dochunk(L, luaL_loadbufferx(L, s, strlen(s), name, "t"));
 }
@@ -272,6 +281,7 @@ static int pushargs (lua_State *L) {
 }
 
 
+/* Run the command-line script with its arguments, reading stdin when requested. */
 static int handle_script (lua_State *L, char **argv) {
   int status;
   const char *fname = argv[0];
@@ -400,6 +410,7 @@ static char *no_getenv (const char *name) {
 }
 
 
+/* Run the version-specific or default LUA_INIT setting as a file or a Lua chunk. */
 static int handle_luainit (lua_State *L) {
   const char *name = "=" LUA_INITVARVERSION;
   const char *init = l_getenv(name + 1);
@@ -543,6 +554,8 @@ static int addreturn (lua_State *L) {
 }
 
 
+/* Warn when a local declaration at the prompt would go out of scope on the next
+ * line. */
 static void checklocal (const char *line) {
   static const size_t szloc = sizeof("local") - 1;
   static const char space[] = " \t";
@@ -633,8 +646,8 @@ static void doREPL (lua_State *L) {
 
 /* }================================================================== */
 
-/* The server build of Lua leaves process exit and the interactive debugger
-** to its host. Restore the ordinary interpreter operations for xlua.
+/* Implement os.exit for the command line. Only the console thread can
+** honor a request to close Lua and join the host workers before exit.
 */
 static int console_exit(lua_State *L)
 {
@@ -654,6 +667,7 @@ static int console_exit(lua_State *L)
   exit(status);
 }
 
+/* Run Lua debugger commands until the user enters cont or closes stdin. */
 static int console_debug(lua_State *L)
 {
   char buffer[250];
@@ -738,6 +752,8 @@ static int pmain (lua_State *L) {
 }
 
 
+/* Start the BAS host, run the Lua command line in protected mode and return its exit
+ * status. */
 int main (int argc, char **argv) {
   int status, result;
   lua_State *L = xluaOpen();

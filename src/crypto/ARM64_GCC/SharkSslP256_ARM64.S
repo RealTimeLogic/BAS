@@ -11,7 +11,7 @@
  ****************************************************************************
  *   PROGRAM MODULE
  *
- *   $Id: SharkSslP256_ARM64.S 6818 2026-11-08 21:18:02Z gianluca $
+ *   $Id: SharkSslP256_ARM64.S 6838 2026-11-15 20:04:42Z gianluca $
  *
  *   COPYRIGHT:  Real Time Logic LLC, 2026
  *
@@ -37,6 +37,14 @@
  *
  */
 
+/**
+ * Raw entry points operate on 8 native U32 words, most significant
+ * word first, below the field prime. mulRaw/addRaw/subRaw accept an output
+ * equal to either input; partial overlaps are not supported. halfRaw is
+ * in-place (a + (a & 1)*p)/2 and preserves the extra carry bit. The raw
+ * paths use fixed schedules for a given public input/output alias pattern.
+ * The existing BigInt entry points retain their metadata and buffer contracts.
+ */
 #include "../../../inc/SharkSSL_cfg.h"
 #if !defined(__aarch64__) || defined(__AARCH64EB__) || !defined(__LP64__)
 #error "Requires little-endian AArch64 LP64"
@@ -62,6 +70,25 @@
 .type SharkSslP256_mulmod, %function
 SharkSslP256_mulmod:
 .cfi_startproc
+    ldr x3, [x0, #8]
+    ldr x1, [x1, #8]
+    ldr x0, [x2]
+    add x0, x0, #32
+    str x0, [x2, #8]
+    mov w4, #8
+    strh w4, [x2, #16]
+    mov x2, x1
+    mov x1, x3
+    b SharkSslP256_mulRaw
+.cfi_endproc
+.size SharkSslP256_mulmod, .-SharkSslP256_mulmod
+
+.p2align 4
+.global SharkSslP256_mulRaw
+.hidden SharkSslP256_mulRaw
+.type SharkSslP256_mulRaw, %function
+SharkSslP256_mulRaw:
+.cfi_startproc
     stp x29, x30, [sp, #-176]!
 .cfi_def_cfa_offset 176
 .cfi_offset 29, -176
@@ -82,9 +109,9 @@ SharkSslP256_mulmod:
     stp x27, x28, [sp, #80]
 .cfi_offset 27, -96
 .cfi_offset 28, -88
-    str x2, [sp, #96]
-    ldr x2, [x0, #8]
-    ldr x0, [x1, #8]
+    str x0, [sp, #96]
+    mov x0, x2
+    mov x2, x1
     ldp w4, w3, [x2, #24]
     ldp w12, w11, [x0, #24]
     ldp w6, w5, [x2, #16]
@@ -464,12 +491,7 @@ SharkSslP256_mulmod:
     csel x13, x13, x8, lt
     csel x15, x15, x9, lt
     csel x17, x17, x10, lt
-    ldr x2, [sp, #96]
-    ldr x0, [x2]
-    add x0, x0, #32
-    str x0, [x2, #8]
-    mov w1, #8
-    strh w1, [x2, #16]
+    ldr x0, [sp, #96]
     ror x11, x11, #32
     ror x13, x13, #32
     ror x15, x15, #32
@@ -503,7 +525,7 @@ SharkSslP256_mulmod:
 .cfi_def_cfa_offset 0
     ret
 .cfi_endproc
-.size SharkSslP256_mulmod, .-SharkSslP256_mulmod
+.size SharkSslP256_mulRaw, .-SharkSslP256_mulRaw
 
 .p2align 4
 .global SharkSslP256_addmod
@@ -511,8 +533,23 @@ SharkSslP256_mulmod:
 .type SharkSslP256_addmod, %function
 SharkSslP256_addmod:
 .cfi_startproc
-    ldr x2, [x0, #8]
-    ldr x1, [x1, #8]
+    ldr x2, [x1, #8]
+    ldr x1, [x0, #8]
+    mov x0, x1
+    b SharkSslP256_addRaw
+.cfi_endproc
+.size SharkSslP256_addmod, .-SharkSslP256_addmod
+
+.p2align 4
+.global SharkSslP256_addRaw
+.hidden SharkSslP256_addRaw
+.type SharkSslP256_addRaw, %function
+SharkSslP256_addRaw:
+.cfi_startproc
+    mov x16, x0
+    mov x0, x1
+    mov x1, x2
+    mov x2, x0
     ldr x3, [x2, #24]
     ldr x7, [x1, #24]
     ror x3, x3, #32
@@ -554,16 +591,16 @@ SharkSslP256_addmod:
     csel x5, x5, x9, lo
     csel x6, x6, x10, lo
     ror x3, x3, #32
-    str x3, [x2, #24]
+    str x3, [x16, #24]
     ror x4, x4, #32
-    str x4, [x2, #16]
+    str x4, [x16, #16]
     ror x5, x5, #32
-    str x5, [x2, #8]
+    str x5, [x16, #8]
     ror x6, x6, #32
-    str x6, [x2, #0]
+    str x6, [x16, #0]
     ret
 .cfi_endproc
-.size SharkSslP256_addmod, .-SharkSslP256_addmod
+.size SharkSslP256_addRaw, .-SharkSslP256_addRaw
 
 .p2align 4
 .global SharkSslP256_submod
@@ -571,8 +608,23 @@ SharkSslP256_addmod:
 .type SharkSslP256_submod, %function
 SharkSslP256_submod:
 .cfi_startproc
-    ldr x2, [x0, #8]
-    ldr x1, [x1, #8]
+    ldr x2, [x1, #8]
+    ldr x1, [x0, #8]
+    mov x0, x1
+    b SharkSslP256_subRaw
+.cfi_endproc
+.size SharkSslP256_submod, .-SharkSslP256_submod
+
+.p2align 4
+.global SharkSslP256_subRaw
+.hidden SharkSslP256_subRaw
+.type SharkSslP256_subRaw, %function
+SharkSslP256_subRaw:
+.cfi_startproc
+    mov x16, x0
+    mov x0, x1
+    mov x1, x2
+    mov x2, x0
     ldr x3, [x2, #24]
     ldr x7, [x1, #24]
     ror x3, x3, #32
@@ -613,15 +665,94 @@ SharkSslP256_submod:
     and x15, x15, x0
     adcs x6, x6, x15
     ror x3, x3, #32
-    str x3, [x2, #24]
+    str x3, [x16, #24]
     ror x4, x4, #32
-    str x4, [x2, #16]
+    str x4, [x16, #16]
     ror x5, x5, #32
-    str x5, [x2, #8]
+    str x5, [x16, #8]
     ror x6, x6, #32
-    str x6, [x2, #0]
+    str x6, [x16, #0]
     ret
 .cfi_endproc
-.size SharkSslP256_submod, .-SharkSslP256_submod
+.size SharkSslP256_subRaw, .-SharkSslP256_subRaw
+
+/**
+ * Raw operands are canonical BE U32 arrays; all exact aliases are allowed.
+ * Half uses fixed carry propagation and shifts, with no data-dependent branch.
+ */
+.p2align 4
+.global SharkSslP256_halfRaw
+.hidden SharkSslP256_halfRaw
+.type SharkSslP256_halfRaw, %function
+SharkSslP256_halfRaw:
+.cfi_startproc
+    ldr w1, [x0, #28]
+    and w2, w1, #1
+    neg w3, w2
+    and w4, w3, #0xfffffffe
+    ldr w1, [x0, #28]
+    adds w1, w1, w3
+    str w1, [x0, #28]
+    ldr w1, [x0, #24]
+    adcs w1, w1, w3
+    str w1, [x0, #24]
+    ldr w1, [x0, #20]
+    adcs w1, w1, w3
+    str w1, [x0, #20]
+    ldr w1, [x0, #16]
+    adcs w1, w1, wzr
+    str w1, [x0, #16]
+    ldr w1, [x0, #12]
+    adcs w1, w1, wzr
+    str w1, [x0, #12]
+    ldr w1, [x0, #8]
+    adcs w1, w1, wzr
+    str w1, [x0, #8]
+    ldr w1, [x0, #4]
+    adcs w1, w1, w2
+    str w1, [x0, #4]
+    ldr w1, [x0, #0]
+    adcs w1, w1, w3
+    str w1, [x0, #0]
+    cset w2, cs
+    ldr w1, [x0, #0]
+    extr w3, w2, w1, #1
+    str w3, [x0, #0]
+    mov w2, w1
+    ldr w1, [x0, #4]
+    extr w3, w2, w1, #1
+    str w3, [x0, #4]
+    mov w2, w1
+    ldr w1, [x0, #8]
+    extr w3, w2, w1, #1
+    str w3, [x0, #8]
+    mov w2, w1
+    ldr w1, [x0, #12]
+    extr w3, w2, w1, #1
+    str w3, [x0, #12]
+    mov w2, w1
+    ldr w1, [x0, #16]
+    extr w3, w2, w1, #1
+    str w3, [x0, #16]
+    mov w2, w1
+    ldr w1, [x0, #20]
+    extr w3, w2, w1, #1
+    str w3, [x0, #20]
+    mov w2, w1
+    ldr w1, [x0, #24]
+    extr w3, w2, w1, #1
+    str w3, [x0, #24]
+    mov w2, w1
+    ldr w1, [x0, #28]
+    extr w3, w2, w1, #1
+    str w3, [x0, #28]
+    mov w2, w1
+    mov x1, xzr
+    mov x2, xzr
+    mov x3, xzr
+    mov x4, xzr
+    ret
+.cfi_endproc
+.size SharkSslP256_halfRaw, .-SharkSslP256_halfRaw
 #endif
 .section .note.GNU-stack,"",%progbits

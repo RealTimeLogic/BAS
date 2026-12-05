@@ -1,4 +1,4 @@
-/**
+/*
  *     ____             _________                __                _
  *    / __ \___  ____ _/ /_  __(_)___ ___  ___  / /   ____  ____ _(_)____
  *   / /_/ / _ \/ __ `/ / / / / / __ `__ \/ _ \/ /   / __ \/ __ `/ / ___/
@@ -10,16 +10,16 @@
  ****************************************************************************
  *   PROGRAM MODULE
  *
- *   $Id: SharkSslBigInt.h 6818 2026-11-08 21:18:02Z gianluca $
+ *   $Id: SharkSslBigInt.h 7093 2026-12-04 13:44:37Z gianluca $
  *
  *   COPYRIGHT:  Real Time Logic LLC, 2010 - 2026
  *
  *   This software is copyrighted by and is the sole property of Real
  *   Time Logic LLC.  All rights, title, ownership, or other interests in
- *   the software remain the property of Real Time Logic LLC.  This
+ *   the software remain the property of Real Time Logic LLC. This
  *   software may only be used in accordance with the terms and
  *   conditions stipulated in the corresponding license agreement under
- *   which the software has been supplied.  Any unauthorized use,
+ *   which the software has been supplied. Any unauthorized use,
  *   duplication, transmission, distribution, or disclosure of this
  *   software is expressly forbidden.
  *
@@ -29,10 +29,8 @@
  *   Real Time Logic LLC. reserves the right to modify this software
  *   without notice.
  *
- *               http://www.realtimelogic.com
- *               http://www.sharkssl.com
+ *               https://realtimelogic.com
  ****************************************************************************
- *
  */
 #ifndef _SharkSslBigInt_h
 #define _SharkSslBigInt_h
@@ -81,6 +79,22 @@ typedef U32 SharkSslBigIntWord;
 typedef S32 SharkSslBigIntWordS;
 typedef U64 SharkSslBigIntDoubleWord;
 typedef S64 SharkSslBigIntDoubleWordS;
+
+/**
+ * SHARKSSL_VALUE_BARRIER(v): v, a mask computed from secret data, crosses a
+ * point the optimizer cannot see through, so the code that follows keeps it
+ * as a value. Without it Clang 18 -O3 turns some masked selections into
+ * branches or jump tables on the secret (measured on ARMv7-A Thumb-2).
+ * An empty assembler statement with v in a register: no instruction; other
+ * compilers: a store to and a load from a volatile copy.
+ */
+#if (defined(__GNUC__) || defined(__clang__))
+#define SHARKSSL_VALUE_BARRIER(v) __asm__ ("" : "+r"(v))
+#elif defined(__ICCARM__)
+#define SHARKSSL_VALUE_BARRIER(v) __asm("" : "+r"(v))
+#else
+#define SHARKSSL_VALUE_BARRIER(v) do { volatile SharkSslBigIntWord vb_ = (v); (v) = vb_; } while (0)
+#endif
 
 
 /**
@@ -236,7 +250,7 @@ int     SharkSslBigInt_expmodPublicCT(const SharkSslBigInt *base, const SharkSsl
 void    SharkSslBigInt_submodCT(SharkSslBigInt *o1, const SharkSslBigInt *o2, const SharkSslBigInt *mod);
 #endif
 
-#if SHARKSSL_RSA_PRIVATE_CT
+#if (SHARKSSL_RSA_PRIVATE_CT || SHARKSSL_ECDSA_ORDER_CT)
 int     SharkSslBigInt_invmodOddCT(SharkSslBigInt *o, const SharkSslBigInt *mod);
 #endif
 

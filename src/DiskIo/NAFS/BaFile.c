@@ -6,32 +6,31 @@
  * /_/ |_|\___/\__,_/_/ /_/ /_/_/ /_/ /_/\___/_____/\____/\__, /_/\___/
  *                                                       /____/
  *
- *                  Barracuda Embedded Web-Server
+ *                 Barracuda Embedded Web-Server
  ****************************************************************************
- *            PROGRAM MODULE
+ *   PROGRAM MODULE
  *
- *   $Id: BaFile.c 4914 2021-12-01 18:24:30Z wini $
+ *   $Id: BaFile.c 7038 2026-11-30 20:47:21Z wini $
  *
- *   COPYRIGHT:  Real Time Logic, 2009
+ *   COPYRIGHT:  Real Time Logic LLC, 2009 - 2026
  *
  *   This software is copyrighted by and is the sole property of Real
  *   Time Logic LLC.  All rights, title, ownership, or other interests in
- *   the software remain the property of Real Time Logic LLC.  This
+ *   the software remain the property of Real Time Logic LLC. This
  *   software may only be used in accordance with the terms and
  *   conditions stipulated in the corresponding license agreement under
- *   which the software has been supplied.  Any unauthorized use,
+ *   which the software has been supplied. Any unauthorized use,
  *   duplication, transmission, distribution, or disclosure of this
  *   software is expressly forbidden.
- *                                                                        
+ *
  *   This Copyright notice may not be removed or modified without prior
  *   written consent of Real Time Logic LLC.
- *                                                                         
+ *
  *   Real Time Logic LLC. reserves the right to modify this software
  *   without notice.
  *
- *               http://www.realtimelogic.com
+ *               https://realtimelogic.com
  ****************************************************************************
- *
  */
  
 
@@ -214,6 +213,28 @@ DiskIo_freeRootDir(DiskIo* o)
 }
 
 
+/* Return the name size including NUL, or zero for a parent component. */
+static int
+DiskIo_pathLen(const char* name)
+{
+   const char* scan=name;
+   const char* component=name;
+   do
+   {
+      switch(*scan)
+      {
+         case 0:
+         case '/':
+            if(scan-component == 2 && component[0] == '.' && component[1] == '.')
+               return 0;
+            component=scan+1;
+            break;
+      }
+   } while(*scan++);
+   return (int)(scan-name);
+}
+
+
 /* Make absolute path by adding rootPath + name.
  * Space to hold the returned string is obtained from baMalloc.
  */
@@ -221,12 +242,24 @@ static char*
 DiskIo_mkAbsPath(DiskIo* o, const char* name, int* status)
 {
    char* retVal;
-   if(*name == '/') name++;
-   retVal = baMalloc(o->rootPathLen+strlen(name)+1);
+   int len=DiskIo_pathLen(name);
+   if(!len)
+   {
+      *status=IOINTF_INVALIDNAME;
+      return 0;
+   }
+   if(*name == '/')
+   {
+      name++;
+      len--;
+   }
+   /* One spare byte lets mkPathName retain the volume's trailing slash. */
+   retVal = baMalloc(o->rootPathLen+len+1);
    if(retVal)
    {
       memcpy(retVal, o->rootPath, o->rootPathLen);
       strcpy(retVal+o->rootPathLen, name);
+      *status=0;
    }
    else
       *status=IOINTF_MEM;
@@ -254,6 +287,12 @@ DiskIo_mkPathName(DiskIo* o, const char* rname,
    endsWithSlash = endSlashPtr && !endSlashPtr[1];
    if(o->rootPathLen == o->d->volumeLen)
    {
+      if((!endSlashPtr || (strchr(rname, '/') == endSlashPtr && endsWithSlash)) &&
+         !DiskIo_pathLen(rname))
+      {
+         *status=IOINTF_INVALIDNAME;
+         return 0;
+      }
       if(!endSlashPtr) /* No slash in name */
       {
          *opath = o->rootPath;
@@ -267,7 +306,7 @@ DiskIo_mkPathName(DiskIo* o, const char* rname,
          { /* Directory is volume name and must end with a slash */
             strcpy(aname, o->rootPath);
             *opath=aname;
-            ptr = o->rootPath + o->rootPathLen + 1;
+            ptr = aname + o->rootPathLen + 1;
             strcpy(ptr, rname);
             ptr[strlen(ptr)-1] = 0; /* Remove trailing slash */
             *oname = ptr;
@@ -284,9 +323,19 @@ DiskIo_mkPathName(DiskIo* o, const char* rname,
          aname[strlen(aname)-1] = 0; /* Remove */
       ptr = strrchr(aname, '/');
       baAssert(ptr);
-      *ptr = 0; /* Remove trailing slash in directory name */
       *opath = aname;
-      *oname = ptr+1;
+      if((U32)(ptr-aname+1) == o->d->volumeLen)
+      {
+         /* Keep FLASH0/ as the parent, followed by a separate name string. */
+         memmove(ptr+2,ptr+1,strlen(ptr+1)+1);
+         ptr[1]=0;
+         *oname=ptr+2;
+      }
+      else
+      {
+         *ptr=0;
+         *oname=ptr+1;
+      }
    }
    return aname;
 }
@@ -396,6 +445,7 @@ DiskRes_read(ResIntfPtr super, void* buf, size_t maxSize, size_t* size)
       {
          *size = req.bytes_transferred;
          o->cursor += req.bytes_transferred;
+         if(*size && s == IOINTF_EOF) s=0;
       }
    }
    else
@@ -430,10 +480,10 @@ DiskRes_write(ResIntfPtr super, const void* buf, size_t size)
 
 
 static int
-DiskRes_seek(ResIntfPtr super, size_t offset)
+DiskRes_seek(ResIntfPtr super, BaFileSize offset)
 {
    DiskRes* o = (DiskRes*)super; /* upcast */
-   if(offset < o->size)
+   if(offset <= o->size)
    {
       o->cursor = offset;
       return 0;
@@ -565,7 +615,7 @@ DiskIo_mkDir(IoIntfPtr super, const char* rname, const char** ecode)
    char* path;
    char* name;
    DiskIo* o = (DiskIo*)super;
-   if(*ecode) *ecode=0;
+   if(ecode) *ecode=0;
    aname = DiskIo_mkPathName(o, rname, &path, &name, &s);
    if(!s)
    {
@@ -589,7 +639,7 @@ DiskIo_rename(
    IoStat st;
    DiskIo* o = (DiskIo*)super;
    int s = DiskIo_stat(super, rfrom, &st);
-   if(*ecode) *ecode=0;
+   if(ecode) *ecode=0;
    if(!s)
    {
       char* fpath;
@@ -635,7 +685,7 @@ DiskIo_delete(DiskIo* o, int isDir, const char* rname, const char** ecode)
    int s;
    char* path;
    char* name;
-   if(*ecode) *ecode=0;
+   if(ecode) *ecode=0;
    aname = DiskIo_mkPathName(o, rname, &path, &name, &s);
    if(!s)
    {
@@ -729,7 +779,7 @@ DiskIo_openRes(IoIntfPtr super, const char* rname, U32 mode,
    char* name;
    ResIntfPtr retVal=0;
    DiskIo* o = (DiskIo*)super;
-   if(*ecode) *ecode=0;
+   if(ecode) *ecode=0;
    aname = DiskIo_mkPathName(o, rname, &path, &name, status);
    if(!*status)
    {
@@ -737,7 +787,8 @@ DiskIo_openRes(IoIntfPtr super, const char* rname, U32 mode,
       unsigned int fh;
       DiskIo_initCb(o, &req);
       /* Ignore errors from create. The file may already exist. */
-      if( ! NAFScreate_file(path,name,o->d->perm,o->d->gid,&req) )
+      if((mode & OpenRes_WRITE) &&
+         !NAFScreate_file(path,name,o->d->perm,o->d->gid,&req))
          DiskIo_fsWait(o,&req,&s);
       if( ! (s=NAFSopen_file(path,name,&fh,o->d->perm,&req)) )
       {
@@ -752,12 +803,15 @@ DiskIo_openRes(IoIntfPtr super, const char* rname, U32 mode,
                   if(dr)
                   {
                      DiskRes_constructor(dr,o,fh,size);
+                     if(mode & OpenRes_APPEND) dr->cursor=size;
                      retVal = (ResIntfPtr)dr; /* Cast to base class */
                   }
                   else
                      *status=IOINTF_MEM;
                }
             }
+            else
+               *status=doError(s);
          }
          if( ! retVal )
          {
@@ -777,7 +831,7 @@ DiskIo_openRes(IoIntfPtr super, const char* rname, U32 mode,
 static int
 DiskIo_closeDir(IoIntfPtr super, DirIntfPtr* dirIntf)
 {
-   if(dirIntf)
+   if(dirIntf && *dirIntf)
    {
       DirIter_destructor((DirIter*)*dirIntf);
       baFree(*dirIntf);
@@ -855,18 +909,11 @@ DiskIo_property(IoIntfPtr super,const char* name,void* a,void* b)
       DiskIo_constructor(di);
       if(path)
       {
+         di->d->perm=o->d->perm;
+         di->d->gid=o->d->gid;
          status=DiskIo_setRootDir(di, path);
          baFree(path);
-         if(status == IOINTF_NOTFOUND)
-         {
-            /* The path could be an absolute path */
-            status=DiskIo_setRootDir(di, (const char*)b);
-            if(status)
-               status = IOINTF_NOTFOUND; /* Set to original error */
-         }
       }
-      else
-         status=IOINTF_MEM;
       if(status)
          DiskIo_destructor(di);
       return status;
@@ -921,11 +968,11 @@ DiskIo_destructor(DiskIo* o)
       super->onTerminate(super->attachedIo, super);
    if(o->d)
    {
+      DiskIo_freeRootDir(o);
       ThreadSemaphore_destructor(&o->d->sem);
       baFree(o->d);
       o->d=0;
    }
-   DiskIo_freeRootDir(o);
 }
 
 
@@ -934,7 +981,7 @@ DiskIo_setRootDir(DiskIo* o, const char* root)
 {
    int status = 0;
    DiskIo_freeRootDir(o);
-   if( !root || (root[0] == '/' && !root[1]) )
+   if( !root || !*root || (root[0] == '/' && !root[1]) )
    {
       /* All done in DiskIo_freeRootDir */
    }
@@ -967,7 +1014,7 @@ DiskIo_setRootDir(DiskIo* o, const char* root)
 int
 DiskIo_getRootDir(DiskIo* o, char* buf, int len)
 {
-   if(len < o->rootPathLen)
+   if(len <= o->rootPathLen)
    {
       return -1;
    }

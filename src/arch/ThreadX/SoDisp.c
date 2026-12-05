@@ -1,37 +1,36 @@
 /*
- *     ____             _________                __                _     
+ *     ____             _________                __                _
  *    / __ \___  ____ _/ /_  __(_)___ ___  ___  / /   ____  ____ _(_)____
  *   / /_/ / _ \/ __ `/ / / / / / __ `__ \/ _ \/ /   / __ \/ __ `/ / ___/
- *  / _, _/  __/ /_/ / / / / / / / / / / /  __/ /___/ /_/ / /_/ / / /__  
- * /_/ |_|\___/\__,_/_/ /_/ /_/_/ /_/ /_/\___/_____/\____/\__, /_/\___/  
- *                                                       /____/          
+ *  / _, _/  __/ /_/ / / / / / / / / / / /  __/ /___/ /_/ / /_/ / / /__
+ * /_/ |_|\___/\__,_/_/ /_/ /_/_/ /_/ /_/\___/_____/\____/\__, /_/\___/
+ *                                                       /____/
  *
- *                  Barracuda Embedded Web-Server 
+ *                 Barracuda Embedded Web-Server
  ****************************************************************************
- *            PROGRAM MODULE
+ *   PROGRAM MODULE
  *
- *   $Id: SoDisp.c 6809 2026-11-08 15:19:55Z wini $
+ *   $Id: SoDisp.c 7038 2026-11-30 20:47:21Z wini $
  *
- *   COPYRIGHT:  Real Time Logic, 2009 - 2026
+ *   COPYRIGHT:  Real Time Logic LLC, 2009 - 2026
  *
  *   This software is copyrighted by and is the sole property of Real
  *   Time Logic LLC.  All rights, title, ownership, or other interests in
- *   the software remain the property of Real Time Logic LLC.  This
+ *   the software remain the property of Real Time Logic LLC. This
  *   software may only be used in accordance with the terms and
  *   conditions stipulated in the corresponding license agreement under
- *   which the software has been supplied.  Any unauthorized use,
+ *   which the software has been supplied. Any unauthorized use,
  *   duplication, transmission, distribution, or disclosure of this
  *   software is expressly forbidden.
- *                                                                        
+ *
  *   This Copyright notice may not be removed or modified without prior
  *   written consent of Real Time Logic LLC.
- *                                                                         
+ *
  *   Real Time Logic LLC. reserves the right to modify this software
  *   without notice.
  *
- *               http://www.realtimelogic.com
- ******************* *********************************************************
- *
+ *               https://realtimelogic.com
+ ****************************************************************************
  */
 
 #include <HttpServer.h>
@@ -1463,22 +1462,31 @@ nx_tcp_socket_send_wrapper(HttpSocketNxRef* ref, NX_PACKET *packet)
 
 #if BA_HAVE_SOCKET_WRITE_EVENTS
 static int
-HttpSocket_nonblockingSend(HttpSocket* owner, const void* data, int len)
+HttpSocket_nonblockingSend(HttpSocket* owner, const void* data, int len,
+                           UINT* nativeStatus)
 {
    NX_TCP_SOCKET* socket = owner->nxSock;
    NX_IP* ip;
    NX_PACKET_POOL* pool;
    NX_PACKET* packet = 0;
-   UINT status;
+   UINT status = NX_NOT_CONNECTED;
    ULONG count, accepted = 0;
    int result = -1;
    owner->nxWouldBlock = FALSE;
+   if(nativeStatus)
+   {
+      *nativeStatus = status;
+   }
    if(!socket || !owner->nxRef || owner->nxRef->closed || len < 0)
    {
       return -1;
    }
    if(!len)
    {
+      if(nativeStatus)
+      {
+         *nativeStatus = NX_SUCCESS;
+      }
       return 0;
    }
    ip = socket->nx_tcp_socket_ip_ptr;
@@ -1490,6 +1498,7 @@ HttpSocket_nonblockingSend(HttpSocket* owner, const void* data, int len)
       socket->nx_tcp_socket_state == NX_TCP_SYN_RECEIVED)
    {
       owner->nxWouldBlock = TRUE;
+      status = NX_IN_PROGRESS;
       result = 0;
       goto L_done;
    }
@@ -1543,8 +1552,31 @@ HttpSocket_nonblockingSend(HttpSocket* owner, const void* data, int len)
       result = 0;
    }
 L_done:
+   if(nativeStatus)
+   {
+      *nativeStatus = accepted ? NX_SUCCESS : status;
+   }
    TST_OK(tx_mutex_put(&ip->nx_ip_protection));
    return result;
+}
+
+int
+HttpSocket_nxWriteSome(HttpSocket* socket, const void* data, int len,
+                        int* bytes, int* nativeError)
+{
+   UINT status;
+   int count = HttpSocket_nonblockingSend(socket, data, len, &status);
+   *bytes = count > 0 ? count : 0;
+   *nativeError = (int)status;
+   if(count > 0)
+   {
+      return SoDispCon_IoData;
+   }
+   if(socket->nxWouldBlock)
+   {
+      return SoDispCon_IoWouldBlock;
+   }
+   return status == NX_WAIT_ABORTED ? SoDispCon_IoInterrupted : SoDispCon_IoError;
 }
 #endif
 
@@ -1571,7 +1603,7 @@ HttpSocket_send(HttpSocket* o, struct ThreadMutex* m, BaBool* isTerminated,
 #if BA_HAVE_SOCKET_WRITE_EVENTS
    if(o->nxNonblocking)
    {
-      *retLen = HttpSocket_nonblockingSend(o, data, len);
+      *retLen = HttpSocket_nonblockingSend(o, data, len, 0);
       return;
    }
 #endif
@@ -1722,6 +1754,96 @@ SoDispCon_isIP6NetX(struct SoDispCon* o)
 }
 #endif
 
+/* Consume the same retained packet chain for legacy and explicit stream reads.
+   A prefetched dispatcher packet is already owned by this HttpSocket. */
+static int
+HttpSocket_copyPacket(HttpSocket* so, void* data, int len)
+{
+   int count = 0;
+   U8* output = (U8*)data;
+   while(so->nxPacket)
+   {
+      int available = so->nxPacket->nx_packet_append_ptr - so->nxPktOffs;
+      baAssert(available >= 0);
+      if(available > len)
+      {
+         if(len)
+         {
+            memcpy(output, so->nxPktOffs, len);
+            so->nxPktOffs += len;
+            count += len;
+         }
+         return count;
+      }
+      memcpy(output, so->nxPktOffs, available);
+      count += available;
+      output += available;
+      len -= available;
+      so->nxPacket = so->nxPacket->nx_packet_next;
+      if(so->nxPacket)
+      {
+         so->nxPktOffs = so->nxPacket->nx_packet_prepend_ptr;
+      }
+   }
+   TST_OK(nx_packet_release(so->nxFirstPacket));
+   so->nxFirstPacket = 0;
+   so->nxPktOffs = 0;
+   return count;
+}
+
+#if BA_HAVE_SOCKET_WRITE_EVENTS
+int
+HttpSocket_nxReadSome(HttpSocket* so, void* data, int len,
+                     int* bytes, int* nativeError)
+{
+   *bytes = 0;
+   *nativeError = NX_SUCCESS;
+   if(!so->nxSock || !so->nxRef || so->nxRef->closed)
+   {
+      *nativeError = NX_NOT_CONNECTED;
+      return SoDispCon_IoClosed;
+   }
+   for(;;)
+   {
+      if(!so->nxPacket)
+      {
+         NX_IP* ip = so->nxSock->nx_tcp_socket_ip_ptr;
+         UINT status, state;
+         /* Sample the receive result and TCP state together. CLOSE_WAIT means
+            the in-order peer FIN was processed. CLOSED can instead be reset
+            or timeout, even if an earlier FIN flag remains set. */
+         TST_OK(tx_mutex_get(&ip->nx_ip_protection, TX_WAIT_FOREVER));
+         status = nx_tcp_socket_receive(so->nxSock, &so->nxPacket, NX_NO_WAIT);
+         state = so->nxSock->nx_tcp_socket_state;
+         TST_OK(tx_mutex_put(&ip->nx_ip_protection));
+         if(status)
+         {
+            so->nxPacket = 0;
+            if(status == NX_NOT_CONNECTED && state == NX_TCP_CLOSE_WAIT)
+            {
+               return SoDispCon_IoEof;
+            }
+            *nativeError = (int)status;
+            if(status == NX_NO_PACKET)
+            {
+               return SoDispCon_IoWouldBlock;
+            }
+            return status == NX_WAIT_ABORTED ?
+               SoDispCon_IoInterrupted : SoDispCon_IoError;
+         }
+         so->nxFirstPacket = so->nxPacket;
+         so->nxPktOffs = so->nxPacket->nx_packet_prepend_ptr;
+      }
+      *bytes = HttpSocket_copyPacket(so, data, len);
+      if(*bytes)
+      {
+         return SoDispCon_IoData;
+      }
+      /* Empty chain segments do not constitute a successful stream read. */
+   }
+}
+#endif
+
 /* Returns 0 if no data, >0 if data and <0 on error.
    This function is called unprotected i.e. the SoDisp mutex is not set.
    isTerminated is a variable handled by the caller.
@@ -1733,7 +1855,6 @@ SoDispCon_platReadData(SoDispCon* o, ThreadMutex* m, BaBool* isTerminated,
                        void* data, int len)
 {
    int retLen = 0;
-   U8* dataPtr=(U8*)data;
    HttpSocket* so = &o->httpSocket;
    if(! so->nxSock )
       return E_SOCKET_READ_FAILED;
@@ -1804,39 +1925,14 @@ SoDispCon_platReadData(SoDispCon* o, ThreadMutex* m, BaBool* isTerminated,
       so->nxPacket = so->nxFirstPacket = nxPacket;
       so->nxPktOffs = nxPacket->nx_packet_prepend_ptr;
    }
-   for(;;)
-   {
-      int pLen = so->nxPacket->nx_packet_append_ptr - so->nxPktOffs;
-      baAssert(pLen > 0);
-      if(pLen > len)
-      {
-         if(len)
-         {
-            memcpy(dataPtr, so->nxPktOffs, len);
-            so->nxPktOffs += len;
-            retLen = retLen + len;
-         }
-         return retLen;
-      }
-      memcpy(dataPtr, so->nxPktOffs, pLen);
-      retLen = retLen + pLen;
-      dataPtr += pLen;
-      len -= pLen;
-      so->nxPacket = so->nxPacket->nx_packet_next;
-      if( ! so->nxPacket )
-         break;
-      so->nxPktOffs = so->nxPacket->nx_packet_prepend_ptr;
-   }
+   retLen = HttpSocket_copyPacket(so, data, len);
    /* A nonblocking read retains readiness until the native queue reports
       NX_NO_PACKET. Clearing it at a packet boundary can strand buffered TLS
       records after the last native packet has already been consumed. */
-   if(!SoDispCon_isNonBlocking(o))
+   if(!so->nxPacket && !SoDispCon_isNonBlocking(o))
    {
       SoDispCon_clearSocketHasNonBlockData(o);
    }
-   TST_OK(nx_packet_release(so->nxFirstPacket));
-   so->nxPacket=0;
-   so->nxFirstPacket=0;
    return retLen;
 }
 

@@ -65,16 +65,18 @@ Pass options with `-e`, as shown above.
 
 ## Updating an existing build
 
-Rerun the playbook to update its Git checkouts. The compile task runs when the **BAS checkout changes**. Changes to BAS-Resources or another dependency alone do not trigger compilation; rebuild those manually from the BAS build directory:
+Rerun the playbook to update its Git checkouts. The compile task runs when the **BAS checkout changes**. If BAS-Resources or another dependency changed, rebuild from the BAS build directory. The `mako.zip` target has no source dependencies, so an existing archive needs an explicit rebuild.
 
 ```sh
 # Use your configured builddir if it differs from makobuild.
 cd makobuild/BAS
 make -f mako.mk clean
+# Regenerate the Lua and browser resources from the updated BAS-Resources checkout.
+make -f mako.mk -B mako.zip
 make -f mako.mk
 ```
 
-Keep `BAS/examples/MakoServer/src/NewEncryptionKey.h` when updating or moving an existing build. This generated header contains the pre-master secret used by native softTPM key derivation, including ECC certificate keys. Replacing it changes the secret available to the application. See the [softTPM documentation](https://realtimelogic.com/ba/examples/MakoServer/readme.html#TPM).
+Keep `BAS/examples/MakoServer/src/NewEncryptionKey.h` when updating or moving the native build. It contains the product secret used to derive softTPM keys, including ECC certificate keys. The generator reuses the existing header across clean builds. [Mako key-header behavior](doc/compiling.md#preserve-the-softtpm-product-secret)
 
 The playbook manages its own source checkouts. Its BAS-Resources update uses `force: yes`, so keep edits you want to retain outside that managed checkout or save them before running it.
 

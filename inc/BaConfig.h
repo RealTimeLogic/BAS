@@ -6,33 +6,34 @@
  * /_/ |_|\___/\__,_/_/ /_/ /_/_/ /_/ /_/\___/_____/\____/\__, /_/\___/
  *                                                       /____/
  *
- *                  Barracuda Embedded Web-Server
- *
+ *                 Barracuda Embedded Web-Server
  ****************************************************************************
- *			      HEADER
+ *   PROGRAM MODULE
  *
- *   $Id: BaConfig.h 6807 2026-11-08 14:20:27Z wini $
+ *   $Id: BaConfig.h 7038 2026-11-30 20:47:21Z wini $
  *
  *   COPYRIGHT:  Real Time Logic LLC, 2023 - 2026
  *
  *   This software is copyrighted by and is the sole property of Real
  *   Time Logic LLC.  All rights, title, ownership, or other interests in
- *   the software remain the property of Real Time Logic LLC.  This
+ *   the software remain the property of Real Time Logic LLC. This
  *   software may only be used in accordance with the terms and
  *   conditions stipulated in the corresponding license agreement under
- *   which the software has been supplied.  Any unauthorized use,
+ *   which the software has been supplied. Any unauthorized use,
  *   duplication, transmission, distribution, or disclosure of this
  *   software is expressly forbidden.
- *                                                                        
+ *
  *   This Copyright notice may not be removed or modified without prior
  *   written consent of Real Time Logic LLC.
- *                                                                         
+ *
  *   Real Time Logic LLC. reserves the right to modify this software
  *   without notice.
  *
- *               http://www.realtimelogic.com
+ *               https://realtimelogic.com
  ****************************************************************************
- *
+ */
+
+/*
  * Shared BAS/BWS configuration defaults and dependency checks.
  * TargConfig.h loads BaConfigOpts.h before port defaults, then includes
  * this header before the configured interfaces are consumed.
@@ -702,7 +703,9 @@
 #endif
 
 /** \def BA_ENABLE_LUA_OPCUA
- * Include OPC UA native sources in the BAS auxiliary group.
+ * Select the OPC UA implementation: 0 disables it, 1 includes the full
+ * namespace, 2 registers an externally linked module, and 3 includes the
+ * minimal namespace. Package matching Lua resources for the selected model.
  *
  * Applies to: BAS source selection and Mako/Xedge registration; not the native
  * BWS wrapper.
@@ -712,8 +715,8 @@
 #ifndef BA_ENABLE_LUA_OPCUA
 #define BA_ENABLE_LUA_OPCUA 0
 #endif
-#if (BA_ENABLE_LUA_OPCUA != 0) && (BA_ENABLE_LUA_OPCUA != 1)
-#error BA_ENABLE_LUA_OPCUA must be 0 or 1
+#if (BA_ENABLE_LUA_OPCUA < 0) || (BA_ENABLE_LUA_OPCUA > 3)
+#error BA_ENABLE_LUA_OPCUA must be 0 (off), 1 (full), 2 (external), or 3 (min)
 #endif
 
 /** \def BA_ENABLE_LUA_PROTOBUF
@@ -804,6 +807,20 @@
  * See doc/en/C/md/BaConfig.md for the per-option defaults and scope.
  * The PSA consumer supplies these operations through its provider.
  */
+/* Enable TLS 1.3 hybrid key agreement for BAS/BWS and their Mako/Xedge hosts.
+ * An application may set this to 0 before including TargConfig.h.
+ * With HelloRetryRequest support, defer the initial share until the server
+ * selects a group. PSA builds require an ML-KEM-capable provider.
+ * Standalone SharkSSL keeps its own defaults; standalone SHAKE and ML-DSA
+ * are separate options.
+ */
+#ifndef SHARKSSL_ENABLE_PQC
+#define SHARKSSL_ENABLE_PQC 1
+#endif
+#ifndef SHARKSSL_PQC_DEFER_INITIAL_SHARE
+#define SHARKSSL_PQC_DEFER_INITIAL_SHARE 1
+#endif
+
 #if SHARKSSL_PSA_CONSUMER
 #ifndef SHARKSSL_PSA_CONSUMER_STANDALONE_AES
 #define SHARKSSL_PSA_CONSUMER_STANDALONE_AES 1

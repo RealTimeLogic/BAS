@@ -23,9 +23,11 @@ make release
 ./restservice-release
 ```
 
-Open [http://127.0.0.1:9357](http://127.0.0.1:9357). On Windows, build
-`Release|x64` in `RestService.vcxproj`, then run the executable from
-`build/x64/Release` and open the same address.
+On Windows, open [RestService.vcxproj](RestService.vcxproj) in Visual Studio,
+build `Release|x64`, and run `build\x64\Release\modern-rest-service.exe`.
+On either platform, open [the device console](http://127.0.0.1:9357).
+To check the API directly, open [the health endpoint](http://127.0.0.1:9357/api/health).
+It returns `{"status":"ok"}` and also works with the server-only build.
 
 ### POSIX/Linux Makefile
 
@@ -33,11 +35,11 @@ The Makefile compiles the library and application as C++11 and links with
 `g++`. Choose a server-only build for client development, or a release build
 with the browser interface included:
 
-| Command | Includes Embedded Device UI | Requires npm |
+| Command | Result | Requires npm |
 | --- | --- | --- |
-| `make` or `make server` | No | No |
-| `make release` | Yes, from committed `src/EmbeddedUi.c` | No |
-| `make regenerate-embedded-ui` | Regenerates committed `src/EmbeddedUi.c`; does not build the server | Yes |
+| `make` or `make server` | `restservice` serves the API. | No |
+| `make release` | `restservice-release` serves the API and the prebuilt console. | No |
+| `make regenerate-embedded-ui` | Updates `src/EmbeddedUi.c` for the next release build. | Yes |
 
 Use the server-only build while developing the Svelte client:
 
@@ -97,34 +99,16 @@ The `client` directory contains the Svelte application. Use it to check
 server health, try simulated device and GPIO operations, inspect requests,
 and test streaming, payload checksums, and concurrent requests.
 
-To change the interface, install Node.js and npm, start the native server,
-and run the development client from the repository root. See the
-[client README](client/README.md) for Node.js requirements.
-
-```sh
-# Start the client development server in a second terminal.
-cd examples/Modern-Cpp-REST-Service/client
-npm install
-npm run dev
-```
-
-Open `http://127.0.0.1:5173`. Vite proxies relative `/api` requests to
-`http://127.0.0.1:9357`, so both the page and API requests use the same origin. To
-use another native-server port, set `BAS_REST_API_ORIGIN` before starting
-Vite (default: `http://127.0.0.1:9357`), for example `http://127.0.0.1:9388`.
-
-Run `npm run build` to create deployable static files in
-`client/dist`. The client uses same-origin `/api` URLs in a production
-build.
+To edit the console, leave the native server running and start Vite in a
+second terminal. Vite serves the page at `http://127.0.0.1:5173` and forwards
+`/api` requests to the native server. The [client guide](client/README.md)
+lists the Node.js requirements, commands, and settings for another server port.
 
 ### Committed embedded UI
 
-`src/EmbeddedUi.c` contains a ZIP of a previously built production UI and is
-committed to Git. This lets Linux, Windows, and embedded builds compile the
-standalone device console using only their native C/C++ toolchain.
-
-The `make release` command uses this file as it stands. It does not rebuild
-the Svelte application.
+The repository includes the production console as a ZIP stored in
+`src/EmbeddedUi.c`. Linux, Windows, and firmware builds can embed it using
+only the native C/C++ toolchain.
 
 The release compilation defines `BAS_REST_EMBEDDED_UI` and compiles
 `src/EmbeddedUi.c` as C. The startup code obtains its generated [ZipReader](https://realtimelogic.com/ba/doc/en/C/reference/html/structZipReader.html)
@@ -135,9 +119,8 @@ After changing the Svelte application, regenerate the embedded copy from
 this example directory:
 
 ```sh
-# Update the embedded UI and inspect the generated change.
 make regenerate-embedded-ui
-git diff -- src/EmbeddedUi.c
+make release
 ```
 
 The regeneration command:
@@ -208,8 +191,8 @@ for the available ports. A real-time operating system (RTOS) integration should 
 the Windows/POSIX listener startup with its normal network
 initialization and BAS/BWS task.
 
-The default HTTP port is 9357. Define `HTTP_PORT` at compile time to select a
-different non-privileged test port.
+The default HTTP port is 9357. Define `HTTP_PORT` when compiling the
+application to select another port.
 
 Each route writes an `HttpTrace` entry containing the method, API path,
 operation details, and intended HTTP status. The `/api/inspect` handler uses

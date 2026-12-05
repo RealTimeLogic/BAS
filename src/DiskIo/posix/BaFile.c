@@ -6,32 +6,31 @@
  * /_/ |_|\___/\__,_/_/ /_/ /_/_/ /_/ /_/\___/_____/\____/\__, /_/\___/
  *                                                       /____/
  *
- *                  Barracuda Embedded Web-Server
+ *                 Barracuda Embedded Web-Server
  ****************************************************************************
- *            PROGRAM MODULE
+ *   PROGRAM MODULE
  *
- *   $Id: BaFile.c 6657 2026-10-28 18:19:39Z wini $
+ *   $Id: BaFile.c 7038 2026-11-30 20:47:21Z wini $
  *
- *   COPYRIGHT:  Real Time Logic, 2006 - 2026
+ *   COPYRIGHT:  Real Time Logic LLC, 2006 - 2026
  *
  *   This software is copyrighted by and is the sole property of Real
  *   Time Logic LLC.  All rights, title, ownership, or other interests in
- *   the software remain the property of Real Time Logic LLC.  This
+ *   the software remain the property of Real Time Logic LLC. This
  *   software may only be used in accordance with the terms and
  *   conditions stipulated in the corresponding license agreement under
- *   which the software has been supplied.  Any unauthorized use,
+ *   which the software has been supplied. Any unauthorized use,
  *   duplication, transmission, distribution, or disclosure of this
  *   software is expressly forbidden.
- *                                                                        
+ *
  *   This Copyright notice may not be removed or modified without prior
  *   written consent of Real Time Logic LLC.
- *                                                                         
+ *
  *   Real Time Logic LLC. reserves the right to modify this software
  *   without notice.
  *
- *               http://www.realtimelogic.com
+ *               https://realtimelogic.com
  ****************************************************************************
- *
  */
 
 /*
@@ -134,7 +133,9 @@ setErrCode(int* status, const char** emsg)
 static void
 remEndingSlash(char* name)
 {
-   int len=strlen(name)-1;
+   size_t len=strlen(name);
+   if(len <= 1) return;
+   len--;
 #ifdef __INTIME__
    if(name[len]=='\\') name[len]=0; /* remove ending \ */
 #else
@@ -323,7 +324,7 @@ DirIter_stat(DirIntfPtr super, IoStat* st)
          status=IOINTF_MEM;
    }
    else
-      status=IOINTF_MEM;
+      status=IOINTF_NOTFOUND;
    return status;
 }
 
@@ -477,6 +478,29 @@ DiskIo_mkAbsPath(DiskIo* o, const char* name, int* status)
    char* retVal;
 
    const char* rootPath;
+   const char* ptr=name;
+   const char* component=name;
+
+   /* Reject parent components before the OS resolves them past the I/O root.
+      Do not normalize here: an authorizer may have checked the original name. */
+   do
+   {
+      switch(*ptr)
+      {
+         case 0:
+         case '/':
+#ifdef __INTIME__
+         case '\\':
+#endif
+            if(ptr-component == 2 && component[0] == '.' && component[1] == '.')
+            {
+               *status=IOINTF_INVALIDNAME;
+               return 0;
+            }
+            component=ptr+1;
+            break;
+      }
+   } while(*ptr++);
    if(o->rootPath)
    {
       rootPath = (char*)o->rootPath;
@@ -498,7 +522,7 @@ DiskIo_mkAbsPath(DiskIo* o, const char* name, int* status)
       if(*name == '/')
          name++;
    }
-   len = o->rootPathLen+(int)strlen(name)+1;
+   len = o->rootPathLen+(int)(ptr-name); /* ptr includes the NUL byte */
 #ifdef __INTIME__
    len+=4; /* for additional: '\*.*' */
 #endif
@@ -542,7 +566,9 @@ DiskIo_openDir(IoIntfPtr super, const char* rname,
 #ifdef __INTIME__
          DirIter_constructor(di);
          remEndingSlash(aname);
-         strcat(aname,"\\*.*");
+         if(!*aname || aname[strlen(aname)-1] != '\\')
+            strcat(aname,"\\");
+         strcat(aname,"*.*");
          if(_findfirst64x64(aname, &di->xfind))
          {
             setErrCode(status, ecode);
@@ -767,7 +793,8 @@ DiskIo_openRes(IoIntfPtr super, const char* rname, U32 mode,
 static int
 DiskIo_closeDir(IoIntfPtr super, DirIntfPtr* dirIntf)
 {
-   if(dirIntf)
+   (void)super;
+   if(dirIntf && *dirIntf)
    {
       DirIter_destructor((DirIter*)*dirIntf);
       baFree(*dirIntf);
@@ -846,16 +873,7 @@ DiskIo_property(IoIntfPtr super,const char* name,void* a,void* b)
       {
          status=DiskIo_setRootDir(di, path);
          baFree(path);
-         if(status == IOINTF_NOTFOUND)
-         {
-            /* The path could be an absolute path */
-            status=DiskIo_setRootDir(di, (const char*)b);
-            if(status)
-               status = IOINTF_NOTFOUND; /* Set to original error */
-         }
       }
-      else
-         status=E_MALLOC;
       if(status)
          DiskIo_destructor(di);
       return status;
@@ -908,21 +926,22 @@ DiskIo_destructor(DiskIo* o)
 #if defined(ESP_PLATFORM) || defined(BA_VXWORKS)
 int DiskIo_setRootDir(DiskIo* o, const char* root)
 {
+   char* path;
    if( !root )
       return IOINTF_NOTFOUND;
-   o->rootPathLen=0;
-   if(o->rootPath) baFree(o->rootPath);
-   o->rootPath = baMalloc(strlen(root)+2);
-   if(o->rootPath)
+   path = baMalloc(strlen(root)+2);
+   if(path)
    {
-      strcpy(o->rootPath, root);
+      strcpy(path, root);
       if(strlen(root) > 0)
       {
-         char* ptr = strrchr(o->rootPath, '/');
+         char* ptr = strrchr(path, '/');
          if(!ptr || ptr[1])
-            strcat(o->rootPath, "/");
+            strcat(path, "/");
       }
-      o->rootPathLen = (int)strlen(o->rootPath);
+      if(o->rootPath) baFree(o->rootPath);
+      o->rootPath=path;
+      o->rootPathLen = (int)strlen(path);
       return 0;
    }
    return E_MALLOC;
@@ -951,8 +970,7 @@ int DiskIo_setRootDir(DiskIo* o, const char* root)
       }
       else if(S_IFDIR & statBuf.st_mode)
       {
-         if(o->rootPath)
-            baFree(o->rootPath);
+         char* path;
 
          if(*root == '.' && !root[1])
          {
@@ -966,29 +984,31 @@ int DiskIo_setRootDir(DiskIo* o, const char* root)
                }
             }
          }
-         o->rootPath = baMalloc(strlen(root)+2+(cwd ? strlen(cwd)+1:0));
-         if(o->rootPath)
+         path = baMalloc(strlen(root)+2+(cwd ? strlen(cwd)+1:0));
+         if(path)
          {
             char* ptr;
             if(cwd)
             {
-               strcpy(o->rootPath, cwd);
-               strcat(o->rootPath, "/");
+               strcpy(path, cwd);
+               strcat(path, "/");
                if(root[1] == '/') /* ./??? */
                   root+=2;
                else /* . */
                   root++;
-               ptr=((char*)o->rootPath)+strlen(o->rootPath);
+               ptr=path+strlen(path);
             }
             else
-               ptr=(char*)o->rootPath;
+               ptr=path;
             strcpy(ptr, root);
             baElideDotDot(ptr);
-            if(stat(o->rootPath, &statBuf))
+            if(stat(path, &statBuf))
                strcpy(ptr, root);
-            if(((char*)o->rootPath)[strlen(o->rootPath)-1] != '/')
+            if(path[strlen(path)-1] != '/')
                strcat(ptr, "/");
-            o->rootPathLen = strlen(o->rootPath);
+            if(o->rootPath) baFree(o->rootPath);
+            o->rootPath=path;
+            o->rootPathLen = strlen(path);
             status=0;
          }
          else
@@ -1007,7 +1027,7 @@ int DiskIo_setRootDir(DiskIo* o, const char* root)
 int
 DiskIo_getRootDir(DiskIo* o, char* buf, int len)
 {
-   if(len < o->rootPathLen || len < 2)
+   if(len <= o->rootPathLen || len < 2)
    {
       return -1;
    }

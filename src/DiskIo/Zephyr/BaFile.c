@@ -1,3 +1,37 @@
+/*
+ *     ____             _________                __                _
+ *    / __ \___  ____ _/ /_  __(_)___ ___  ___  / /   ____  ____ _(_)____
+ *   / /_/ / _ \/ __ `/ / / / / / __ `__ \/ _ \/ /   / __ \/ __ `/ / ___/
+ *  / _, _/  __/ /_/ / / / / / / / / / / /  __/ /___/ /_/ / /_/ / / /__
+ * /_/ |_|\___/\__,_/_/ /_/ /_/_/ /_/ /_/\___/_____/\____/\__, /_/\___/
+ *                                                       /____/
+ *
+ *                 Barracuda Application Server
+ ****************************************************************************
+ *   PROGRAM MODULE
+ *
+ *   $Id: BaFile.c 7038 2026-11-30 20:47:21Z wini $
+ *
+ *   COPYRIGHT:  Real Time Logic LLC, 2026
+ *
+ *   This software is copyrighted by and is the sole property of Real
+ *   Time Logic LLC.  All rights, title, ownership, or other interests in
+ *   the software remain the property of Real Time Logic LLC. This
+ *   software may only be used in accordance with the terms and
+ *   conditions stipulated in the corresponding license agreement under
+ *   which the software has been supplied. Any unauthorized use,
+ *   duplication, transmission, distribution, or disclosure of this
+ *   software is expressly forbidden.
+ *
+ *   This Copyright notice may not be removed or modified without prior
+ *   written consent of Real Time Logic LLC.
+ *
+ *   Real Time Logic LLC. reserves the right to modify this software
+ *   without notice.
+ *
+ *               https://realtimelogic.com
+ ****************************************************************************
+ */
 
 /*
  * Zephyr-converted POSIX BaFile.c by ChatGPT, but with manual fixes.
@@ -5,21 +39,21 @@
  */
 
 #include <BaDiskIo.h>
-//#include <BaServerLib.h>
+#include <BaServerLib.h>
 
-//#include <string.h>
-//#include <errno.h>
+#include <string.h>
+#include <errno.h>
 
 /* Zephyr FS */
 #include <sys/types.h>
 #include <zephyr/sys/dlist.h>
 #include <zephyr/fs/fs_interface.h>
 
-/* Map errno -> IOINTF_*
+/* Map negative filesystem return codes -> IOINTF_*
  */
 static void setErrCode(int* status, const char** emsg)
 {
-   int ecode = errno;
+   int ecode = -*status;
    switch(ecode)
    {
       case ENOSPC:
@@ -78,11 +112,12 @@ static int DirIter_read(DirIntfPtr super)
    DirIter* o = (DirIter*)super;
    if(o->eod) return IOINTF_NOTFOUND;
 
+   o->fname = 0;
    memset(&o->cur, 0, sizeof(o->cur));
    int rc = fs_readdir(&o->dir, &o->cur);
    if(rc)
    {
-      int status; setErrCode(&status, 0); return status;
+      int status=rc; setErrCode(&status, 0); return status;
    }
    /* Zephyr signals end-of-dir with name length==0 */
    if(o->cur.name[0] == '\0')
@@ -121,7 +156,7 @@ static int DirIter_stat(DirIntfPtr super, IoStat* st)
    else
       basnprintf(path, len, "/%s", o->fname);
    struct fs_dirent entry;
-   if(fs_stat(path, &entry))
+   if((status=fs_stat(path, &entry)) != 0)
    {
       setErrCode(&status, 0);
    }
@@ -163,10 +198,11 @@ typedef struct
 static int DiskRes_read(ResIntfPtr super, void* buf, size_t maxSize, size_t* size)
 {
    DiskRes* o = (DiskRes*)super;
-   int rc = fs_read(&o->file, buf, maxSize);
+   ssize_t rc = fs_read(&o->file, buf, maxSize);
+   *size = 0;
    if(rc < 0)
    {
-      int status;
+      int status=(int)rc;
       setErrCode(&status, 0);
       return status;
    }
@@ -179,10 +215,10 @@ static int DiskRes_read(ResIntfPtr super, void* buf, size_t maxSize, size_t* siz
 static int DiskRes_write(ResIntfPtr super, const void* buf, size_t size)
 {
    DiskRes* o = (DiskRes*)super;
-   int rc = fs_write(&o->file, buf, size);
+   ssize_t rc = fs_write(&o->file, buf, size);
    if(rc < 0)
    {
-      int status;
+      int status=(int)rc;
       setErrCode(&status, 0);
       return status;
    }
@@ -197,7 +233,7 @@ static int DiskRes_seek(ResIntfPtr super, BaFileSize offset)
    int rc = fs_seek(&o->file, (off_t)offset, FS_SEEK_SET);
    if(rc)
    {
-      int status;
+      int status=(int)rc;
       setErrCode(&status, 0);
       return status;
    }
@@ -210,7 +246,7 @@ static int DiskRes_flush(ResIntfPtr super)
    int rc = fs_sync(&o->file);
    if(rc)
    {
-      int status;
+      int status=(int)rc;
       setErrCode(&status, 0);
       return status;
    }
@@ -255,6 +291,30 @@ static char* DiskIo_mkAbsPath(DiskIo* o, const char* name, int* status)
    char* retVal;
 
    const char* rootPath;
+   const char* scan=name;
+   const char* component=name;
+
+   /* Check the resource name before native path resolution or conversion. */
+   do
+   {
+      switch(*scan)
+      {
+         case 0:
+         case '/':
+            if(scan-component == 2 && component[0] == '.' && component[1] == '.')
+            {
+               *status=IOINTF_INVALIDNAME;
+               return 0;
+            }
+            component=scan+1;
+            break;
+         case '\\':
+         case ':':
+            *status=IOINTF_INVALIDNAME;
+            return 0;
+      }
+   } while(*scan++);
+
    if(o->rootPath)
    {
       rootPath = (const char*)o->rootPath;
@@ -266,7 +326,7 @@ static char* DiskIo_mkAbsPath(DiskIo* o, const char* name, int* status)
 
    if(*name == '/') name++; /* make name relative to rootPath */
 
-   len = o->rootPathLen + (int)strlen(name) + 1;
+   len = o->rootPathLen + (int)(scan-name);
    retVal = (char*)baMalloc(len);
    if(retVal)
    {
@@ -303,7 +363,8 @@ static DirIntfPtr DiskIo_openDir(
    int rc = fs_opendir(&di->dir, aname);
    if(rc)
    {
-      int st; setErrCode(&st, ecode);
+      *status=rc;
+      setErrCode(status, ecode);
       baFree(di);
       baFree(aname);
       return 0;
@@ -427,7 +488,7 @@ static ResIntfPtr DiskIo_openRes(IoIntfPtr super, const char* rname, U32 mode,
    int flags = 0;
    if(mode & OpenRes_WRITE)
    {
-      flags |= FS_O_WRITE;
+      flags |= FS_O_WRITE | FS_O_CREATE;
       if(mode & OpenRes_READ) flags |= FS_O_READ;
       if(mode & OpenRes_APPEND)
       {
@@ -435,7 +496,7 @@ static ResIntfPtr DiskIo_openRes(IoIntfPtr super, const char* rname, U32 mode,
       }
       else
       {
-         flags |= FS_O_CREATE | FS_O_TRUNC; /* create/truncate when opening for write */
+         flags |= FS_O_TRUNC; /* create/truncate when opening for write */
       }
    }
    else
@@ -447,6 +508,7 @@ static ResIntfPtr DiskIo_openRes(IoIntfPtr super, const char* rname, U32 mode,
    if(rc)
    {
       baFree(dr);
+      *status=rc;
       setErrCode(status, ecode);
       baFree(aname);
       return 0;
@@ -523,15 +585,7 @@ static int DiskIo_property(IoIntfPtr super,const char* name,void* a,void* b)
       {
          status = DiskIo_setRootDir(di, path);
          baFree(path);
-         if(status == IOINTF_NOTFOUND)
-         {
-            /* The path could be an absolute path */
-            status = DiskIo_setRootDir(di, (const char*)b);
-            if(status) status = IOINTF_NOTFOUND; /* original error */
-         }
       }
-      else
-         status = E_MALLOC;
       if(status) DiskIo_destructor(di);
       return status;
    }
@@ -570,33 +624,39 @@ void DiskIo_destructor(DiskIo* o)
    { baFree(o->rootPath); o->rootPath = 0; o->rootPathLen = 0; }
 }
 
-/* Zephyr-friendly root setter: keep it simple and trust the caller/mounts.
- * Optionally we could fs_stat() to verify directory existence. */
+/* Validate a replacement root before changing the current one. */
 int DiskIo_setRootDir(DiskIo* o, const char* root)
 {
-   if(!root) return IOINTF_NOTFOUND;
-   if(o->rootPath)
-   { baFree(o->rootPath); o->rootPath = 0; }
-
-   size_t n = strlen(root);
-   o->rootPath = (char*)baMalloc(n + 2);
-   if(!o->rootPath) return E_MALLOC;
-
-   strcpy(o->rootPath, root);
-   if(n > 0 && root[n-1] != '/') strcat(o->rootPath, "/");
-   o->rootPathLen = (int)strlen(o->rootPath);
-
    struct fs_dirent entry;
-   if(fs_stat(o->rootPath, &entry) || entry.type != FS_DIR_ENTRY_DIR)
+   char* path;
+   size_t n;
+   int status;
+   if(!root) return IOINTF_NOTFOUND;
+   if(!*root) root="/";
+   n = strlen(root);
+   path = (char*)baMalloc(n + 2);
+   if(!path) return E_MALLOC;
+   strcpy(path, root);
+   if(root[n-1] != '/') strcat(path, "/");
+   status = fs_stat(path, &entry);
+   if(status)
+      setErrCode(&status, 0);
+   else if(entry.type != FS_DIR_ENTRY_DIR)
+      status = IOINTF_NOTFOUND;
+   if(status)
+      baFree(path);
+   else
    {
-      return IOINTF_NOTFOUND;
+      baFree(o->rootPath);
+      o->rootPath = path;
+      o->rootPathLen = (int)strlen(path);
    }
-   return 0;
+   return status;
 }
 
 int DiskIo_getRootDir(DiskIo* o, char* buf, int len)
 {
-   if(len < o->rootPathLen || len < 2) return -1;
+   if(len <= o->rootPathLen || len < 2) return -1;
    if(!o->rootPath)
    {
       strcpy(buf, "/");
