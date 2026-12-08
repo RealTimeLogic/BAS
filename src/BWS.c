@@ -26899,7 +26899,7 @@ HttpRequest_getHeaders(HttpRequest* o, int* len)
 
 
 BA_API int
-HttpRequest_wsUpgrade(HttpRequest* o)
+HttpRequest_wsUpgrade2(HttpRequest* o, const char* protocol)
 {
    static const U8 sysdatamcheck[]={"\062\065\070\105\101\106\101\065\055\105\071\061\064\055\064\067\104\101\055\071\065\103\101\055\103\065\101\102\060\104\103\070\065\102\061\061"};
    DynBuffer db;
@@ -26983,6 +26983,10 @@ HttpRequest_wsUpgrade(HttpRequest* o)
    HttpResponse_setStatus(resp, 101);
    HttpResponse_setHeader(resp,"\125\160\147\162\141\144\145","\167\145\142\163\157\143\153\145\164",TRUE);
    HttpResponse_setHeader(resp,"\103\157\156\156\145\143\164\151\157\156","\125\160\147\162\141\144\145",TRUE);
+   if(protocol && *protocol)
+   {
+      HttpResponse_setHeader(resp,"Sec-WebSocket-Protocol",protocol,TRUE);
+   }
    DynBuffer_constructor(&db,20*4/3+10,100,0,0);
    BufPrint_b64Encode((BufPrint*)&db, digest, 20);
    retVal=-3;
@@ -27002,6 +27006,13 @@ HttpRequest_wsUpgrade(HttpRequest* o)
       HttpResponse_setHeader(resp,"\123\145\143\055\127\145\142\123\157\143\153\145\164\055\126\145\162\163\151\157\156","\061\063",TRUE);
    HttpResponse_sendError1(resp,error);
    return -4; 
+}
+
+
+BA_API int
+HttpRequest_wsUpgrade(HttpRequest* o)
+{
+   return HttpRequest_wsUpgrade2(o, 0);
 }
 
 
