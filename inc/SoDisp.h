@@ -10,7 +10,7 @@
  ****************************************************************************
  *   PROGRAM MODULE
  *
- *   $Id: SoDisp.h 7038 2026-11-30 20:47:21Z wini $
+ *   $Id: SoDisp.h 7122 2026-12-07 22:30:46Z wini $
  *
  *   COPYRIGHT:  Real Time Logic LLC, 2002-2026
  *
@@ -33,7 +33,10 @@
  ****************************************************************************
  */
 
-/** @file SoDisp.h */
+/** @file SoDisp.h
+ * @brief Run the socket event loop and choose which connections it watches.
+ * @see \ref SoDispGuide
+ */
 
 #ifndef _SoDisp_h
 #define _SoDisp_h
@@ -46,49 +49,86 @@
 struct SoDispCon;
 struct HttpServer;
 
-/*! \page DispatcherMutext The SoDisp mutex.
+/*! \page SoDispGuide Using the SoDisp socket dispatcher
+ * \snippet{doc} sodisp.md sodisp-intro
+ *
+ * \section sodisp_first_client Start with one TLS client
+ * \snippet{doc} sodisp.md sodisp-client
+ *
+ * \snippet{doc} sodisp.md sodisp-probe
+ *
+ * The <a target="_blank" href="https://realtimelogic.com/ba/doc/en/C/shark/SharkSslOpenSslExampleNetwork.html">HTTPS client with SoDisp</a>
+ * includes the complete setup, request, response, TLS shutdown and cleanup.
+ *
+ * \section sodisp_readiness What a readiness callback tells you
+ * \snippet{doc} sodisp.md sodisp-readiness
+ *
+ * \snippet{doc} sodisp.md sodisp-data-path
+ *
+ * \snippet{doc} sodisp.md sodisp-write
+ *
+ * \snippet{doc} sodisp.md sodisp-write-retry
+ *
+ * \snippet{doc} sodisp.md sodisp-buffered
+ *
+ * \section sodisp_own_connection When you own the connection
+ * \snippet{doc} sodisp.md sodisp-connection
+ *
+ * \snippet{doc} sodisp.md sodisp-stream
+ *
+ * \section sodisp_shutdown Locking and shutdown
+ * \snippet{doc} sodisp.md sodisp-locking
+ *
+ * \snippet{doc} sodisp.md sodisp-cleanup
+ *
+ * \snippet{doc} sodisp.md sodisp-shutdown
+ *
+ * See SoDisp.h for the event loop, SoDispCon.h for connection operations,
+ * \ref DispatcherMutext for the server's locking rules, and \ref MaxSockets
+ * for port selection and capacity.
+ */
 
-The Barracuda code is protected by one single lock, the SoDisp
-mutex. Callback functions, running in the context of the SoDisp
-or from a thread in the HttpCmdThreadPool, have this mutex locked. The
-HttpDir and HttpPage service functions are examples of callback
-functions running in a context of the dispatcher. These callback
-functions or any code running in the context of the dispatcher need
-normally not be concerned about the SoDisp mutex. However, any
-code running from other threads or from the thread running the
-dispatcher itself must explicitly set this lock prior to calling any
-Barracuda functions.
+/*! \page DispatcherMutext The SoDisp mutex
+
+SoDisp releases its mutex while waiting for socket activity and takes it
+again before calling a connection's receive or send-ready callback. A callback
+can change the events it wants while it holds the lock. Keep the callback
+short so other connections get a turn. HttpDir and HttpPage service functions
+also enter with the server's dispatcher mutex held, including when they run
+on an HttpCmdThreadPool worker.
+
+From another task, acquire the dispatcher's mutex before looking up a shared
+connection, changing its events, or closing it. Release the mutex when that
+work is done. Acquiring it twice on the same thread can deadlock. Enter
+SoDisp::run with the mutex released so the loop can manage the lock itself.
+
+The SharkSSL OpenSSL dispatcher helper uses a BaTimer with this same mutex.
+Its step and completion callbacks can run on either the socket task or the
+timer task. Both enter with the lock held. See \ref SoDispGuide.
 
 \sa ThreadMutex, SoDisp::getMutex, SoDisp::mutexSet,
 SoDisp::mutexRelease,
 HttpServer::getDispatcher, HttpRequest::getServer,
 HttpResponse::getRequest, SoDispCon::getDispatcher,
-<a href ="../../introduction.html#threads">Using multiple threads</a>,
+<a href="../../introduction.html#threads">Using multiple threads</a>.
 */
 
 
-/** The SoDisp dispatches any socket connection that contains data by
- * calling the SoDispCon::execute member function in a SoDispCon
- * object.
- * <p>
- * This class contains the socket dispatcher loop which waits for data on
- * all registered socket connections. A socket connection is stored in
- * a SoDispCon object, and the dispatcher object dispatches the socket
- * connection by calling SoDispCon::execute.
- * </p>
- * <p>
- * The SoDisp class is platform dependent and may be implemented
- * differently for various operating systems. Keep registered connection
- * objects alive until they have been deactivated and removed. Registration
- * transfers no allocation ownership. Hold the dispatcher mutex when changing
- * connection registration or event state from another thread. The "generic SoDisp" is
- * using "socket select" and waits in a loop for the next active
- * socket connection.</p>
- * Construct the port mutex and dispatcher before HttpServer. Shut down
- * listener and worker activity before releasing these borrowed port objects.
- * See \ref NativeStart for the construction sequence, \ref DispatcherMutext
- * for locking, and the <a href="../../introduction.html#oo_c">C/C++ mapping</a>
- * for the equivalent C function calls.
+/** Socket event loop shared by a set of connections.
+ *
+ * Each SoDispCon represents one socket. Register it with addConnection(),
+ * then enable the direction you need with activateRec() or activateSend().
+ * When a socket is ready, run() calls its receive or send-ready callback
+ * with the dispatcher mutex held. The callback tries the I/O and decides
+ * what to wait for next. The network port supplies the wait mechanism.
+ *
+ * The application owns the dispatcher and its mutex. Registration borrows
+ * each connection from its owner, who keeps it at the same address until removal.
+ * An HttpServer or a SharkSSL OpenSSL client can share a running dispatcher.
+ * See \ref SoDispGuide for an illustrated walkthrough, \ref DispatcherMutext
+ * for locking, and \ref NativeStart for server startup.
+ * The <a href="../../introduction.html#oo_c">C/C++ mapping</a> explains
+ * how to use these operations from C.
  */
 typedef struct SoDisp
 {
@@ -99,17 +139,15 @@ typedef struct SoDisp
       void *operator new(size_t, void *place) { return place; }
       void operator delete(void*, void *) { }
 
-      /** The constructor.
-          \param mutex Borrowed initialized mutex protecting the server, valid
-          throughout dispatcher use. Use a real mutex for multithreaded builds;
-          NULL is only suitable for ports/configurations supporting no mutex.
+      /** Initialize the dispatcher. Call run() when ready to handle events.
+       * @param[in] mutex Borrowed ThreadMutex that outlives the dispatcher.
+       * The OpenSSL helper requires a non-NULL mutex shared with its BaTimer.
+       * NULL is only suitable for ports configured to run without a mutex.
        */
       SoDisp(ThreadMutex* mutex);
 
-      /** Lock the dispatcher thread.  This function protects the
-       * web-server with a mutex and makes it possible for threads to
-       * call functions in the web-server.  One mutexSet call must be
-       * followed by one SoDisp::mutexRelease call.
+      /** Acquire the dispatcher mutex from a thread that does not own it.
+       * Pair each call with mutexRelease(). Socket callbacks already own it.
        */
       void mutexSet();
 
@@ -128,44 +166,46 @@ typedef struct SoDisp
        * @param[in,out] con Borrowed initialized connection associated with this
        * dispatcher, not already registered. Call activateRec/activateSend next. */
       void addConnection(SoDispCon* con);
-      /** Enable receive events.
+      /** Ask the dispatcher to call the connection's receive callback.
        * @param[in,out] con Registered connection whose receive events are
-       * currently inactive. Callback storage must remain valid while enabled. */
+       * currently inactive. Install the callback before enabling it. A peer
+       * closing the stream can also make the socket readable. */
       void activateRec(SoDispCon* con);
       /** Disable receive events without closing or unregistering the connection.
        * @param[in,out] con Registered connection with receive events active. */
       void deactivateRec(SoDispCon* con);
-      /** Enable send-ready events.
+      /** Ask for a callback when a write can make progress. Disable send
+       * events once the write finishes to avoid repeated callbacks.
        * @param[in,out] con Registered valid connection with a send callback and
-       * send events currently inactive. No operation in BA_HAVE_SOCKET_WRITE_EVENTS builds. */
+       * send events currently inactive. Requires BA_HAVE_SOCKET_WRITE_EVENTS.
+       * On ports without that capability this call has no effect. */
       void activateSend(SoDispCon* con);
       /** Disable send-ready events without closing or unregistering the connection.
-       * @param[in,out] con Connection with send events active. No operation in
-       * BA_HAVE_SOCKET_WRITE_EVENTS builds. */
+       * @param[in,out] con Registered connection with send events active.
+       * On ports without BA_HAVE_SOCKET_WRITE_EVENTS this call has no effect. */
       void deactivateSend(SoDispCon* con);
       /** Unregister a connection without closing or freeing it.
        * @param[in,out] con Registered connection. Deactivate both receive and
        * send events before removal; repeated removal is incorrect usage. */
       void removeConnection(SoDispCon* con);
 
-      /** Request that the current run loop exits after it regains control.
-       * Does not interrupt a running callback or necessarily wake a socket
-       * wait. The generic dispatcher clears this flag when run starts, so
-       * setting it before run does not cancel that future call.
+      /** Ask the active run() loop to return when it next checks its exit flag.
+       * A callback can request exit directly. From another task, hold the
+       * dispatcher mutex. A socket wait may continue until a port event or
+       * timeout wakes it. The generic port clears the flag on entry to run().
        */
       void setExit();
 
-      /** Run the generic socket dispatcher loop.
-       * @param[in] timeout Per-wait timeout in milliseconds. Negative values
-       * (default -1) keep dispatching until setExit. Nonnegative values allow
-       * return after a wait without events, but repeated activity can extend
-       * the call indefinitely. Zero polls available events when sockets exist.
-       * With no monitored sockets, the generic port sleeps for its internal
-       * poll delay even when timeout is zero. This is not a total time budget.
-       * Call from one dispatcher thread, without already owning its mutex.
-       * The loop acquires the mutex for callbacks and releases it while waiting.
-       * This void interface reports no select error; scheduling behavior differs
-       * in non-generic dispatcher implementations.
+      /** Wait for socket activity and invoke callbacks on the calling thread.
+       * Call from one thread per dispatcher with its mutex released. The loop
+       * acquires the mutex for callbacks and releases it while waiting.
+       * @param[in] timeout Signed wait interval in milliseconds. A negative
+       * value (C++ default -1) runs until an exit request. On the generic
+       * select port a nonnegative value allows return after an idle wait.
+       * Zero polls monitored sockets. With no sockets the port sleeps for its
+       * internal poll delay. Continuous activity can keep the call running.
+       * Other ports have their own wait behavior. Use a timer for a protocol
+       * deadline. The loop returns no socket error status.
        */
       void run(S32 timeout=-1);
 #endif
@@ -182,6 +222,9 @@ extern "C" {
  * @param[in,out] o Caller-owned dispatcher instance. */
 BA_API void SoDisp_constructor(SoDisp* o, ThreadMutex* mutex);
 #ifndef SoDisp_destructor
+/** Run the port's dispatcher cleanup after run() has returned and all users
+ * have released their connections. Ports that need no cleanup leave this empty.
+ * @param[in,out] o Caller-owned SoDisp. Its mutex must still be valid. */
 #define SoDisp_destructor(o)
 #endif
 /** @copydoc SoDisp::addConnection
@@ -194,7 +237,11 @@ BA_API void SoDisp_activateRec(SoDisp* o, struct SoDispCon* con);
  * @param[in,out] o Caller-owned dispatcher instance. */
 BA_API void SoDisp_deactivateRec(SoDisp* o, struct SoDispCon* con);
 #if !BA_HAVE_SOCKET_WRITE_EVENTS
+/** @copydoc SoDisp::activateSend
+ * @param[in,out] o Caller-owned dispatcher instance. */
 #define SoDisp_activateSend(o, con)
+/** @copydoc SoDisp::deactivateSend
+ * @param[in,out] o Caller-owned dispatcher instance. */
 #define SoDisp_deactivateSend(o, con)
 #else
 /** @copydoc SoDisp::activateSend
@@ -222,7 +269,7 @@ union SIGNAL* SoDisp_receive(SoDisp* o, S32 time, SIGSELECT* sel);
 /** Release the configured mutex owned by this thread.
  * @param[in,out] o Initialized dispatcher. */
 #define SoDisp_mutexRelease(o) ThreadMutex_release((o)->mutex)
-/** @copydetails SoDisp::setExit
+/** @copydoc SoDisp::setExit
  * @param[in,out] o Dispatcher whose active run loop should exit. */
 #define SoDisp_setExit(o) (o)->doExit=TRUE
 

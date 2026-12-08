@@ -10,7 +10,7 @@
  ****************************************************************************
  *   PROGRAM MODULE
  *
- *   $Id: SharkSSL_cfg.h 7097 2026-12-04 20:38:00Z gianluca $
+ *   $Id: SharkSSL_cfg.h 7129 2026-12-08 07:23:09Z gianluca $
  *
  *   COPYRIGHT:  Real Time Logic LLC, 2010 - 2026
  *
@@ -667,6 +667,13 @@
  */
 #ifndef SHARKSSL_TLS_1_3_AES_GCM_KEY_UPDATE_THRESHOLD
 #define SHARKSSL_TLS_1_3_AES_GCM_KEY_UPDATE_THRESHOLD    0x00800000UL
+#endif
+
+/** 
+ * Enable per-connection diagnostic callbacks for software TLS session secrets.
+ */
+#ifndef SHARKSSL_ENABLE_KEYLOG
+#define SHARKSSL_ENABLE_KEYLOG                           0
 #endif
 
 /**
@@ -1729,10 +1736,44 @@
  */
 #ifndef SHARKSSL_ARM32_PQC_NEON
 #if (SHARKSSL_ARM_A_THUMB2_DSP && defined(__GNUC__) && (!defined(__ICCARM__)) && defined(__linux__))
-#define SHARKSSL_ARM32_PQC_NEON                       1
+#define SHARKSSL_ARM32_PQC_NEON                          1
 #else
-#define SHARKSSL_ARM32_PQC_NEON                       0
+#define SHARKSSL_ARM32_PQC_NEON                          0
 #endif
+#endif
+
+/**
+ * X25519 on Advanced SIMD (NEON), for SHARKSSL_X25519_ASM on Cortex-A in
+ * AArch32 state: SharkSslX25519_ARM32 and SharkSslX25519_ARM32_Adapter of
+ * src/crypto/ARM32_GCC compute the whole scalar multiplication, two field
+ * elements per instruction; without NEON the Cortex-M4 code
+ * (SharkSslX25519_M4) runs. Sets SHARKSSL_X25519_ASM_HOOK. The same
+ * files are in src/crypto/ARM32_IAR. Defaults as for
+ * SHARKSSL_ARM32_CHACHA_NEON.
+ */
+#ifndef SHARKSSL_ARM32_X25519_NEON
+#if (SHARKSSL_ARM_A_THUMB2_DSP && defined(__GNUC__) && (!defined(__ICCARM__)) && defined(__linux__))
+#define SHARKSSL_ARM32_X25519_NEON                       1
+#else
+#define SHARKSSL_ARM32_X25519_NEON                       0
+#endif
+#endif
+#if (SHARKSSL_ARM32_X25519_NEON && SHARKSSL_X25519_ASM && (!defined(SHARKSSL_X25519_ASM_HOOK)))
+#define SHARKSSL_X25519_ASM_HOOK                         1
+#endif
+
+/**
+ * Montgomery products on Advanced SIMD (NEON), for
+ * SHARKSSL_OPTIMIZED_BIGINT_ASM on Cortex-A in AArch32 state: RSA, DHE and
+ * the other modular exponentiations. SharkSslMonpro_ARM32 and
+ * SharkSslMonpro_ARM32_Adapter of src/crypto/ARM32_GCC take
+ * SharkSslBigInt_monpro for moduli of 16 to 128 words; shorter ones and
+ * processors without NEON run the Cortex-M4 code (SharkSslBigInt_M4). The
+ * same files are in src/crypto/ARM32_IAR. Off by default: on Cortex-A72
+ * and A76 the integer code is as fast or faster for RSA-2048.
+ */
+#ifndef SHARKSSL_ARM32_MONPRO_NEON
+#define SHARKSSL_ARM32_MONPRO_NEON                       0
 #endif
 
 /**

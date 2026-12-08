@@ -10,7 +10,7 @@
  ****************************************************************************
  *   PROGRAM MODULE
  *
- *   $Id: HttpServer.h 7038 2026-11-30 20:47:21Z wini $
+ *   $Id: HttpServer.h 7133 2026-12-08 19:32:54Z wini $
  *
  *   COPYRIGHT:  Real Time Logic LLC, 2003 - 2026
  *
@@ -33,9 +33,9 @@
  ****************************************************************************
  */
 
-#define BASLIB_VER_NO 7104
+#define BASLIB_VER_NO 7132
 #define BASLIB_VER_M(x) #x
-#define BASLIB_VER BASLIB_VER_M(7104)
+#define BASLIB_VER BASLIB_VER_M(7132)
 
 /*! \page HttpDirVolatileMem Volatile/temporary memory used as name in a HttpDir/HttpPage
 
@@ -1091,7 +1091,12 @@ typedef struct HttpRequest
           Requires GET, Host, Upgrade/Connection tokens, one version field,
           and one base64 key encoding a 16-byte nonce. Application routing,
           authentication and Origin policy remain the caller's responsibility.
-          @return 0 after sending 101; -1 if no WebSocket indication is present
+          @param protocol Optional subprotocol selected by the application,
+          borrowed for this call. A nonempty string requires a WebSocket request
+          offering that exact, case-sensitive token. A mismatch receives HTTP
+          400. NULL or an empty string omits the response subprotocol header.
+          @return 0 after sending 101; -1 if no WebSocket indication or
+          subprotocol selection is present
           (no response sent); -2 if the response cannot be reset; -3 on output
           failure; -4 after attempting a 400 rejection, or 426 with the supported
           version for an otherwise valid unsupported-version request.
@@ -1099,7 +1104,7 @@ typedef struct HttpRequest
           a second response for -4. Ordinary HTTP can still be taken over as
           a raw connection when -1 is returned.
       */
-      int wsUpgrade();
+      int wsUpgrade(const char* protocol=0);
 
       /** Return an HTTP header iterator that can iterate and fetch all
           the HTTP headers.
@@ -1273,7 +1278,7 @@ BA_API HttpHeader* HttpRequest_getHeaders(HttpRequest* o, int* len);
 /** @copydoc HttpRequest::wsUpgrade
     @param o Required live request.
  */
-BA_API int HttpRequest_wsUpgrade(HttpRequest* o);
+BA_API int HttpRequest_wsUpgrade(HttpRequest* o, const char* protocol);
 BA_API BaBool HttpRequest_enableKeepAlive(HttpRequest* o);
 BA_API int HttpRequest_pushBackData(HttpRequest* o);
 /** @copydoc HttpRequest::getSession
@@ -1317,8 +1322,8 @@ inline HttpCookie* HttpRequest::getCookie(const char* name) {
    return HttpRequest_getCookie(this, name); }
 inline const char* HttpRequest::getParameter(const char* paramName) {
    return HttpRequest_getParameter(this, paramName); }
-inline int HttpRequest::wsUpgrade() {
-   return HttpRequest_wsUpgrade(this);
+inline int HttpRequest::wsUpgrade(const char* protocol) {
+   return HttpRequest_wsUpgrade(this,protocol);
 }
 inline HttpHeader* HttpRequest::getHeaders(int* len) {
    return HttpRequest_getHeaders(this, len); }

@@ -10,7 +10,7 @@
  ****************************************************************************
  *   PROGRAM MODULE
  *
- *   $Id: WebSocketServer.h 7038 2026-11-30 20:47:21Z wini $
+ *   $Id: WebSocketServer.h 7133 2026-12-08 19:32:54Z wini $
  *
  *   COPYRIGHT:  Real Time Logic LLC, 2015 - 2026
  *
@@ -175,13 +175,15 @@ typedef struct WSS
 
    /** Perform the server handshake and take over the request's connection.
     @param req Required current uncommitted WebSocket upgrade request.
+    @param protocol Optional client-offered subprotocol, borrowed for this call.
+    Pass NULL or an empty string to upgrade without selecting a subprotocol.
     @return Zero on successful handoff, -1 on handshake or invalid-connection
     failure. A rejected handshake attempts HTTP 400, or HTTP 426 with
     Sec-WebSocket-Version: 13 for an otherwise valid unsupported version.
     See HttpRequest::wsUpgrade for the validation requirements. On success,
     further I/O belongs to WSS; do not continue ordinary HTTP response output.
  */
-   int upgrade(HttpRequest* req);
+   int upgrade(HttpRequest* req, const char* protocol=0);
 
    /** Take an HTTP connection after its WebSocket handshake is complete.
     @param con Required live connection to move into this object. Ownership of
@@ -239,7 +241,7 @@ BA_API void WSS_destructor(WSS* o);
 /** @copydoc WSS::upgrade
     @param o Required initialized WebSocket.
  */
-BA_API int WSS_upgrade(WSS* o, HttpRequest* req);
+BA_API int WSS_upgrade(WSS* o, HttpRequest* req, const char* protocol);
 /** @copydoc WSS::connect
     @param o Required initialized WebSocket.
  */
@@ -276,8 +278,8 @@ inline WSS::WSS(WSSCB* cb, SoDisp* disp, int startSize, int expandSize) {
 inline WSS::~WSS() {
    WSS_destructor(this);
 }
-inline int WSS::upgrade(HttpRequest* req) {
-   return WSS_upgrade(this, req);
+inline int WSS::upgrade(HttpRequest* req, const char* protocol) {
+   return WSS_upgrade(this, req, protocol);
 }
 inline int WSS::connect(HttpConnection* con) {
    return WSS_connect(this, con);

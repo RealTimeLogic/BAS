@@ -10,7 +10,7 @@
  ****************************************************************************
  *   PROGRAM MODULE
  *
- *   $Id: SoDispCon.h 7062 2026-12-02 18:27:38Z wini $
+ *   $Id: SoDispCon.h 7122 2026-12-07 22:30:46Z wini $
  *
  *   COPYRIGHT:  Real Time Logic LLC, 2006 - 2026
  *
@@ -33,7 +33,10 @@
  ****************************************************************************
  */
 
-/** @file SoDispCon.h */
+/** @file SoDispCon.h
+ * @brief Connect a socket to SoDisp and handle its readiness callbacks.
+ * @see \ref SoDispGuide
+ */
 
 #ifndef __SoDispCon_h
 #define __SoDispCon_h
@@ -99,13 +102,15 @@ typedef int (*SoDispCon_Execute)(
    struct SoDispCon* con, ThreadMutex* m,SoDispCon_ExType s,void* d1,int d2);
 
 
-/** Dispatcher receive notification, invoked with its mutex held.
- * @param[in,out] con Borrowed registered connection. Check operation results;
- * readiness does not guarantee successful I/O. Stop events before freeing it. */
+/** Receive notification. A peer close or socket error can also wake a reader.
+ * @param[in,out] con Borrowed SoDispCon whose socket needs attention.
+ * The dispatcher holds its mutex. Try the pending operation, inspect the
+ * result, and disable receive events when you have finished reading. */
 typedef void (*SoDispCon_DispRecEv)(struct SoDispCon* con);
-/** Dispatcher send-ready notification, invoked with its mutex held.
- * @param[in,out] con Borrowed registered connection. Check operation results;
- * readiness does not guarantee successful I/O. Stop events before freeing it. */
+/** Send-ready notification. The next write may accept only part of a buffer.
+ * @param[in,out] con Borrowed SoDispCon whose socket needs attention.
+ * The dispatcher holds its mutex. Retry the pending operation and disable
+ * send events when you no longer need to wait for writable space. */
 typedef void (*SoDispCon_DispSendEv)(struct SoDispCon* con);
 
 
@@ -169,9 +174,18 @@ typedef struct
 #endif
 
 
-/** Contains information about the physical socket connection.  This
-    object is used internally by HttpServer when sending and receiving
-    data on either an insecure or secure SSL connection.
+/** One socket, its transport, and the callbacks SoDisp uses to signal readiness.
+ *
+ * SoDispCon_constructor associates the connection with a dispatcher. Open a
+ * socket, register the connection, then enable the events you want. The
+ * dispatcher borrows the object. Keep its storage and callback state alive
+ * until you have disabled events, removed the connection and released any
+ * transport that still refers to it.
+ *
+ * HttpServer uses this type for plain and secure connections. With the
+ * SharkSSL OpenSSL adapter, a BIO (OpenSSL's I/O object) moves encrypted
+ * bytes through a nonblocking plain TCP SoDispCon. Use the SSL object to
+ * read and write application data. See \ref SoDispGuide.
  */
 typedef struct SoDispCon
 {
@@ -501,11 +515,13 @@ BA_API int SoDispCon_getSharkAlert(
 #ifdef __cplusplus
 extern "C" {
 #endif
-/** Initialize an empty connection without opening a socket.
- * @param[out] o Caller-owned storage.
- * @param[in] dispatcher Borrowed dispatcher, or NULL for independent use.
- * @param[in] e Receive callback, required before enabling receive events.
- * Install a transport by connecting or moving in an accepted connection. */
+/** Initialize an empty connection. It starts unregistered with events disabled.
+ * @param[out] o Caller-owned SoDispCon storage.
+ * @param[in] dispatcher Borrowed SoDisp, or NULL for independent use.
+ * @param[in] e Receive callback of type SoDispCon_DispRecEv. You may supply
+ * NULL if you install a callback before enabling receive events.
+ * Connect or move in an accepted socket before registering for I/O. Install
+ * a send callback with SoDispCon_setDispSendEvent before enabling writes. */
 BA_API void SoDispCon_constructor(
    SoDispCon* o, struct SoDisp* dispatcher, SoDispCon_DispRecEv e);
 /** Install the plain socket transport without performing I/O.

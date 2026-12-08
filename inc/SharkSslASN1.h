@@ -10,7 +10,7 @@
  ****************************************************************************
  *   PROGRAM MODULE
  *
- *   $Id: SharkSslASN1.h 7089 2026-12-04 02:51:11Z gianluca $
+ *   $Id: SharkSslASN1.h 7105 2026-12-06 07:48:19Z gianluca $
  *
  *   COPYRIGHT:  Real Time Logic LLC, 2018 - 2026
  *
@@ -105,6 +105,9 @@ extern "C" {
 #define SHARKSSL_OID_KP_SERVERAUTH                    0x01
 #define SHARKSSL_OID_KP_CLIENTAUTH                    0x02
 #define SHARKSSL_OID_KP_CODESIGNING                   0x03
+#define SHARKSSL_OID_KP_EMAILPROTECTION               0x04
+#define SHARKSSL_OID_KP_TIMESTAMPING                  0x08
+#define SHARKSSL_OID_KP_OCSPSIGNING                   0x09
 
 /* Implicit field tags in the X.509 AuthorityKeyIdentifier extension. */
 #define SHARKSSL_ASN1_AKI_KEY_ID                      SHARKSSL_ASN1_CONTEXT_SPECIFIC

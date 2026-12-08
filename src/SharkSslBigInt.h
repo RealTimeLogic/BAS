@@ -10,7 +10,7 @@
  ****************************************************************************
  *   PROGRAM MODULE
  *
- *   $Id: SharkSslBigInt.h 7093 2026-12-04 13:44:37Z gianluca $
+ *   $Id: SharkSslBigInt.h 7131 2026-12-08 18:59:13Z gianluca $
  *
  *   COPYRIGHT:  Real Time Logic LLC, 2010 - 2026
  *
@@ -94,6 +94,112 @@ typedef S64 SharkSslBigIntDoubleWordS;
 #define SHARKSSL_VALUE_BARRIER(v) __asm("" : "+r"(v))
 #else
 #define SHARKSSL_VALUE_BARRIER(v) do { volatile SharkSslBigIntWord vb_ = (v); (v) = vb_; } while (0)
+#endif
+
+
+/**
+ * Carries and borrows of single words, for code whose data is secret:
+ *  SHARKSSL_BIGINT_ADDC(r, c, x, y):    r = x + y + c, c = the carry out (0 or 1)
+ *  SHARKSSL_BIGINT_SUBB(r, b, x, y):    r = x - y - b, b = the borrow out (0 or 1)
+ *  SHARKSSL_BIGINT_MULADDC(r, c, x, y): r = the low word of x * y + r + c,
+ *                                       c = its high word (c any word)
+ * x and y are evaluated once. SHARKSSL_BIGINT_CARRY selects how:
+ *  0: a double-word sum, as the code always did (the default);
+ *  1: logic operations on single words;
+ *  2: comparisons of single words.
+ * Xtensa GCC computes the carry of a double-word sum with a conditional
+ * branch (bgeu, bltu): on cores without SALTU (ESP32) at every optimization
+ * level, on the ESP32-S2 and S3 at -Os and -Og (measured on the ESP32-S3 at
+ * -Os: the time of fastmod and of a P-256 ECDH depends on the data). It
+ * compiles the comparisons of 2 to SALTU where the core has it, at every
+ * level (GCC 15.2), and to branches where it does not. So the default is
+ * 2 on Xtensa LX7 (ESP32-S2, S3), from which GCC uses SALTU, and 1 on
+ * older Xtensa cores (ESP32). With 1 and 2 the signed sums of fastmod
+ * (SharkSslECC.c) use 32-bit ints, and that code assumes that >> of a
+ * negative signed int is arithmetic, as GCC and Clang document it.
+ */
+#ifndef SHARKSSL_BIGINT_CARRY
+#if (defined(__XTENSA__) || defined(__xtensa__))
+#if (defined(__XTENSA_MARCH_EARLIEST) && (__XTENSA_MARCH_EARLIEST >= 270000))
+#define SHARKSSL_BIGINT_CARRY 2
+#else
+#define SHARKSSL_BIGINT_CARRY 1
+#endif
+#else
+#define SHARKSSL_BIGINT_CARRY 0
+#endif
+#elif ((SHARKSSL_BIGINT_CARRY < 0) || (SHARKSSL_BIGINT_CARRY > 2))
+#error SHARKSSL_BIGINT_CARRY must be 0, 1 or 2
+#endif
+
+#if (SHARKSSL_BIGINT_CARRY == 1)
+#define SHARKSSL_BIGINT_ADDC(r, c, x, y) do {                                    \
+   SharkSslBigIntWord x_cl = (x), y_cl = (y);                                    \
+   SharkSslBigIntWord s_cl = (SharkSslBigIntWord)(x_cl + y_cl + (c));            \
+   (c) = ((x_cl & y_cl) | ((x_cl | y_cl) & (SharkSslBigIntWord)~s_cl)) >> 31;    \
+   (r) = s_cl;                                                                   \
+} while (0)
+#define SHARKSSL_BIGINT_SUBB(r, b, x, y) do {                                    \
+   SharkSslBigIntWord x_cl = (x), y_cl = (y);                                    \
+   SharkSslBigIntWord s_cl = (SharkSslBigIntWord)(x_cl - y_cl - (b));            \
+   (b) = (((SharkSslBigIntWord)~x_cl & y_cl) |                                   \
+          ((SharkSslBigIntWord)~(x_cl ^ y_cl) & s_cl)) >> 31;                    \
+   (r) = s_cl;                                                                   \
+} while (0)
+#define SHARKSSL_BIGINT_MULADDC(r, c, x, y) do {                                 \
+   SharkSslBigIntDoubleWord p_cl = sharkssl_mul32x32CT((x), (y));                \
+   SharkSslBigIntWord l_cl = (SharkSslBigIntWord)p_cl;                           \
+   SharkSslBigIntWord h_cl = (SharkSslBigIntWord)(p_cl >> 32);                   \
+   SharkSslBigIntWord a_cl = (r), c_cl = 0;                                      \
+   SHARKSSL_BIGINT_ADDC(l_cl, c_cl, l_cl, a_cl);                                 \
+   h_cl += c_cl;                                                                 \
+   c_cl = 0;                                                                     \
+   SHARKSSL_BIGINT_ADDC(l_cl, c_cl, l_cl, (c));                                  \
+   (c) = h_cl + c_cl;                                                            \
+   (r) = l_cl;                                                                   \
+} while (0)
+
+#elif (SHARKSSL_BIGINT_CARRY == 2)
+#define SHARKSSL_BIGINT_ADDC(r, c, x, y) do {                                    \
+   SharkSslBigIntWord x_cl = (x), t_cl = (SharkSslBigIntWord)(x_cl + (y));       \
+   SharkSslBigIntWord s_cl = (SharkSslBigIntWord)(t_cl + (c));                   \
+   (c) = (SharkSslBigIntWord)((t_cl < x_cl) | (s_cl < t_cl));                    \
+   (r) = s_cl;                                                                   \
+} while (0)
+#define SHARKSSL_BIGINT_SUBB(r, b, x, y) do {                                    \
+   SharkSslBigIntWord x_cl = (x), y_cl = (y), b_cl = (b);                        \
+   SharkSslBigIntWord t_cl = (SharkSslBigIntWord)(x_cl - y_cl);                  \
+   (b) = (SharkSslBigIntWord)((x_cl < y_cl) | (t_cl < b_cl));                    \
+   (r) = (SharkSslBigIntWord)(t_cl - b_cl);                                      \
+} while (0)
+#define SHARKSSL_BIGINT_MULADDC(r, c, x, y) do {                                 \
+   SharkSslBigIntDoubleWord p_cl = sharkssl_mul32x32CT((x), (y));                \
+   SharkSslBigIntWord l_cl = (SharkSslBigIntWord)p_cl;                           \
+   SharkSslBigIntWord h_cl = (SharkSslBigIntWord)(p_cl >> 32);                   \
+   SharkSslBigIntWord s_cl = (SharkSslBigIntWord)(l_cl + (r));                   \
+   h_cl += (SharkSslBigIntWord)(s_cl < l_cl);                                    \
+   l_cl = (SharkSslBigIntWord)(s_cl + (c));                                      \
+   h_cl += (SharkSslBigIntWord)(l_cl < s_cl);                                    \
+   (c) = h_cl;                                                                   \
+   (r) = l_cl;                                                                   \
+} while (0)
+
+#else
+#define SHARKSSL_BIGINT_ADDC(r, c, x, y) do {                                    \
+   SharkSslBigIntDoubleWord s_cl = (SharkSslBigIntDoubleWord)(x) + (y) + (c);    \
+   (r) = (SharkSslBigIntWord)s_cl;                                               \
+   (c) = (SharkSslBigIntWord)(s_cl >> SHARKSSL_BIGINT_WORDSIZE);                 \
+} while (0)
+#define SHARKSSL_BIGINT_SUBB(r, b, x, y) do {                                    \
+   SharkSslBigIntDoubleWord s_cl = (SharkSslBigIntDoubleWord)(x) - (y) - (b);    \
+   (r) = (SharkSslBigIntWord)s_cl;                                               \
+   (b) = (SharkSslBigIntWord)((s_cl >> SHARKSSL_BIGINT_WORDSIZE) & 1);           \
+} while (0)
+#define SHARKSSL_BIGINT_MULADDC(r, c, x, y) do {                                 \
+   SharkSslBigIntDoubleWord s_cl = sharkssl_mul32x32CT((x), (y)) + (r) + (c);    \
+   (r) = (SharkSslBigIntWord)s_cl;                                               \
+   (c) = (SharkSslBigIntWord)(s_cl >> SHARKSSL_BIGINT_WORDSIZE);                 \
+} while (0)
 #endif
 
 
@@ -214,6 +320,12 @@ void    SharkSslBigInt_modulo_(SharkSslBigInt *dividend, const SharkSslBigInt *m
                                SharkSslBigIntWord *tmpBuf);
 
 int     SharkSslBigInt_modulo(SharkSslBigInt *dividend, const SharkSslBigInt *mod);
+#if (SHARKSSL_ENABLE_RSA || SHARKSSL_ENABLE_ECCKEY_CREATE)
+/* Each scratch array has mod->len + 1 words. Inputs are nonnegative, independent,
+   and padded to their fixed widths. The modulus may be even. */
+void    SharkSslBigInt_moduloRSACT(SharkSslBigInt *o, const SharkSslBigInt *mod,
+                                   SharkSslBigIntWord *remainder, SharkSslBigIntWord *difference);
+#endif
 
 #if ((SHARKSSL_USE_ECC || (SHARKSSL_ENABLE_ECDSA && (!SHARKSSL_ECDSA_ONLY_VERIFY))) && (SHARKSSL_ECC_USE_NIST || SHARKSSL_ECC_USE_BRAINPOOL))
 #if SHARKSSL_ECC_USE_SECP521R1

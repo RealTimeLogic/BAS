@@ -10,7 +10,7 @@
  ****************************************************************************
  *   PROGRAM MODULE
  *
- *   $Id: SharkSSL.h 7091 2026-12-04 12:03:40Z gianluca $
+ *   $Id: SharkSSL.h 7120 2026-12-07 22:26:12Z wini $
  *
  *   COPYRIGHT:  Real Time Logic LLC, 2010 - 2026
  *
@@ -1231,6 +1231,24 @@ SHARKSSL_API int SharkSslCon_proactiveKeyUpdate(SharkSslCon *o);
  */
 U8 SharkSslCon_isHandshakeComplete(SharkSslCon *o);
 
+
+#if SHARKSSL_ENABLE_KEYLOG && (!SHARKSSL_PSA_CONSUMER || defined(__DOXYGEN__))
+/** 
+ * Called synchronously for each initial session secret. label is an NSS key-log
+ * label, clientRandom points to 32 bytes, and secret points to secretLen bytes.
+ * The buffers are borrowed for the duration of the call.
+ */
+typedef void (*SharkSslKeyLogCallback)(void *arg, const char *label, const U8 *clientRandom, const U8 *secret, U16 secretLen);
+/**
+ * Register before the handshake. Available in native builds with SHARKSSL_ENABLE_KEYLOG
+ * enabled and SHARKSSL_PSA_CONSUMER disabled. Pass NULL to disable logging on this connection.
+ * TSIP-protected handshakes do not expose secrets.
+ * \param o Connection whose handshake will supply the key-log records.
+ * \param callback Function to receive records, or NULL to clear it.
+ * \param arg Caller-owned context passed to the callback.
+ */
+SHARKSSL_API void SharkSslCon_setKeyLogCallback(SharkSslCon *o, SharkSslKeyLogCallback callback, void *arg);
+#endif
 
 #if SHARKSSL_ENABLE_EXPORTER
 /**

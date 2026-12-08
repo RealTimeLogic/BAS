@@ -10,7 +10,7 @@
  ****************************************************************************
  *   PROGRAM MODULE
  *
- *   $Id: crypto.h 7068 2026-12-03 01:29:55Z gianluca $
+ *   $Id: crypto.h 7110 2026-12-06 16:45:08Z gianluca $
  *
  *   COPYRIGHT:  Real Time Logic LLC, 2010 - 2026
  *
@@ -133,6 +133,9 @@ typedef uint8_t  psa_pake_step_t;
 #define SHARKSSL_PSA_HAS_ECDSA_SIGN  1
 #else
 #define SHARKSSL_PSA_HAS_ECDSA_SIGN  0
+#endif
+#ifndef SHARKSSL_PSA_ENABLE_RSA_OAEP_SHA1
+#define SHARKSSL_PSA_ENABLE_RSA_OAEP_SHA1  0
 #endif
 #define SHARKSSL_PSA_HAS_RSA_PKCS1V15_VERIFY      SHARKSSL_ENABLE_RSA
 #define SHARKSSL_PSA_HAS_RSA_KEY_PAIR             SHARKSSL_ENABLE_RSA
@@ -283,6 +286,8 @@ typedef uint8_t  psa_pake_step_t;
 #define PSA_ALG_TLS12_PRF(hash_alg) ((psa_algorithm_t)(0x08000200 | ((psa_algorithm_t)(hash_alg) & 0xff)))
 #define PSA_ALG_TLS12_PSK_TO_MS(hash_alg) ((psa_algorithm_t)(0x08000300 | ((psa_algorithm_t)(hash_alg) & 0xff)))
 #define PSA_ALG_PBKDF2_HMAC(hash_alg) ((psa_algorithm_t)(0x08800100 | ((psa_algorithm_t)(hash_alg) & 0xff)))
+/* Stored RSA-2048 key policy. Operations use their concrete PSA algorithms. */
+#define SHARKSSL_PSA_ALG_RSA_PKCS1V15_SHA256_OAEP_SHA1  ((psa_algorithm_t)0x80010001)
 /* SharkSSL policy extension: PASSWORD/PEPPER roots may authorize SHA-256 and SHA-512. */
 #define SHARKSSL_PSA_ALG_PBKDF2_HMAC_ANY_HASH PSA_ALG_PBKDF2_HMAC(PSA_ALG_ANY_HASH)
 #if SHARKSSL_USE_MLKEM
@@ -383,8 +388,12 @@ typedef uint8_t  psa_pake_step_t;
    (0x07000300 == (((psa_algorithm_t)(alg)) & 0xffffff00))
 #define PSA_ALG_IS_ASYMMETRIC_ENCRYPTION(alg) \
    (0x07000000 == (((psa_algorithm_t)(alg)) & 0x7f000000))
+#define SHARKSSL_PSA_RSA_OAEP_SHA1(alg) \
+   (SHARKSSL_PSA_ENABLE_RSA_OAEP_SHA1 && (PSA_ALG_RSA_OAEP(PSA_ALG_SHA_1) == (alg)))
+#define SHARKSSL_PSA_RSA_OAEP_HASH_LENGTH(alg) \
+   (SHARKSSL_PSA_RSA_OAEP_SHA1(alg) ? (size_t)20 : PSA_HASH_LENGTH(PSA_ALG_GET_HASH(alg)))
 #define SHARKSSL_PSA_RSA_OAEP_SUPPORTED(alg) \
-   (PSA_ALG_IS_RSA_OAEP(alg) && SHARKSSL_PSA_HASH_SUPPORTED(PSA_ALG_GET_HASH(alg)))
+   (PSA_ALG_IS_RSA_OAEP(alg) && (SHARKSSL_PSA_HASH_SUPPORTED(PSA_ALG_GET_HASH(alg)) || SHARKSSL_PSA_RSA_OAEP_SHA1(alg)))
 /**
  * Concrete RSA encryption algorithms implemented by this provider.
  */
@@ -392,15 +401,17 @@ typedef uint8_t  psa_pake_step_t;
    ((PSA_ALG_RSA_PKCS1V15_CRYPT == (psa_algorithm_t)(alg)) || SHARKSSL_PSA_RSA_OAEP_SUPPORTED(alg))
 #define PSA_ASYMMETRIC_ENCRYPT_OUTPUT_SIZE(key_type, key_bits, alg) \
    ((SHARKSSL_PSA_HAS_RSA_ASYMMETRIC_ENCRYPT && PSA_KEY_TYPE_IS_RSA(key_type) && \
-     (((key_bits) == 2048) || ((key_bits) == 3072)) && \
+     (((key_bits) == 2048) || (((key_bits) == 3072) && !SHARKSSL_PSA_RSA_OAEP_SHA1(alg))) && \
      SHARKSSL_PSA_RSA_ASYMMETRIC_SUPPORTED(alg)) ? ((size_t)(key_bits) / 8) : 0)
 #define PSA_ASYMMETRIC_DECRYPT_OUTPUT_SIZE(key_type, key_bits, alg) \
-   ((SHARKSSL_PSA_HAS_RSA_ASYMMETRIC_DECRYPT && (PSA_KEY_TYPE_RSA_KEY_PAIR == (key_type)) && \
+   (((SHARKSSL_PSA_HAS_RSA_ASYMMETRIC_DECRYPT || (SHARKSSL_PSA_CONSUMER && SHARKSSL_PSA_RSA_OAEP_SHA1(alg))) && \
+     (PSA_KEY_TYPE_RSA_KEY_PAIR == (key_type)) && \
      PSA_ASYMMETRIC_ENCRYPT_OUTPUT_SIZE(key_type, key_bits, alg)) ? \
     ((PSA_ALG_RSA_PKCS1V15_CRYPT == (alg)) ? ((size_t)(key_bits) / 8 - 11) : \
-     ((size_t)(key_bits) / 8 - 2 * PSA_HASH_LENGTH(PSA_ALG_GET_HASH(alg)) - 2)) : 0)
+     ((size_t)(key_bits) / 8 - 2 * SHARKSSL_PSA_RSA_OAEP_HASH_LENGTH(alg) - 2)) : 0)
 #define PSA_ASYMMETRIC_ENCRYPT_OUTPUT_MAX_SIZE  (SHARKSSL_PSA_HAS_RSA_ASYMMETRIC_ENCRYPT ? 384 : 0)
-#define PSA_ASYMMETRIC_DECRYPT_OUTPUT_MAX_SIZE  (SHARKSSL_PSA_HAS_RSA_ASYMMETRIC_DECRYPT ? 373 : 0)
+#define PSA_ASYMMETRIC_DECRYPT_OUTPUT_MAX_SIZE  (SHARKSSL_PSA_HAS_RSA_ASYMMETRIC_DECRYPT ? 373 : \
+   ((SHARKSSL_PSA_CONSUMER && SHARKSSL_ENABLE_RSA && SHARKSSL_PSA_ENABLE_RSA_OAEP_SHA1) ? 214 : 0))
 #define PSA_ALG_IS_SIGN(alg)  (0x06000000 == (((psa_algorithm_t)(alg)) & 0x7f000000))
 #define PSA_ALG_IS_HASH_AND_SIGN(alg) \
    ((PSA_ALG_IS_ECDSA(alg) || PSA_ALG_IS_RSA_PSS(alg) || PSA_ALG_IS_RSA_PKCS1V15_SIGN(alg) || PSA_ALG_IS_HASH_ML_DSA(alg)) && ((alg) & 0xff))
