@@ -148,6 +148,10 @@ Choose the smallest browser/protocol interface that fits:
 - correlated persistent calls: WebSocket RPC with IDs, timeouts, disconnects, and error envelopes;
 - topics, presence, and synchronized devices: SMQ with defined topics, payload types, authorization, reconnect, and state restoration.
 
+When choosing controls for a browser UI, identify the oldest supported browser or deployed panel WebView. Prefer built-in HTML controls and CSS features that work there. Keep the ordinary link or form usable when an enhancement is unavailable.
+
+Read the matching Markdown file in [Google's Modern Web Guidance guides](https://github.com/GoogleChrome/modern-web-guidance/tree/main/skills/modern-web-guidance/guides) for browser versions and fallbacks. The [raw navigation drawer guide](https://raw.githubusercontent.com/GoogleChrome/modern-web-guidance/main/skills/modern-web-guidance/guides/ui-components/navigation-drawer.md) is one example. Read the raw file directly or search a developer-local Git copy for offline use. Both work without Node.js.
+
 Do not introduce JSON, WebSocket, or SMQ merely to avoid a page reload. Keep rendering in the browser and validation, authority, device logic, and secrets on the server.
 
 ## Bound Input, State, and Blocking Work

@@ -31,6 +31,19 @@ Use `basapi.md` for exact request, response, WebSocket, JSON, and LSP APIs. Use 
 
 ## Choose The Interaction Model
 
+Identify the oldest supported browser or deployed panel WebView before choosing a new HTML or CSS feature. Prefer built-in controls that work on that client. Keep the underlying link or form usable when an enhancement is unavailable.
+
+Choose the matching Markdown file in [Google's Modern Web Guidance guides](https://github.com/GoogleChrome/modern-web-guidance/tree/main/skills/modern-web-guidance/guides). For example, the [raw navigation drawer guide](https://raw.githubusercontent.com/GoogleChrome/modern-web-guidance/main/skills/modern-web-guidance/guides/ui-components/navigation-drawer.md) covers keyboard dismissal, focus restoration, browser versions, and fallbacks. Read just the guide for the feature in use. For a device that must work offline, serve any required fallback with the application assets.
+
+For repeated offline lookups, run these commands once in a developer workspace outside the deployed web root. This uses Git alone.
+
+```sh
+git clone --depth 1 --filter=blob:none --sparse https://github.com/GoogleChrome/modern-web-guidance.git
+git -C modern-web-guidance sparse-checkout set skills/modern-web-guidance/guides
+```
+
+Search the checked-out Markdown by feature name.
+
 | Need | Start with | Server returns |
 | --- | --- | --- |
 | Navigation, settings, simple forms | Full-page LSP | Complete HTML |
@@ -72,22 +85,32 @@ Keep device logic, authorization, input validation, and state changes in server-
 
 Use htmx for browser-initiated interactions such as button clicks, filters, navigation, and form submissions that should update one region.
 
+This `status.lsp` page uses an ordinary Refresh link. Its relative URL resolves within the mounted directory, including when the application runs under `/panel/`. Place the application's `htmx.min.js` beside the page to enable partial updates.
+
 ```html
-<button hx-get="/status.lsp" hx-target="#status">Refresh</button>
-<section id="status"></section>
-```
-
-Make `/status.lsp` return the smallest stable fragment. When one route must support both direct and fragment navigation, branch on the htmx request header:
-
-```lua
-if request:header("hx-request") then
-   -- render page fragment
-else
-   -- render complete template plus fragment
+<?lsp
+-- A cache must distinguish the fragment from the full page at the same URL.
+response:setheader("Vary", "HX-Request")
+local status = os.date("!Server time: %H:%M:%S UTC")
+if request:header("HX-Request") == "true" then
+   response:write(status)
+   return
 end
+?>
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Device status</title>
+  <script defer src="htmx.min.js"></script>
+</head>
+<body>
+  <h1>Device status</h1>
+  <a href="status.lsp" hx-boost="true" hx-target="#status" hx-push-url="false">Refresh</a>
+  <p id="status" role="status"><?lsp=status?></p>
+</body>
+</html>
 ```
 
-Preserve ordinary links and forms where practical so the interface retains a coherent full-page path.
+With htmx, Refresh replaces only the contents of the status paragraph. The link stays in place and keeps keyboard focus. With JavaScript disabled, the same link requests the complete page.
 
 Htmx is strongest for client-initiated request/response flows. Polling or an htmx WebSocket extension can cover simple live views, but backend-driven synchronized state is a signal to evaluate a purpose-built WebSocket or SMQ design.
 
@@ -138,6 +161,7 @@ Test:
 
 - initial full-page load and direct navigation to deep URLs;
 - ordinary form fallback where supported;
+- for the Refresh example, open the page under a non-root mount, Tab to the link, and press Enter. Check the updated status and keyboard focus, then repeat with JavaScript disabled and check the full page;
 - fragment targeting and history behavior;
 - validation and authorization failures;
 - refresh, back/forward navigation, and duplicate submission;

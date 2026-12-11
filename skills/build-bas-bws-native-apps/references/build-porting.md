@@ -160,6 +160,8 @@ Use these rules:
 - In WSL, prefer a matching Linux `node`/`npm` pair for Linux frontend dependencies. Avoid accidentally selecting a Windows npm shell launcher with no Linux `node`, and do not reuse platform-specific `node_modules` across Windows and Linux. If Windows npm is deliberately invoked from WSL, isolate that path and validate it separately.
 - Verify the generated ZIP has the expected root layout (normally `index.html` and `assets/...`), validate its reader, compile/link the release, and request the mounted root URL from the running server.
 
+Exercise one interaction using the UI served by the release executable. For the [Modern C++ REST device console](../../../examples/Modern-Cpp-REST-Service/README.md#svelte-device-ui), open the release server's `/` and wait for the initial status to load. Tab to **Refresh device status** and press Enter. In the browser's Network panel or the native server trace, verify that this action issues fresh, successful requests to `/api/health` and `/api/device/status`. The console should display **Device status refreshed.**
+
 Node.js/npm and ZIP tools are maintainer dependencies for regeneration, not firmware or release-build dependencies. Document that boundary prominently for users who only build the committed server source.
 
 ## C and C++ linking

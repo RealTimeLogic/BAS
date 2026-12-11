@@ -64,6 +64,10 @@ Treat direct C services and optional Modern C++ convenience layers as complement
 
 Add the target's thread, socket-dispatcher, and optional filesystem porting sources. Read [references/build-porting.md](references/build-porting.md) before creating or changing a build, porting to another OS/RTOS, choosing compiler macros, or integrating generated web UI resources.
 
+For a browser UI served by the native application, identify the oldest supported browser or deployed panel WebView before choosing a new HTML or CSS feature. Prefer built-in controls that work on that client and preserve the interaction when an optional enhancement is unavailable.
+
+Read the matching Markdown file in [Google's Modern Web Guidance guides](https://github.com/GoogleChrome/modern-web-guidance/tree/main/skills/modern-web-guidance/guides) for browser versions and fallbacks. The [raw navigation drawer guide](https://raw.githubusercontent.com/GoogleChrome/modern-web-guidance/main/skills/modern-web-guidance/guides/ui-components/navigation-drawer.md) is one example. Read the raw file directly or search a developer-local Git copy for offline use. Both work without Node.js.
+
 ## Keep the Implementation Small
 
 - Implement the smallest design that satisfies the requested behavior,
@@ -152,6 +156,7 @@ Verify behavior with real protocol traffic:
 - Upload/WebDAV: authorized read/write, size and path failures, interruption, cleanup, and concurrency.
 - TLS client/server: trust result, hostname validation, failure with an untrusted peer, and no sensitive data before trust.
 - Embedded resources: validate generated readers, ZIP/CSP mounting, missing/corrupt resource behavior, and firmware build inclusion.
+- Embedded browser UI: open the release server's mounted UI, activate a control with the keyboard, and verify the native request and visible result. See the [device console example](references/build-porting.md#host-generated-embedded-web-ui).
 - RTOS: deploy to the actual target; a host build proves only portable logic.
 
 Inspect trace output and use sanitizers, leak checks, or platform diagnostics when available. Report exact commands, target, compiler, runtime checks, and anything not exercised.

@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "refreshed_at_utc": "2026-11-29T23:38:20+00:00",
+  "refreshed_at_utc": "2026-12-11T22:48:55+00:00",
   "guidance_source": {
     "repository": "https://github.com/RealTimeLogic/LSP-Examples",
     "path": "AGENTS.md",
@@ -82,8 +82,8 @@
       "filename": "Build-LSP-Web-Interfaces-Skill.md",
       "url": "https://realtimelogic.com/downloads/ai-skills/Build-LSP-Web-Interfaces-Skill.md",
       "purpose": "LSP browser interface guidance",
-      "bytes": 8526,
-      "sha256": "44ef1f7ffc4e36c0aee34c36ad20ddd8ab4a1bf048ac58bda479b0f663ad1282"
+      "bytes": 10470,
+      "sha256": "db989337b2a41d5ac30f949d1275f1895b40f48e6a9839ed09b242149ebd3fd8"
     }
   ]
 }
