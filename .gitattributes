@@ -1,3 +1,2 @@
-# Auto detect text files and perform LF normalization
-* text=auto
+# Normalize text in the repository and on checkout, including Windows.
 * text=auto eol=lf
