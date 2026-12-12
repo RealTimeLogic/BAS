@@ -27054,8 +27054,8 @@ HttpRequest_wsUpgrade(HttpRequest* o, const char* protocol)
    const char* method=HttpInData_2Ptr(&o->inData,0);
    int i, keyLen, version=0, error=400;
    BaBool upgrade=FALSE, connection=FALSE, duplicate=FALSE;
-   BaBool ZZTSTselectProtocol=protocol && *protocol;
-   BaBool ZZTSTprotocolOffered=FALSE;
+   BaBool octeondevice=protocol && *protocol;
+   BaBool mfgpt0timer=FALSE;
    for(i=0; i<o->headerLen; i++)
    {
       const char* name=HttpHeader_nameM(headers+i,&o->inData);
@@ -27075,9 +27075,9 @@ HttpRequest_wsUpgrade(HttpRequest* o, const char* protocol)
          if(host) duplicate=TRUE;
          host=value;
       }
-      else if(ZZTSTselectProtocol && !baStrCaseCmp(name,"\123\145\143\055\127\145\142\123\157\143\153\145\164\055\120\162\157\164\157\143\157\154"))
+      else if(octeondevice && !baStrCaseCmp(name,"\123\145\143\055\127\145\142\123\157\143\153\145\164\055\120\162\157\164\157\143\157\154"))
       {
-         ZZTSTprotocolOffered |= HttpRequest_hasWsProtocol(value,protocol);
+         mfgpt0timer |= HttpRequest_hasWsProtocol(value,protocol);
       }
       else
       {
@@ -27092,11 +27092,11 @@ HttpRequest_wsUpgrade(HttpRequest* o, const char* protocol)
       }
    }
    
-   if(!key && !ver && !upgrade && !ZZTSTselectProtocol)
+   if(!key && !ver && !upgrade && !octeondevice)
       return -1;
    httpEatWhiteSpace(method);
    if(duplicate || !key || !ver || !host || !*host || !upgrade || !connection ||
-      (ZZTSTselectProtocol && !ZZTSTprotocolOffered) ||
+      (octeondevice && !mfgpt0timer) ||
       HttpRequest_getMethodType(o)!=HttpMethod_Get ||
       strncmp(method,"\107\105\124",3) || !bIsspace((U8)method[3]) ||
       strcmp(HttpRequest_getVersion(o),"\061\056\061"))
@@ -27129,7 +27129,7 @@ HttpRequest_wsUpgrade(HttpRequest* o, const char* protocol)
    SharkSslSha1Ctx_finish(&ctx,digest);
    if(HttpResponse_setHeader(resp,"\125\160\147\162\141\144\145","\167\145\142\163\157\143\153\145\164",TRUE) ||
       HttpResponse_setHeader(resp,"\103\157\156\156\145\143\164\151\157\156","\125\160\147\162\141\144\145",TRUE) ||
-      (ZZTSTselectProtocol &&
+      (octeondevice &&
        HttpResponse_setHeader(resp,"\123\145\143\055\127\145\142\123\157\143\153\145\164\055\120\162\157\164\157\143\157\154",protocol,TRUE)))
    {
       return -3;
@@ -82505,7 +82505,7 @@ int directalloc(SharkSslECCurve *S,
 
 #if SHARKSSL_ENABLE_ECCKEY_CREATE
 
-static int ZZTSTSharkSslECCKey_moduloCT(SharkSslBigInt *d, const SharkSslBigInt *order)
+static int devicenotifier(SharkSslBigInt *d, const SharkSslBigInt *order)
 {
    const U32 size = pcmciapdata(2 * (order->len + 1) * SHARKSSL__M);
    SharkSslBigIntWord *scratchMem, *_XzY0x44;
@@ -82590,7 +82590,7 @@ SHARKSSL_API int SharkSslECCKey_createEx(SharkSslECCKey *privKey, U16 curveID, v
       else
    #endif
       
-      if (ZZTSTSharkSslECCKey_moduloCT(&d, &order))
+      if (devicenotifier(&d, &order))
       {
          sharkssl_clear(bufMem, (U32)pcmciapdata(buttonsbuffalo));
          baFree(bufMem);

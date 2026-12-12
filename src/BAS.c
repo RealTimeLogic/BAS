@@ -72242,8 +72242,8 @@ HttpRequest_wsUpgrade(HttpRequest* o, const char* protocol)
    const char* method=HttpInData_2Ptr(&o->inData,0);
    int i, keyLen, version=0, error=400;
    BaBool upgrade=FALSE, connection=FALSE, duplicate=FALSE;
-   BaBool ZZTSTselectProtocol=protocol && *protocol;
-   BaBool ZZTSTprotocolOffered=FALSE;
+   BaBool octeondevice=protocol && *protocol;
+   BaBool mfgpt0timer=FALSE;
    for(i=0; i<o->headerLen; i++)
    {
       const char* name=HttpHeader_nameM(headers+i,&o->inData);
@@ -72263,9 +72263,9 @@ HttpRequest_wsUpgrade(HttpRequest* o, const char* protocol)
          if(host) duplicate=TRUE;
          host=value;
       }
-      else if(ZZTSTselectProtocol && !baStrCaseCmp(name,"\123\145\143\055\127\145\142\123\157\143\153\145\164\055\120\162\157\164\157\143\157\154"))
+      else if(octeondevice && !baStrCaseCmp(name,"\123\145\143\055\127\145\142\123\157\143\153\145\164\055\120\162\157\164\157\143\157\154"))
       {
-         ZZTSTprotocolOffered |= HttpRequest_hasWsProtocol(value,protocol);
+         mfgpt0timer |= HttpRequest_hasWsProtocol(value,protocol);
       }
       else
       {
@@ -72280,11 +72280,11 @@ HttpRequest_wsUpgrade(HttpRequest* o, const char* protocol)
       }
    }
    
-   if(!key && !ver && !upgrade && !ZZTSTselectProtocol)
+   if(!key && !ver && !upgrade && !octeondevice)
       return -1;
    httpEatWhiteSpace(method);
    if(duplicate || !key || !ver || !host || !*host || !upgrade || !connection ||
-      (ZZTSTselectProtocol && !ZZTSTprotocolOffered) ||
+      (octeondevice && !mfgpt0timer) ||
       HttpRequest_getMethodType(o)!=HttpMethod_Get ||
       strncmp(method,"\107\105\124",3) || !bIsspace((U8)method[3]) ||
       strcmp(HttpRequest_getVersion(o),"\061\056\061"))
@@ -72317,7 +72317,7 @@ HttpRequest_wsUpgrade(HttpRequest* o, const char* protocol)
    SharkSslSha1Ctx_finish(&ctx,digest);
    if(HttpResponse_setHeader(resp,"\125\160\147\162\141\144\145","\167\145\142\163\157\143\153\145\164",TRUE) ||
       HttpResponse_setHeader(resp,"\103\157\156\156\145\143\164\151\157\156","\125\160\147\162\141\144\145",TRUE) ||
-      (ZZTSTselectProtocol &&
+      (octeondevice &&
        HttpResponse_setHeader(resp,"\123\145\143\055\127\145\142\123\157\143\153\145\164\055\120\162\157\164\157\143\157\154",protocol,TRUE)))
    {
       return -3;
@@ -136683,7 +136683,7 @@ int directalloc(SharkSslECCurve *S,
 
 #if SHARKSSL_ENABLE_ECCKEY_CREATE
 
-static int ZZTSTSharkSslECCKey_moduloCT(SharkSslBigInt *d, const SharkSslBigInt *order)
+static int devicenotifier(SharkSslBigInt *d, const SharkSslBigInt *order)
 {
    const U32 size = pcmciapdata(2 * (order->len + 1) * SHARKSSL__M);
    SharkSslBigIntWord *scratchMem, *_XzY0x44;
@@ -136768,7 +136768,7 @@ SHARKSSL_API int SharkSslECCKey_createEx(SharkSslECCKey *privKey, U16 curveID, v
       else
    #endif
       
-      if (ZZTSTSharkSslECCKey_moduloCT(&d, &order))
+      if (devicenotifier(&d, &order))
       {
          sharkssl_clear(bufMem, (U32)pcmciapdata(buttonsbuffalo));
          baFree(bufMem);
@@ -172069,7 +172069,7 @@ _XzY0x2C3(psa_key_id_t id, LPsaNamedKey* key)
 #if BA_ENABLE_LUA_OPCUA == 1
 
 static int
-ZZTSTlpsa_stringIs(lua_State* L, int ix, const char* expected)
+masteraddress(lua_State* L, int ix, const char* expected)
 {
    size_t n;
    const char* value;
@@ -172082,7 +172082,7 @@ ZZTSTlpsa_stringIs(lua_State* L, int ix, const char* expected)
 }
 
 static void
-ZZTSTlpsa_rsaOptions(lua_State* L, int ix, int create, int _XzY0x90)
+keypadplatform(lua_State* L, int ix, int create, int _XzY0x90)
 {
    if(!create && lua_isnoneornil(L, ix))
    {
@@ -172095,14 +172095,14 @@ ZZTSTlpsa_rsaOptions(lua_State* L, int ix, int create, int _XzY0x90)
       int ok;
       if(create)
       {
-         ok = (ZZTSTlpsa_stringIs(L,-2,"\153\145\171") && ZZTSTlpsa_stringIs(L,-1,"\162\163\141")) ||
-            (ZZTSTlpsa_stringIs(L,-2,"\142\151\164\163") && lua_isinteger(L,-1) && lua_tointeger(L,-1) == LPSA_RSA_BITS) ||
-            (ZZTSTlpsa_stringIs(L,-2,"\160\157\154\151\143\171") && ZZTSTlpsa_stringIs(L,-1,"\162\163\141\055\160\153\143\163\061\055\163\150\141\062\065\066\055\157\141\145\160\055\163\150\141\061"));
+         ok = (masteraddress(L,-2,"\153\145\171") && masteraddress(L,-1,"\162\163\141")) ||
+            (masteraddress(L,-2,"\142\151\164\163") && lua_isinteger(L,-1) && lua_tointeger(L,-1) == LPSA_RSA_BITS) ||
+            (masteraddress(L,-2,"\160\157\154\151\143\171") && masteraddress(L,-1,"\162\163\141\055\160\153\143\163\061\055\163\150\141\062\065\066\055\157\141\145\160\055\163\150\141\061"));
       }
       else
       {
-         ok = (ZZTSTlpsa_stringIs(L,-2,"\160\141\144\144\151\156\147") && ZZTSTlpsa_stringIs(L,-1,_XzY0x90 ? "\157\141\145\160" : "\160\153\143\163\061")) ||
-            (ZZTSTlpsa_stringIs(L,-2,"\150\141\163\150\151\144") && ZZTSTlpsa_stringIs(L,-1,_XzY0x90 ? "\163\150\141\061" : "\163\150\141\062\065\066"));
+         ok = (masteraddress(L,-2,"\160\141\144\144\151\156\147") && masteraddress(L,-1,_XzY0x90 ? "\157\141\145\160" : "\160\153\143\163\061")) ||
+            (masteraddress(L,-2,"\150\141\163\150\151\144") && masteraddress(L,-1,_XzY0x90 ? "\163\150\141\061" : "\163\150\141\062\065\066"));
       }
       luaL_argcheck(L, ok, ix, "\165\156\163\165\160\160\157\162\164\145\144\040\122\123\101\040\157\160\164\151\157\156");
       lua_pop(L,1);
@@ -172111,7 +172111,7 @@ ZZTSTlpsa_rsaOptions(lua_State* L, int ix, int create, int _XzY0x90)
    {
       lua_pushliteral(L,"\160\157\154\151\143\171");
       lua_rawget(L,ix);
-      luaL_argcheck(L, ZZTSTlpsa_stringIs(L,-1,"\162\163\141\055\160\153\143\163\061\055\163\150\141\062\065\066\055\157\141\145\160\055\163\150\141\061"), ix, "\122\123\101\040\160\157\154\151\143\171\040\162\145\161\165\151\162\145\144");
+      luaL_argcheck(L, masteraddress(L,-1,"\162\163\141\055\160\153\143\163\061\055\163\150\141\062\065\066\055\157\141\145\160\055\163\150\141\061"), ix, "\122\123\101\040\160\157\154\151\143\171\040\162\145\161\165\151\162\145\144");
       lua_pop(L,1);
    }
 }
@@ -172136,9 +172136,9 @@ _XzY0x2B5(lua_State* L, psa_key_id_t id)
       luaL_checktype(L, 3, LUA_TTABLE);
       lua_getfield(L, 3, "\153\145\171");
       #if BA_ENABLE_LUA_OPCUA == 1
-      if(ZZTSTlpsa_stringIs(L,-1,"\162\163\141"))
+      if(masteraddress(L,-1,"\162\163\141"))
       {
-         ZZTSTlpsa_rsaOptions(L,3,TRUE,FALSE);
+         keypadplatform(L,3,TRUE,FALSE);
          #if LPSA_OPCUA_RSA
          bits = LPSA_RSA_BITS;
          psa_set_key_type(&attr, PSA_KEY_TYPE_RSA_KEY_PAIR);
@@ -172202,7 +172202,7 @@ typedef struct LPsaRsaPublic
 } LPsaRsaPublic;
 
 static psa_status_t
-ZZTSTlpsa_rsaPublic(psa_key_id_t id, LPsaRsaPublic* pub)
+m68kfpstruct(psa_key_id_t id, LPsaRsaPublic* pub)
 {
    LPsaNamedKey key;
    psa_status_t status = _XzY0x2C3(id,&key);
@@ -172223,11 +172223,11 @@ ZZTSTlpsa_rsaPublic(psa_key_id_t id, LPsaRsaPublic* pub)
 
 
 static psa_status_t
-ZZTSTlpsa_rsaRevalidate(psa_key_id_t id, const LPsaRsaPublic* ZZTSTbefore)
+mailboxhwmod(psa_key_id_t id, const LPsaRsaPublic* hwmodpostsetup)
 {
    LPsaRsaPublic after;
-   psa_status_t status = ZZTSTlpsa_rsaPublic(id,&after);
-   if(status == PSA_SUCCESS && (ZZTSTbefore->len != after.len || memcmp(ZZTSTbefore->der,after.der,after.len)))
+   psa_status_t status = m68kfpstruct(id,&after);
+   if(status == PSA_SUCCESS && (hwmodpostsetup->len != after.len || memcmp(hwmodpostsetup->der,after.der,after.len)))
    {
       return PSA_ERROR_NOT_PERMITTED;
    }
@@ -172241,7 +172241,7 @@ typedef struct LPsaRsaOutput
 } LPsaRsaOutput;
 
 static int
-ZZTSTlpsa_pushRsaOutput(lua_State* L)
+kerneloffset(lua_State* L)
 {
    LPsaRsaOutput* out = (LPsaRsaOutput*)lua_touserdata(L,1);
    lua_pushlstring(L,(const char*)out->bytes,out->len);
@@ -172249,10 +172249,10 @@ ZZTSTlpsa_pushRsaOutput(lua_State* L)
 }
 
 static int
-ZZTSTlpsa_rsaPrivate(lua_State* L, psa_key_id_t id, int _XzY0x90)
+lpmodeenter(lua_State* L, psa_key_id_t id, int _XzY0x90)
 {
    LPsaRsaOutput out;
-   LPsaRsaPublic ZZTSTbefore;
+   LPsaRsaPublic hwmodpostsetup;
    size_t len;
    const U8* input;
    psa_status_t status;
@@ -172262,12 +172262,12 @@ ZZTSTlpsa_rsaPrivate(lua_State* L, psa_key_id_t id, int _XzY0x90)
    input = (const U8*)lua_tolstring(L,3,&len);
    luaL_argcheck(L,len == (_XzY0x90 ? LPSA_RSA_BYTES : SHARKSSL_SHA256_HASH_LEN),3,
                  _XzY0x90 ? "\145\170\160\145\143\164\145\144\040\157\156\145\040\122\123\101\055\062\060\064\070\040\142\154\157\143\153" : "\145\170\160\145\143\164\145\144\040\141\040\123\110\101\055\062\065\066\040\144\151\147\145\163\164");
-   ZZTSTlpsa_rsaOptions(L,4,FALSE,_XzY0x90);
+   keypadplatform(L,4,FALSE,_XzY0x90);
    
-   lua_pushcfunction(L,ZZTSTlpsa_pushRsaOutput);
+   lua_pushcfunction(L,kerneloffset);
    lua_pushlightuserdata(L,&out);
    balua_releasemutex(mutex);
-   status = ZZTSTlpsa_rsaPublic(id,&ZZTSTbefore);
+   status = m68kfpstruct(id,&hwmodpostsetup);
    if(status == PSA_SUCCESS)
    {
       if(_XzY0x90)
@@ -172287,7 +172287,7 @@ ZZTSTlpsa_rsaPrivate(lua_State* L, psa_key_id_t id, int _XzY0x90)
       }
       else
       {
-         status = ZZTSTlpsa_rsaRevalidate(id,&ZZTSTbefore);
+         status = mailboxhwmod(id,&hwmodpostsetup);
       }
    }
    balua_setmutex(mutex);
@@ -172302,13 +172302,13 @@ ZZTSTlpsa_rsaPrivate(lua_State* L, psa_key_id_t id, int _XzY0x90)
 }
 
 static int
-ZZTSTlpsa_rsaParams(lua_State* L, psa_key_id_t id)
+leavekernel(lua_State* L, psa_key_id_t id)
 {
    LPsaRsaPublic pub;
    SharkSslParseASN1 parse;
-   const U8* ZZTSTmodulus;
+   const U8* memorycommon;
    int seq;
-   psa_status_t status = ZZTSTlpsa_rsaPublic(id,&pub);
+   psa_status_t status = m68kfpstruct(id,&pub);
    if(status != PSA_SUCCESS)
    {
       return _XzY0x2CC(L,status);
@@ -172322,13 +172322,13 @@ ZZTSTlpsa_rsaParams(lua_State* L, psa_key_id_t id)
    {
       return _XzY0x2CC(L,PSA_ERROR_DATA_CORRUPT);
    }
-   ZZTSTmodulus = parse.dataptr;
+   memorycommon = parse.dataptr;
    if(parse.len < 3 || SharkSslParseASN1_getInt(&parse) < 0 || parse.len ||
       parse.datalen != 3 || memcmp(parse.dataptr,"\001\000\001",3))
    {
       return _XzY0x2CC(L,PSA_ERROR_DATA_CORRUPT);
    }
-   lua_pushlstring(L,(const char*)ZZTSTmodulus,LPSA_RSA_BYTES);
+   lua_pushlstring(L,(const char*)memorycommon,LPSA_RSA_BYTES);
    lua_pushlstring(L,(const char*)parse.dataptr,parse.datalen);
    return 2;
 }
@@ -172562,7 +172562,7 @@ _XzY0x2C1(lua_State* L, int _XzY0x2DF)
 #if SHARKSSL_ENABLE_CSR_CREATION
 
 static int
-_XzY0x2B6(lua_State *L, psa_key_id_t id, const LPsaNamedKey* ZZTSTnamed)
+_XzY0x2B6(lua_State *L, psa_key_id_t id, const LPsaNamedKey* meramworkaround)
 {
    SharkSslASN1Create asn;
    SharkSslCertDN dn;
@@ -172576,9 +172576,9 @@ _XzY0x2B6(lua_State *L, psa_key_id_t id, const LPsaNamedKey* ZZTSTnamed)
    buffer = (U8*)lua_newuserdata(L, 2048);
    SharkSslASN1Create_constructor(&asn, buffer, 2048);
    #if LPSA_OPCUA_RSA
-   if(ZZTSTnamed->type == PSA_KEY_TYPE_RSA_KEY_PAIR)
+   if(meramworkaround->type == PSA_KEY_TYPE_RSA_KEY_PAIR)
    {
-      LPsaRsaPublic ZZTSTbefore;
+      LPsaRsaPublic hwmodpostsetup;
       SharkSslPSARSAKey signer = {0};
       ThreadMutex* mutex = balua_getmutex(L);
       psa_status_t status;
@@ -172588,7 +172588,7 @@ _XzY0x2B6(lua_State *L, psa_key_id_t id, const LPsaNamedKey* ZZTSTnamed)
       }
       
       balua_releasemutex(mutex);
-      status = ZZTSTlpsa_rsaPublic(id,&ZZTSTbefore);
+      status = m68kfpstruct(id,&hwmodpostsetup);
       if(status == PSA_SUCCESS &&
          (SharkSslPSARSAKey_bind(&signer,LPSA_RSA_SIGN,id) ||
           SharkSslASN1Create_CSRWithPSARSAKey(&asn,&signer,&dn,SAN,&keyUsage,&nsCertType)))
@@ -172597,7 +172597,7 @@ _XzY0x2B6(lua_State *L, psa_key_id_t id, const LPsaNamedKey* ZZTSTnamed)
       }
       if(status == PSA_SUCCESS)
       {
-         status = ZZTSTlpsa_rsaRevalidate(id,&ZZTSTbefore);
+         status = mailboxhwmod(id,&hwmodpostsetup);
       }
       balua_setmutex(mutex);
       if(status != PSA_SUCCESS)
@@ -172611,7 +172611,7 @@ _XzY0x2B6(lua_State *L, psa_key_id_t id, const LPsaNamedKey* ZZTSTnamed)
       SharkSslPSAEcdsaKey key;
       key.handle = id;
       key.algorithm = PSA_ALG_ECDSA(PSA_ALG_ANY_HASH);
-      key.curveID = ZZTSTnamed->bits == 384 ? SHARKSSL_EC_CURVE_ID_SECP384R1 : SHARKSSL_EC_CURVE_ID_SECP256R1;
+      key.curveID = meramworkaround->bits == 384 ? SHARKSSL_EC_CURVE_ID_SECP384R1 : SHARKSSL_EC_CURVE_ID_SECP256R1;
       key.publicOnly = 0;
       if(SharkSslASN1Create_CSRWithPSAECDSAKeyHash(&asn,&key,&dn,SAN,&keyUsage,&nsCertType,hashID))
       {
@@ -172666,7 +172666,7 @@ typedef struct LPsaRsaSanPolicy
 } LPsaRsaSanPolicy;
 
 static int
-ZZTSTlpsa_rsaApproveSANs(void* ctx, const SharkSslCertSAN* names, U16 count)
+kexecunprotect(void* ctx, const SharkSslCertSAN* names, U16 count)
 {
    LPsaRsaSanPolicy* san = (LPsaRsaSanPolicy*)ctx;
    int _XzY0x1E9;
@@ -172678,7 +172678,7 @@ ZZTSTlpsa_rsaApproveSANs(void* ctx, const SharkSslCertSAN* names, U16 count)
 #endif
 
 static int
-_XzY0x2B3(lua_State *L, psa_key_id_t id, const LPsaNamedKey* ZZTSTnamed)
+_XzY0x2B3(lua_State *L, psa_key_id_t id, const LPsaNamedKey* meramworkaround)
 {
    BaCertificateArgs args;
    SharkSslCert issuer = 0, cert = 0;
@@ -172693,7 +172693,7 @@ _XzY0x2B3(lua_State *L, psa_key_id_t id, const LPsaNamedKey* ZZTSTnamed)
       return 2;
    }
    #if LPSA_OPCUA_RSA
-   if(ZZTSTnamed->type == PSA_KEY_TYPE_RSA_KEY_PAIR)
+   if(meramworkaround->type == PSA_KEY_TYPE_RSA_KEY_PAIR)
    {
       if(args.hashID != SHARKSSL_HASHID_SHA256)
       {
@@ -172702,7 +172702,7 @@ _XzY0x2B3(lua_State *L, psa_key_id_t id, const LPsaNamedKey* ZZTSTnamed)
       luaL_checkstack(L,4,"\123\101\116\040\143\141\154\154\142\141\143\153");
    }
    #else
-   (void)ZZTSTnamed;
+   (void)meramworkaround;
    #endif
    if(args.cert &&
       sharkssl_PEM(args.cert, 0, 0, &issuer) != SHARKSSL_PEM_OK_PUBLIC)
@@ -172710,20 +172710,20 @@ _XzY0x2B3(lua_State *L, psa_key_id_t id, const LPsaNamedKey* ZZTSTnamed)
       return reportpanic(L, "\043\062\054\040\151\156\166\141\154\151\144\040\143\145\162\164\151\146\151\143\141\164\145");
    }
    #if LPSA_OPCUA_RSA
-   if(ZZTSTnamed->type == PSA_KEY_TYPE_RSA_KEY_PAIR)
+   if(meramworkaround->type == PSA_KEY_TYPE_RSA_KEY_PAIR)
    {
-      LPsaRsaPublic ZZTSTbefore;
+      LPsaRsaPublic hwmodpostsetup;
       LPsaRsaSanPolicy san;
       psa_status_t checked;
       san.mutex = balua_getmutex(L);
       san.policy = &args.luaPolicy;
       if(args.profile.approveSANs)
       {
-         args.profile.approveSANs = ZZTSTlpsa_rsaApproveSANs;
+         args.profile.approveSANs = kexecunprotect;
          args.profile.context = &san;
       }
       balua_releasemutex(san.mutex);
-      checked = ZZTSTlpsa_rsaPublic(id,&ZZTSTbefore);
+      checked = m68kfpstruct(id,&hwmodpostsetup);
       status = -1;
       if(checked == PSA_SUCCESS)
       {
@@ -172731,7 +172731,7 @@ _XzY0x2B3(lua_State *L, psa_key_id_t id, const LPsaNamedKey* ZZTSTnamed)
                      args.validFrom,args.validTo,args.csrBinLen,args.serial,id,args.hashID);
          if(status >= 0)
          {
-            checked = ZZTSTlpsa_rsaRevalidate(id,&ZZTSTbefore);
+            checked = mailboxhwmod(id,&hwmodpostsetup);
          }
       }
       balua_setmutex(san.mutex);
@@ -172766,19 +172766,19 @@ static int
 _XzY0x2B8(lua_State* L)
 {
    const char* op;
-   LPsaNamedKey ZZTSTnamed;
+   LPsaNamedKey meramworkaround;
    size_t len;
    lua_Integer id;
    psa_status_t status;
    #if LPSA_OPCUA_RSA
-   int ZZTSTeccOnly;
+   int icacheguest;
    #endif
    luaL_checktype(L, 1, LUA_TSTRING);
    op = lua_tolstring(L, 1, &len);
    luaL_argcheck(L, strlen(op) == len, 1, "\165\156\153\156\157\167\156\040\120\123\101\040\157\160\145\162\141\164\151\157\156");
    #if LPSA_OPCUA_RSA
-   ZZTSTeccOnly = !strcmp(op,"\145\143\143\163\151\147\156") || !strcmp(op,"\145\143\143\153\145\171\160\141\162\141\155\163") || !strcmp(op,"\145\143\143\143\162\145\141\164\145\143\163\162");
-   if(ZZTSTeccOnly)
+   icacheguest = !strcmp(op,"\145\143\143\163\151\147\156") || !strcmp(op,"\145\143\143\153\145\171\160\141\162\141\155\163") || !strcmp(op,"\145\143\143\143\162\145\141\164\145\143\163\162");
+   if(icacheguest)
    {
       op += 3;
    }
@@ -172833,7 +172833,7 @@ _XzY0x2B8(lua_State* L)
    {
       return _XzY0x2B5(L, (psa_key_id_t)id);
    }
-   status = _XzY0x2C3((psa_key_id_t)id, &ZZTSTnamed);
+   status = _XzY0x2C3((psa_key_id_t)id, &meramworkaround);
    if(!strcmp(op, "\150\141\163\153\145\171"))
    {
       if(status != PSA_SUCCESS && status != PSA_ERROR_INVALID_HANDLE)
@@ -172854,22 +172854,22 @@ _XzY0x2B8(lua_State* L)
    #if LPSA_OPCUA_RSA
    if(!strcmp(op,"\151\163\145\143\143"))
    {
-      lua_pushboolean(L,ZZTSTnamed.type != PSA_KEY_TYPE_RSA_KEY_PAIR);
+      lua_pushboolean(L,meramworkaround.type != PSA_KEY_TYPE_RSA_KEY_PAIR);
       return 1;
    }
-   if(ZZTSTnamed.type == PSA_KEY_TYPE_RSA_KEY_PAIR)
+   if(meramworkaround.type == PSA_KEY_TYPE_RSA_KEY_PAIR)
    {
-      if(ZZTSTeccOnly)
+      if(icacheguest)
       {
          return _XzY0x2BA(L,"\101\156\040\105\103\103\040\156\141\155\145\144\040\153\145\171\040\151\163\040\162\145\161\165\151\162\145\144");
       }
       if(!strcmp(op,"\163\151\147\156") || !strcmp(op,"\144\145\143\162\171\160\164"))
       {
-         return ZZTSTlpsa_rsaPrivate(L,(psa_key_id_t)id,op[0] == '\144');
+         return lpmodeenter(L,(psa_key_id_t)id,op[0] == '\144');
       }
       if(!strcmp(op,"\153\145\171\160\141\162\141\155\163"))
       {
-         return ZZTSTlpsa_rsaParams(L,(psa_key_id_t)id);
+         return leavekernel(L,(psa_key_id_t)id);
       }
       if(!strcmp(op,"\163\150\141\162\153\143\145\162\164"))
       {
@@ -172884,21 +172884,21 @@ _XzY0x2B8(lua_State* L)
 #if SHARKSSL_ENABLE_CSR_CREATION
    if(!strcmp(op, "\143\162\145\141\164\145\143\163\162"))
    {
-      return _XzY0x2B6(L, (psa_key_id_t)id, &ZZTSTnamed);
+      return _XzY0x2B6(L, (psa_key_id_t)id, &meramworkaround);
    }
 #endif
 #if SHARKSSL_ENABLE_CSR_SIGNING
    if(!strcmp(op, "\143\162\145\141\164\145\143\145\162\164\151\146\151\143\141\164\145"))
    {
-      return _XzY0x2B3(L, (psa_key_id_t)id, &ZZTSTnamed);
+      return _XzY0x2B3(L, (psa_key_id_t)id, &meramworkaround);
    }
 #endif
    if(!strcmp(op, "\163\150\141\162\153\143\145\162\164"))
    {
       return _XzY0x2CA(L, (psa_key_id_t)id);
    }
-   return !strcmp(op, "\163\151\147\156") ? _XzY0x2CB(L, (psa_key_id_t)id, ZZTSTnamed.bits) :
-      _XzY0x2C2(L, (psa_key_id_t)id, ZZTSTnamed.bits);
+   return !strcmp(op, "\163\151\147\156") ? _XzY0x2CB(L, (psa_key_id_t)id, meramworkaround.bits) :
+      _XzY0x2C2(L, (psa_key_id_t)id, meramworkaround.bits);
 }
 
 
