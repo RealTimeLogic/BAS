@@ -10,7 +10,7 @@
  ****************************************************************************
  *   PROGRAM MODULE
  *
- *   $Id: HttpServer.h 7133 2026-12-08 19:32:54Z wini $
+ *   $Id: HttpServer.h 7199 2026-12-16 14:43:09Z wini $
  *
  *   COPYRIGHT:  Real Time Logic LLC, 2003 - 2026
  *
@@ -33,9 +33,9 @@
  ****************************************************************************
  */
 
-#define BASLIB_VER_NO 7132
+#define BASLIB_VER_NO 7202
 #define BASLIB_VER_M(x) #x
-#define BASLIB_VER BASLIB_VER_M(7132)
+#define BASLIB_VER BASLIB_VER_M(7202)
 
 /*! \page HttpDirVolatileMem Volatile/temporary memory used as name in a HttpDir/HttpPage
 
@@ -1613,7 +1613,8 @@ typedef struct HttpResponse
          using the specified redirect location URL. The method is
          internally using HttpResponse::encodeRedirectURL if the URL
          does not start with http[s]:.
-         \param url absolute or relative URL.
+         \param url absolute or relative URL. Forbidden HTTP field controls
+         return E_INVALID_PARAM before discarding buffered output.
          \return zero on success or a negative value if the method fails.
          <B>Typical C++ usage:</B>
          \code
@@ -1659,7 +1660,8 @@ typedef struct HttpResponse
         one. The HttpResponse::containsHeader method can be used to
         test for the presence of a header before setting its value.
       @param type NUL-terminated media type, copied; NULL or empty clears it.
-          @return 0 on success, E_IS_COMMITTED or allocation error on failure.
+          @return 0 on success, E_INVALID_PARAM for an invalid field value,
+          E_IS_COMMITTED or allocation error on failure.
       */
       int setContentType(const char* type);
 
@@ -1671,7 +1673,8 @@ typedef struct HttpResponse
           setting its value.  \param name the name of the header to
           set.  \param time the assigned time value in number of
           seconds elapsed since midnight (00:00:00), January 1, 1970.
-    @return 0 when the formatted header is stored, or E_MALLOC on header-storage allocation failure.
+    @return 0 on success, E_INVALID_PARAM for an invalid field name or
+    E_MALLOC on header-storage allocation failure.
  */
       int setDateHeader(const char* name, BaTime time);
 
@@ -1689,8 +1692,9 @@ typedef struct HttpResponse
       flushed). If the response already has been committed, this
       method returns a non-zero value.
 
-      \param name the name of the header to set.
-      \param value the header value. Set to NULL if you want to erase
+      \param name a nonempty HTTP token.
+      \param value the header value. ASCII controls other than horizontal
+      tab are invalid. Set to NULL if you want to erase
       any previous value, if any. An empty string also erases the header.
       Removing Content-Length preserves buffered body data, removes
       Transfer-Encoding, and immediately restores automatic framing.
@@ -1700,7 +1704,9 @@ typedef struct HttpResponse
       sending the response after this failure.
       \param replace set to false if you do not want to overwrite any
       previous value, if any.
-    @return 0 on success; E_INVALID_PARAM for an empty name, E_IS_COMMITTED after commitment, or a storage/output error. Content-Length updates can initialize the body writer.
+    @return 0 on success, E_INVALID_PARAM for an invalid name or value,
+    E_IS_COMMITTED after commitment, or a storage/output error.
+    Content-Length updates can initialize the body writer.
  */
       int setHeader(const char* name, const char* value, bool replace=true);
 
@@ -1749,6 +1755,7 @@ typedef struct HttpResponse
       @return Borrowed writable value storage, or NULL for invalid name/length,
           include context, committed response, or allocation failure. Write a
           NUL-terminated value before any response operation that uses headers.
+          Forbidden field controls cause E_INVALID_PARAM before header output.
           Returned storage may be invalidated by later header changes/reset.
       */
       char* fmtHeader(const char* name, int valueLen, bool replace=true);
@@ -3472,9 +3479,8 @@ typedef struct HttpServer
 
       /** Insert a root directory node. A root directory node is a
           special directory in which the name of the directory is
-          ignored. The directory name can be NULL. For example, if you
-          insert a directory node with a page, say "start.html", the
-          URL to this page will be: http://{IP address}/start.html.
+          ignored. The directory name can be NULL. For example, a page
+          named start.html in this directory has the URL path /start.html.
 
           \param dir the directory node to install. A root directory node
           does not need a name. See HttpDir::HttpDir for more information.
@@ -3490,13 +3496,11 @@ typedef struct HttpServer
        * 
        * <table border="1" style="text-align: left">
        * <tr><th>virtualDirRootPath</th> <th>HttpDir name</th>
-       * <th>URL</th></tr> <tr><td>"D1/D2"</td><td>"D3"</td><td>http://{IP
-       * address}/D1/D2/D3/start.html</td></tr>
-       * <tr><td>"D1"</td><td>"D3"</td><td>http://{IP
-       * address}/D1/D3/start.html</td></tr> <tr><td>NULL or
-       * "/"</td><td>"D3"</td><td>http://{IP address}/D3/start.html</td></tr>
-       * <tr><td>NULL or "/"</td><td>NULL</td><td>http://{IP
-       * address}/start.html <b>(*)</b></td></tr>
+       * <th>URL path</th></tr>
+       * <tr><td>"D1/D2"</td><td>"D3"</td><td>/D1/D2/D3/start.html</td></tr>
+       * <tr><td>"D1"</td><td>"D3"</td><td>/D1/D3/start.html</td></tr>
+       * <tr><td>NULL or "/"</td><td>"D3"</td><td>/D3/start.html</td></tr>
+       * <tr><td>NULL or "/"</td><td>NULL</td><td>/start.html <b>(*)</b></td></tr>
        * <tr><td>"D1"</td><td>NULL</td><td>Invalid</td></tr>
        * </table>
        * 

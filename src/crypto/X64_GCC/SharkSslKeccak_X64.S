@@ -10,7 +10,7 @@
  ****************************************************************************
  *   PROGRAM MODULE
  *
- *   $Id: SharkSslKeccak_X64.S 6902 2026-11-23 18:16:30Z gianluca $
+ *   $Id: SharkSslKeccak_X64.S 7179 2026-12-13 20:19:07Z gianluca $
  *
  *   COPYRIGHT:  Real Time Logic LLC, 2026
  *
@@ -35,8 +35,11 @@
  *
  */
 
-/* System V AMD64. Integer rounds, with baseline SSE2 for erasure. */
+/* System V AMD64. Integer rounds with a BMI1/BMI2 path and SSE2 for erasure. */
 .intel_syntax noprefix
+.data
+.p2align 2
+.LkeccakCpu: .long 0
 .text
 .p2align 4
 .globl sharkssl_keccak_f1600
@@ -77,16 +80,26 @@ sharkssl_keccak_f1600:
 .endm
 
 .macro KPAR v,disp
+    .if K_BMI
+    xor \v, QWORD PTR [rdi+\disp]
+    .else
     mov \v, QWORD PTR [rdi+\disp]
+    .endif
     xor \v, QWORD PTR [rdi+\disp+40]
     xor \v, QWORD PTR [rdi+\disp+80]
     xor \v, QWORD PTR [rdi+\disp+120]
+    .if !K_BMI
     xor \v, QWORD PTR [rdi+\disp+160]
+    .endif
 .endm
 
 .macro KDELTA v,nxt,prev
+    .if K_BMI
+    rorx \v, \nxt, 63
+    .else
     mov \v, \nxt
     rol \v, 1
+    .endif
     xor \v, \prev
 .endm
 
@@ -94,13 +107,21 @@ sharkssl_keccak_f1600:
     mov \v, QWORD PTR [rdi+\disp]
     xor \v, \delta
     .if \bits
+    .if K_BMI
+    rorx \v, \v, 64-\bits
+    .else
     rol \v, \bits
+    .endif
     .endif
 .endm
 
 .macro KCHI disp,baseLane,lhs,op,rhs
+    .if K_BMI
+    andn r14, \lhs, \rhs
+    .else
     mov r14, \lhs
     \op r14, \rhs
+    .endif
     xor r14, \baseLane
     .if \disp == 0
     xor r14, QWORD PTR [rdx]
@@ -108,7 +129,27 @@ sharkssl_keccak_f1600:
     mov QWORD PTR [rsi+\disp], r14
 .endm
 
+.macro KBMIROW off
+    KCHI \off+0, rax, rbx, andn, rcx
+    KCHI \off+8, rbx, rcx, andn, rbp
+    KCHI \off+16, rcx, rbp, andn, r13
+    KCHI \off+24, rbp, r13, andn, rax
+    KCHI \off+32, r13, rax, andn, rbx
+.endm
+
+/* Assemble both schedules from the same lane offsets. */
+#define IF .if
+#define ELSE .else
+#define ENDIF .endif
+#define KCPU rip+.LkeccakCpu
+.set K_BMI, 1
 #include "../SharkSslKeccak_X64.inc"
+.set K_BMI, 0
+#include "../SharkSslKeccak_X64.inc"
+#undef KCPU
+#undef ENDIF
+#undef ELSE
+#undef IF
     add rsp, 216
     .cfi_adjust_cfa_offset -216
     pop r15

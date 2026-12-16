@@ -10,7 +10,7 @@
  ****************************************************************************
  *   PROGRAM MODULE
  *
- *   $Id: DoubleList.h 7038 2026-11-30 20:47:21Z wini $
+ *   $Id: DoubleList.h 7199 2026-12-16 14:43:09Z wini $
  *
  *   COPYRIGHT:  Real Time Logic LLC, 2004 - 2026
  *
@@ -33,7 +33,7 @@
  ****************************************************************************
  */
 
-/*
+/**
  *  DiskIo implements the abstract class IoIntf. See the reference
  *  manual for more information on the IoIntf (IO interface)
  *  requirements.
@@ -184,7 +184,8 @@ extern "C" {
 
 BA_API DoubleLink* DoubleList_removeFirst(DoubleList* o);
 
-/* Returns true if the node is in any list. You cannot use this
+/**
+ * Returns true if the node is in any list. You cannot use this
  * function for testing if the node is in a particular list, that is
  * your problem. The function performs some additional tests if NDEBUG
  * is not defined and asserts that if the node is in a list, it should
@@ -271,10 +272,11 @@ inline bool DoubleList::isInList(DoubleLink* n) {
 
 
 
-/*===========================================================================
+/**
+ * ===========================================================================
  *
  *  Class:  DoubleListEnumerator
- *---------------------------------------------------------------------------
+ *
  *  Description:
  * Usage:
  *   DoubleListEnumerator e(list);

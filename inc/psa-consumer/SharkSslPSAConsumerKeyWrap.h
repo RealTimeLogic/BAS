@@ -10,7 +10,7 @@
  ****************************************************************************
  *   PROGRAM MODULE
  *
- *   $Id: SharkSslPSAConsumerKeyWrap.h 7039 2026-11-30 20:47:43Z wini $
+ *   $Id: SharkSslPSAConsumerKeyWrap.h 7195 2026-12-15 01:44:42Z wini $
  *
  *   COPYRIGHT:  Real Time Logic LLC, 2010 - 2026
  *
@@ -46,16 +46,21 @@
 extern "C" {
 #endif
 
-/** Wrap an exportable PSA key under a caller-owned AES key-encryption key.
-    The KEK must permit WRAP for algorithm PSA_ALG_KW or PSA_ALG_KWP; the input
-    key must permit EXPORT. Clears wrapped and sets wrappedLen to zero on error. */
+/**
+ * Wrap an exportable PSA key with your AES key-encryption key (KEK). The
+ * KEK must permit WRAP for PSA_ALG_KW or PSA_ALG_KWP. The input key must
+ * permit EXPORT. On error, the function clears wrapped and sets wrappedLen
+ * to zero.
+ */
 SHARKSSL_API int SharkSslPSAKeyWrap_wrap(psa_key_id_t kek, psa_algorithm_t algorithm, psa_key_id_t key,
                                          U8 *wrapped, U16 wrappedSize, U16 *wrappedLen);
 
-/** Unwrap to a new PSA key using caller-provided attributes. The KEK must
-    permit UNWRAP. The caller owns the returned key and must destroy it.
-    On error, *key is PSA_KEY_ID_NULL unless destruction of a partially
-    created key also failed. In that case, *key is returned for cleanup. */
+/**
+ * Unwrap a new PSA key with the attributes you supply. The KEK must permit
+ * UNWRAP. You own the new key and must destroy it after use.
+ * On error, *key is PSA_KEY_ID_NULL unless destruction of a partially
+ * created key also failed. In that case, *key is returned for cleanup.
+ */
 SHARKSSL_API int SharkSslPSAKeyWrap_unwrap(psa_key_id_t kek, psa_algorithm_t algorithm,
                                            const U8 *wrapped, U16 wrappedLen,
                                            const psa_key_attributes_t *attributes, psa_key_id_t *key);

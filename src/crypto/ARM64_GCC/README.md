@@ -12,7 +12,7 @@
  ***************************************************************************
    PROGRAM MODULE
 
-   $Id: README.md 6959 2026-11-27 11:28:20Z gianluca $
+   $Id: README.md 7195 2026-12-15 01:44:42Z wini $
 
    COPYRIGHT:  Real Time Logic LLC, 2026
 
@@ -36,9 +36,11 @@
  ***************************************************************************
 -->
 
-Use this backend for native cryptography in a 64-bit Arm SharkSSL application.
-Select the assembly routines your application needs while retaining the public
-SharkSSL APIs.
+On 64-bit Arm, you can select individual assembly routines for native
+cryptography without changing your application's SharkSSL calls.
+
+See \ref shark_basics_crypto for encryption, hashes, key exchange and
+signatures. For the arithmetic and build terms in the tables, see \ref shark_accel_terms.
 
 ## Requirements
 

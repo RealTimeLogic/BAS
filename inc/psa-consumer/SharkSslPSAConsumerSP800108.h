@@ -10,7 +10,7 @@
  ****************************************************************************
  *   PROGRAM MODULE
  *
- *   $Id: SharkSslPSAConsumerSP800108.h 7039 2026-11-30 20:47:43Z wini $
+ *   $Id: SharkSslPSAConsumerSP800108.h 7195 2026-12-15 01:44:42Z wini $
  *
  *   COPYRIGHT:  Real Time Logic LLC, 2010 - 2026
  *
@@ -46,15 +46,19 @@
 extern "C" {
 #endif
 
-/** Derive exactly outputLen bytes with SP800-108 counter HMAC or CMAC.
-    The caller owns a PSA key authorized for DERIVE and the selected algorithm.
-    The label cannot contain NUL. The requested length fixes the KDF's L value.
-    Returns zero on success; clears output and returns -1 on failure. */
+/**
+ * Derive exactly outputLen bytes with SP 800-108 in counter mode with HMAC
+ * or CMAC. Your PSA key must permit DERIVE and the selected algorithm. The
+ * label cannot contain NUL. The requested length determines the KDF's L
+ * value. On success, the function returns zero. On failure, it clears
+ * output and returns -1.
+ */
 SHARKSSL_API int SharkSslPSASP800108_derive(U8 *output, U16 outputLen, psa_key_id_t key,
                                             psa_algorithm_t algorithm, const U8 *label, U16 labelLen,
                                             const U8 *context, U16 contextLen);
 
-/** Derive a key directly in PSA from a caller-owned input handle.
+/**
+ * Derive a key directly in PSA from a caller-owned input handle.
  * Set the output attributes for an unstructured, byte-aligned key. The output
  * size in bits fixes the KDF's L value. The caller owns the returned handle.
  * On failure the output handle is null, except when destroying a partially

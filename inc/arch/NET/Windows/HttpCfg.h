@@ -10,7 +10,7 @@
  ****************************************************************************
  *   PROGRAM MODULE
  *
- *   $Id: HttpCfg.h 7038 2026-11-30 20:47:21Z wini $
+ *   $Id: HttpCfg.h 7202 2026-12-16 19:37:27Z wini $
  *
  *   COPYRIGHT:  Real Time Logic LLC, 2002 - 2026
  *
@@ -76,6 +76,25 @@
 #ifndef BA_ENABLE_UDP
 #define BA_ENABLE_UDP 1
 #endif
+
+/* Winsock select accepts sockets only. Use a private loopback endpoint
+   and reserve a read slot only after all application sockets fit. */
+#define BA_SODISP_USE_UDP
+#define BA_SODISP_HANDLE SOCKET
+#define BA_SODISP_INVALID INVALID_SOCKET
+#define BA_SODISP_SOCKET() socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP)
+#define BA_SODISP_ADDRLEN int
+#define BA_SODISP_PREPARE(s,ok) do { \
+   BOOL exclusive = TRUE; \
+   u_long mode = 1; \
+   (ok) = !setsockopt(s, SOL_SOCKET, SO_EXCLUSIVEADDRUSE, \
+                      (const char*)&exclusive, sizeof(exclusive)) && \
+          !ioctlsocket(s, FIONBIO, &mode); \
+} while(0)
+#define BA_SODISP_KEEP_FULL
+#define BA_SODISP_ADD_FD(s,set,high) \
+   ((set)->fd_count < FD_SETSIZE ? \
+    ((set)->fd_array[(set)->fd_count++] = (s), (high) = 1, 1) : 0)
 
 #if BA_ENABLE_UDP
 /* No good implementation on Windows */

@@ -10,7 +10,7 @@
  ****************************************************************************
  *   PROGRAM MODULE
  *
- *   $Id: SharkSslCSR.h 7086 2026-12-04 00:00:25Z gianluca $
+ *   $Id: SharkSslCSR.h 7195 2026-12-15 01:44:42Z wini $
  *
  *   COPYRIGHT:  Real Time Logic LLC, 2026
  *
@@ -36,9 +36,10 @@
 #ifndef _SharkSslCSR_h
 #define _SharkSslCSR_h
 
-/*! \file SharkSslCSR.h
-    \brief Certificate path verification and issuer policy for CSR signing
-*/
+/**
+ * \file SharkSslCSR.h
+ * \brief Certificate path verification and issuer policy for CSR signing
+ */
 
 #include "SharkSSL.h"
 
@@ -60,13 +61,14 @@ typedef struct SharkSslCertDER
 #define SHARKSSL_SIGNER_CHAIN_MAX_INTERMEDIATES  32
 
 /**
- * Build a path from signer through unordered, untrusted intermediates to a
- * self-issued CA in trustedRoots. Only the caller's local roots can terminate
- * the path. Root trust comes from the keyring.
- * utcNow is a NUL-terminated YYYYMMDDHHMMSS UTC verification time.
- * Set codeSigning to 1 to require the signer's codeSigning EKU and, when
- * present, digitalSignature KU. Every CA with an EKU must allow codeSigning.
- * Set it to 0 for path validation without an application-purpose check.
+ * Build a certificate path from signer to a self-issued CA in trustedRoots.
+ * You can supply untrusted intermediate certificates in any order. Only
+ * roots from your local keyring can end the path.
+ * Supply utcNow as a NUL-terminated UTC string in YYYYMMDDHHMMSS format.
+ * Set codeSigning to 1 to require the codeSigning EKU on the signer. If the
+ * signer has a Key Usage extension, it must allow digitalSignature. Each CA
+ * with an EKU must allow codeSigning. Set codeSigning to 0 to check the
+ * path without an application-purpose check.
  *
  * Returns the number of certificates on success. path receives borrowed DER
  * views in signer-to-root order, including the selected local root. Keep the
@@ -103,7 +105,8 @@ SHARKSSL_API int SharkSslCert_verifySignerChain(const SharkSslCertDER *signer, c
 #define SHARKSSL_CERT_SAN_URI                         6
 #define SHARKSSL_CERT_SAN_IP                          7
 
-/** DNS/URI values are ASCII bytes; IP values are 4 or 16 network-order bytes. */
+/** Use ASCII bytes for DNS names and URIs. Encode IP addresses as 4 or 16
+    bytes in network order. */
 typedef struct SharkSslCertSAN
 {
    const U8 *value;

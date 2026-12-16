@@ -10,7 +10,7 @@
  ****************************************************************************
  *   PROGRAM MODULE
  *
- *   $Id: SharkSslPSAStorage.h 7039 2026-11-30 20:47:43Z wini $
+ *   $Id: SharkSslPSAStorage.h 7195 2026-12-15 01:44:42Z wini $
  *
  *   COPYRIGHT:  Real Time Logic LLC, 2010 - 2026
  *
@@ -43,12 +43,13 @@ extern "C" {
 #endif
 
 /**
- * Platform storage for local persistent keys. Callbacks run under the provider
- * key-store lock and must not call PSA or this registration function. The
- * context must remain alive until the backend is unregistered. The provider
- * copies the callback table; registration requires an empty RAM key store.
- * Register at startup or at a quiescent point with no cryptographic operations
- * in progress. A backend must not be switched while its IDs remain in use.
+ * Platform storage for local persistent keys. Register the backend at
+ * startup or when no cryptographic operations are in progress. Registration
+ * requires an empty RAM key store. The provider copies the callback table,
+ * but you must keep the context alive until you unregister the backend. Do
+ * not switch backends while any of its IDs remain in use.
+ * The provider holds the key-store lock while it calls the callbacks. A
+ * callback must never call PSA or this registration function.
  *
  * read with material == NULL and capacity == 0 queries attributes and length.
  * A second read returns the same complete record or an error. Missing records

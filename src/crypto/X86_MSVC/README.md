@@ -12,7 +12,7 @@
  ***************************************************************************
    PROGRAM MODULE
 
-   $Id: README.md 6927 2026-11-25 21:27:49Z wini $
+   $Id: README.md 7195 2026-12-15 01:44:42Z wini $
 
    COPYRIGHT:  Real Time Logic LLC, 2026
 
@@ -36,10 +36,12 @@
  ***************************************************************************
 -->
 
-Use this backend to add processor-specific cryptography to a 32-bit
-SharkSSL application built with MSVC. It provides AES,
-ChaCha20-Poly1305, SHA-256 and X25519 implementations behind the normal
-SharkSSL APIs.
+For 32-bit builds with MSVC, SharkSSL offers processor-specific versions of
+AES, ChaCha20-Poly1305, SHA-256 and X25519. You can select them without
+changing your application's SharkSSL calls.
+
+See \ref shark_basics_crypto for encryption, hashes, key exchange and
+signatures. For the arithmetic and build terms in the tables, see \ref shark_accel_terms.
 
 ## Requirements
 

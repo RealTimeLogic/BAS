@@ -10,7 +10,7 @@
  ****************************************************************************
  *   PROGRAM MODULE
  *
- *   $Id: SharkSslCrypto_ARM64.c 7039 2026-11-30 20:47:43Z wini $
+ *   $Id: SharkSslCrypto_ARM64.c 7183 2026-12-14 06:55:27Z gianluca $
  *
  *   COPYRIGHT:  Real Time Logic LLC, 2026
  *
@@ -33,7 +33,8 @@
  ****************************************************************************
  */
 
-/* AArch64 Linux/QNX dispatch for the existing SharkSSL assembly hooks.
+/**
+ * AArch64 Linux/QNX dispatch for the existing SharkSSL assembly hooks.
  * Compile for baseline armv8-a.
  */
 #include "SharkSslCrypto.h"
@@ -51,9 +52,11 @@
 #error "ARM64_GCC requires little-endian AArch64 Linux/QNX LP64/ELF"
 #endif
 
-/* The shared small-footprint AES rotates by zero with a shift-by-32 C
+/**
+ * The shared small-footprint AES rotates by zero with a shift-by-32 C
  * expression. Clang fails independent AES vectors even without assembly.
- * Do not accept that configuration until the common implementation is fixed. */
+ * Do not accept that configuration until the common implementation is fixed.
+ */
 #if SHARKSSL_ENABLE_AES_GCM && SHARKSSL_AES_SMALL_FOOTPRINT && \
     (SHARKSSL_OPTIMIZED_GCM_ASM || SHARKSSL_OPTIMIZED_GHASH_ASM)
 #error "ARM64_GCC AES-GCM requires SHARKSSL_AES_SMALL_FOOTPRINT=0"
@@ -69,8 +72,10 @@ unsigned sharkssl_arm64_capabilities(void)
 #if defined(__QNXNTO__)
       unsigned cpu;
       unsigned hw = 0;
-      /* Intersect all CPUs: callers may migrate after this result is cached.
-       * Use the runtime array stride, not this SDK's cpuinfo structure size. */
+      /**
+       * Intersect all CPUs: callers may migrate after this result is cached.
+       * Use the runtime array stride, not this SDK's cpuinfo structure size.
+       */
       for (cpu = 0; cpu < _syspage_ptr->num_cpu; ++cpu)
       {
          unsigned flags = SYSPAGE_ARRAY_IDX(cpuinfo, cpu)->flags;
@@ -157,8 +162,10 @@ typedef char arm64_gcm_type[(SharkSslAesCtx_Encrypt == 1) ? 1 : -1];
 #define ARM64_JOIN(a,b) ARM64_JOIN_(a,b)
 void ARM64_JOIN(sharkssl_arm64_gcm_layout_,SHARKSSL_GCM_M0)(void);
 void sharkssl_arm64_gcm_crypto(SharkSslAesGcmCtx*, U8*, U8*, const U8*, U8*, U32, SharkSslAesCtx_Type);
-/* Called only with AES-CE and PMULL (capability 4); without them
- * SharkSslCrypto.c runs the bitsliced AES. */
+/**
+ * Called only with AES-CE and PMULL (capability 4); without them
+ * SharkSslCrypto.c runs the bitsliced AES.
+ */
 void sharkssl_gcm_crypt_blocks(SharkSslAesGcmCtx *ctx, U8 *ctr, U8 *tag,
                              const U8 *in, U8 *out, U32 len, SharkSslAesCtx_Type type)
 {

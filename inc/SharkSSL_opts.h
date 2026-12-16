@@ -10,7 +10,7 @@
  ****************************************************************************
  *   PROGRAM MODULE
  *
- *   $Id: SharkSSL_opts.h 7039 2026-11-30 20:47:43Z wini $
+ *   $Id: SharkSSL_opts.h 7195 2026-12-15 01:44:42Z wini $
  *
  *   COPYRIGHT:  Real Time Logic LLC, 2026
  *
@@ -33,25 +33,21 @@
  ****************************************************************************
  */
 
-/*
+/**
+ *
+ * Define only the options you want to change in SharkSSL_opts.h.
+ * SharkSSL_cfg.h supplies defaults for the rest.
+ *
+ */
 
-SharkSSL_opts.h is a user file that you can use to configure
-SharkSSL. You do not need to define every option that is defined in
-the main configuration file SharkSSL_cfg.h; if you do not define an
-option, a default value will be used. In other words, SharkSSL_opts.h
-provides a way to override the default configuration options for
-SharkSSL.
-
-*/
-
-/*
-The SHARKSSL_TINY preset disables ECC point verification and removes
-algorithms and features required by some TLS configurations. It is not a
-recommended production TLS configuration. Use the constrained-build guide
-(Doxygen page minimalbuild) to select features while retaining security
-protections. This block uses #ifdef: defining SHARKSSL_TINY to 0 also
-activates it. Leave SHARKSSL_TINY undefined for normal configuration.
-*/
+/**
+ * Leave SHARKSSL_TINY undefined for a normal build. The #ifdef below
+ * activates this preset even if you define SHARKSSL_TINY as 0. We advise
+ * against this preset for production TLS because it disables ECC point
+ * verification and removes algorithms and features that some TLS
+ * configurations require. See \ref minimalbuild for ways to reduce the
+ * build size while retaining security protections.
+ */
 
 #ifdef SHARKSSL_TINY                                  /* DEFAULT value in SharkSsl_cfg.h */  
 

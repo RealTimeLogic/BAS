@@ -10,7 +10,7 @@
  ****************************************************************************
  *   PROGRAM MODULE
  *
- *   $Id: SharkSslCrypto_X64_CPUID.c 7039 2026-11-30 20:47:43Z wini $
+ *   $Id: SharkSslCrypto_X64_CPUID.c 7183 2026-12-14 06:55:27Z gianluca $
  *
  *   COPYRIGHT:  Real Time Logic LLC, 2026
  *
@@ -33,7 +33,8 @@
  ****************************************************************************
  */
 
-/* Linux x86-64 CPU/OS probes.
+/**
+ * Linux x86-64 CPU/OS probes.
  * Compile for the baseline ISA, without -march=native or -mavx2.
  */
 #include <cpuid.h>
@@ -51,7 +52,7 @@ static int sharkssl_x64_leaf(unsigned leaf, unsigned *b, unsigned *c)
 static int sharkssl_x64_ymm(void)
 {
    unsigned b,c,lo,hi;
-   if (!sharkssl_x64_leaf(1,&b,&c) || (c & ((1U<<27)|(1U<<28))) != ((1U<<27)|(1U<<28)))
+   if (!sharkssl_x64_leaf(1,&b,&c) || (c & ((1<<27)|(1<<28))) != ((1<<27)|(1<<28)))
       return 0;
    __asm__ volatile ("xgetbv" : "=a"(lo), "=d"(hi) : "c"(0));
    return (lo & 6) == 6;
@@ -60,11 +61,11 @@ static int sharkssl_x64_ymm(void)
 int sharkssl_x86_64_gcm_available(void)
 {
    unsigned b,c;
-   const unsigned mask=(1U<<1)|(1U<<9)|(1U<<25);
+   const unsigned mask=(1<<1)|(1<<9)|(1<<25);
    return sharkssl_x64_leaf(1,&b,&c) && (c & mask) == mask;
 }
 int sharkssl_x86_64_avx2_available(void)
 {
    unsigned b,c;
-   return sharkssl_x64_ymm() && sharkssl_x64_leaf(7,&b,&c) && (b & (1U<<5)) != 0;
+   return sharkssl_x64_ymm() && sharkssl_x64_leaf(7,&b,&c) && (b & (1<<5)) != 0;
 }

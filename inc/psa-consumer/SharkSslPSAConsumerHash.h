@@ -10,7 +10,7 @@
  ****************************************************************************
  *   PROGRAM MODULE
  *
- *   $Id: SharkSslPSAConsumerHash.h 7039 2026-11-30 20:47:43Z wini $
+ *   $Id: SharkSslPSAConsumerHash.h 7195 2026-12-15 01:44:42Z wini $
  *
  *   COPYRIGHT:  Real Time Logic LLC, 2010 - 2026
  *
@@ -46,9 +46,11 @@
 extern "C" {
 #endif
 
-/** One-shot SHA3-224/256/384/512 or fixed SHAKE256-512 through PSA.
-    Generic variable-length XOF is deliberately excluded.
-    Returns zero on success; clears digest and returns -1 on failure. */
+/**
+ * Compute SHA3-224/256/384/512 or fixed-length SHAKE256-512 through PSA in
+ * one operation. This interface excludes variable-length XOF output. On success, the
+ * function returns zero. On failure, it clears digest and returns -1.
+ */
 SHARKSSL_API int SharkSslPSAHash_compute(U8 *digest, U16 digestSize, U16 *digestLen,
                                          const U8 *data, U32 dataLen, psa_algorithm_t algorithm);
 

@@ -10,7 +10,7 @@
  ****************************************************************************
  *   PROGRAM MODULE
  *
- *   $Id: SharkSslECC_ESP32P4.c 7039 2026-11-30 20:47:43Z wini $
+ *   $Id: SharkSslECC_ESP32P4.c 7183 2026-12-14 06:55:27Z gianluca $
  *
  *   COPYRIGHT:  Real Time Logic LLC, 2026
  *
@@ -39,7 +39,7 @@
 #include "ecc_impl.h"
 #include <string.h>
 
-#if !CONFIG_IDF_TARGET_ESP32P4 || !CONFIG_MBEDTLS_HARDWARE_ECC
+#if (!CONFIG_IDF_TARGET_ESP32P4) || (!CONFIG_MBEDTLS_HARDWARE_ECC)
 #error The ESP32-P4 P-256 adapter requires ESP-IDF hardware ECC
 #endif
 #if (SHARKSSL_BIGINT_WORDSIZE != 32) || (BA_BYTE_ORDER != BA_BYTE_ORDER_LITTLE_ENDIAN)
@@ -98,8 +98,10 @@ int SharkSslECCurve_multiplyP256_ESP32P4(SharkSslECCurve *o, const SharkSslBigIn
    SharkSslBigInt_toP256LittleEndian(k, scalar);
    input.len = P256_LEN;
 
-   /* The SDK selects its constant-time scalar multiplication mode. Verify
-    * the point in hardware before multiplication as an extra guard. */
+   /**
+    * The SDK selects its constant-time scalar multiplication mode. Verify
+    * the point in hardware before multiplication as an extra guard.
+    */
    rc = esp_ecc_point_multiply(&input, scalar, &output, true);
    if (rc == 0)
    {

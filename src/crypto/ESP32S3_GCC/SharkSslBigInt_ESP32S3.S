@@ -10,7 +10,7 @@
  ****************************************************************************
  *   PROGRAM MODULE
  *
- *   $Id: SharkSslBigInt_ESP32S3.S 7052 2026-12-02 00:25:01Z gianluca $
+ *   $Id: SharkSslBigInt_ESP32S3.S 7164 2026-12-12 22:14:05Z gianluca $
  *
  *   COPYRIGHT:  Real Time Logic LLC, 2014 - 2026
  *
@@ -41,7 +41,7 @@
 #include "../../../inc/SharkSSL_cfg.h"
 #if SHARKSSL_OPTIMIZED_BIGINT_ASM || SHARKSSL_ECC_P256_ASM || SHARKSSL_ECC_P384_ASM
 #include <xtensa/config/core-isa.h>
-#if !XCHAL_HAVE_MUL32_HIGH || XCHAL_HAVE_BE
+#if (!XCHAL_HAVE_MUL32_HIGH) || XCHAL_HAVE_BE
 #error The ESP32-S3 backend requires little-endian Xtensa with MUL32_HIGH
 #endif
 
@@ -80,8 +80,8 @@
 sharkssl_muladd_words:
     ENTER_FUNC
     movi    a6, 0
-    blti    a4, 4, .Ltail
-.Lfour:
+    blti    a4, 4, .Lmaw_tail
+.Lmaw_four:
     addi    a2, a2, -16
     addi    a3, a3, -16
     MAC 12
@@ -89,16 +89,16 @@ sharkssl_muladd_words:
     MAC 4
     MAC 0
     addi    a4, a4, -4
-    bgei    a4, 4, .Lfour
-.Ltail:
-    beqz    a4, .Ldone
-.Lsingle:
+    bgei    a4, 4, .Lmaw_four
+.Lmaw_tail:
+    beqz    a4, .Lmaw_done
+.Lmaw_single:
     addi    a2, a2, -4
     addi    a3, a3, -4
     MAC 0
     addi    a4, a4, -1
-    bnez    a4, .Lsingle
-.Ldone:
+    bnez    a4, .Lmaw_single
+.Lmaw_done:
     mov     a2, a6
     RETURN
     .size sharkssl_muladd_words, .-sharkssl_muladd_words

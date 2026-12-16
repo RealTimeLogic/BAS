@@ -10,7 +10,7 @@
  ****************************************************************************
  *   PROGRAM MODULE
  *
- *   $Id: HttpServCon.h 7038 2026-11-30 20:47:21Z wini $
+ *   $Id: HttpServCon.h 7198 2026-12-16 14:29:00Z wini $
  *
  *   COPYRIGHT:  Real Time Logic LLC, 2003-2026
  *
@@ -206,6 +206,11 @@ BA_API int HttpServCon_init(
    U16 port,
    BaBool setIP6,
    const void* interfaceName);
+
+#if BA_ENABLE_SERVER
+/* Internal. Discard one pending connection and return the accept status. */
+BAI_FUNC int HttpServCon_discardPending(SoDispCon* listener);
+#endif
 
 /* Existing listener/client entry point; delegates to SoDispCon_bindExec. */
 BA_API void HttpServCon_bindExec(SoDispCon* con);

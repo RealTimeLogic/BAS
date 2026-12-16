@@ -10,7 +10,7 @@
  ****************************************************************************
  *   PROGRAM MODULE
  *
- *   $Id: HttpSharkSslServCon.h 7038 2026-11-30 20:47:21Z wini $
+ *   $Id: HttpSharkSslServCon.h 7198 2026-12-16 14:29:00Z wini $
  *
  *   COPYRIGHT:  Real Time Logic LLC, 2004 - 2026
  *
@@ -282,6 +282,27 @@ SHARKSSL_API void HttpSharkSslServCon_destructor(HttpSharkSslServCon* o);
 
 SHARKSSL_API int HttpSharkSslServCon_bindExec(
    SoDispCon* con, SharkSsl* ssl,const char* alpn,const char* host,int port);
+
+/* The BAS Lua host uses the SharkSSL session-manager interface even
+   when an individual context has a zero-sized cache. */
+#define BA_TLS_CONTEXT_POLICY \
+   (SHARKSSL_ENABLE_PQC && SHARKSSL_ENABLE_SESSION_CACHE && !SHARKSSL_PQC_ONLY)
+
+#if BA_TLS_CONTEXT_POLICY && !defined(_DOXYGEN)
+/* Internal BAS attachment for a Lua-owned TLS context. It borrows the enclosing
+   userdata and owns the optional client session manager until TLS teardown. */
+typedef struct BaTlsPolicy
+{
+   SharkSslIntf super;
+   SharkSslIntf* manager;
+   U16 group; /* Client's first hybrid NamedGroup, zero for the configured order */
+   U8 pqc;    /* SharkSslCon_setPQCPolicy value, zero for native defaults */
+} BaTlsPolicy;
+
+/* Install once after construction, before sharing the context or starting I/O.
+   Storage must remain valid through SharkSsl_destructor. */
+void BaTlsPolicy_attach(BaTlsPolicy* policy, SharkSsl* ssl, U8 pqc, U16 group);
+#endif
 
 #ifdef BA_LIB
 /* Internal blocking-read retry. Deduct time spent waiting from the

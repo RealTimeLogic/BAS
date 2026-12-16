@@ -10,7 +10,7 @@
  ****************************************************************************
  *   PROGRAM MODULE
  *
- *   $Id: JEncoder.h 7038 2026-11-30 20:47:21Z wini $
+ *   $Id: JEncoder.h 7187 2026-12-14 19:56:47Z wini $
  *
  *   COPYRIGHT:  Real Time Logic LLC, 2006-2026
  *
@@ -141,7 +141,7 @@ typedef struct JEncoder
     rules. Use va_copy if the original list must be reused.
     @return Zero on success, -1 for a stored format/value or output error.
     Inspect getErr(); output may already be partially written.
- */ 
+ */
       int vFmtString(const char* fmt,va_list argList);
 
       /** Write a JSON boolean.

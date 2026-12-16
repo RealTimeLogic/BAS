@@ -10,7 +10,7 @@
  ****************************************************************************
  *   PROGRAM MODULE
  *
- *   $Id: SoDisp.c 7038 2026-11-30 20:47:21Z wini $
+ *   $Id: SoDisp.c 7202 2026-12-16 19:37:27Z wini $
  *
  *   COPYRIGHT:  Real Time Logic LLC, 2019 - 2026
  *
@@ -374,7 +374,7 @@ SoDisp_constructor(SoDisp* o, ThreadMutex* mutex)
    memset(o, 0, sizeof(SoDisp));
    o->mutex = mutex;
    DoubleList_constructor(&o->conList);
-   o->defaultPollDelay = o->pollDelay = 1000;
+   o->defaultPollDelay = o->pollDelay = BA_SODISP_POLL_DELAY;
    o->xFDSet = FreeRTOS_CreateSocketSet();
    o->doExit = FALSE;
 }
@@ -396,6 +396,18 @@ SoDisp_addConnection(SoDisp* o, SoDispCon* con)
 }
 
 
+#if BA_ENABLE_SODISP_WAKEUP && defined(BA_SODISP_USE_SIGNAL)
+/* Signal a private selector member. Never interrupt an application's read. */
+static void
+SoDisp_wake(SoDisp* o)
+{
+   if(o->timeoutO && FreeRTOS_SignalSocket(*(Socket_t*)o->timeoutO) == 0)
+      o->timeoutO = 0;
+}
+#else
+#define SoDisp_wake(o)
+#endif
+
 void
 SoDisp_activateRec(SoDisp* o, SoDispCon* con)
 {
@@ -403,8 +415,9 @@ SoDisp_activateRec(SoDisp* o, SoDispCon* con)
    SoDispCon_setRecEvActive(con);
    if( ! DoubleList_isInList(&o->conList, &con->dispatcherLink) )
       DoubleList_insertLast(&o->conList, &con->dispatcherLink);
-   con->httpSocket.selectBit |= 1;
+   con->httpSocket.selectBit |= eSELECT_READ;
    o->selectSet=TRUE;
+   SoDisp_wake(o);
 }
 
 
@@ -414,6 +427,7 @@ SoDisp_deactivateRec(SoDisp* o, SoDispCon* con)
    baAssert(SoDispCon_recEvActive(con));
    baAssert(DoubleLink_isLinked(&con->dispatcherLink));
    SoDispCon_setRecEvInactive(con);
+   con->httpSocket.selectBit &= (U8)~eSELECT_READ;
    if(con->httpSocket.xSocket != FREERTOS_INVALID_SOCKET)
       FreeRTOS_FD_CLR(con->httpSocket.xSocket, o->xFDSet, eSELECT_READ);
    if( ! SoDispCon_sendEvActive(con) )
@@ -435,8 +449,9 @@ SoDisp_activateSend(SoDisp* o, SoDispCon* con)
    SoDispCon_setSendEvActive(con);
    if( ! DoubleList_isInList(&o->conList, &con->dispatcherLink) )
       DoubleList_insertLast(&o->conList, &con->dispatcherLink);
-   con->httpSocket.selectBit |= 2;
+   con->httpSocket.selectBit |= eSELECT_WRITE;
    o->selectSet=TRUE;
+   SoDisp_wake(o);
 }
 
 
@@ -446,6 +461,7 @@ SoDisp_deactivateSend(SoDisp* o, SoDispCon* con)
    baAssert(SoDispCon_sendEvActive(con));
    baAssert(DoubleLink_isLinked(&con->dispatcherLink));
    SoDispCon_setSendEvInactive(con);
+   con->httpSocket.selectBit &= (U8)~eSELECT_WRITE;
    if(con->httpSocket.xSocket != FREERTOS_INVALID_SOCKET)
       FreeRTOS_FD_CLR(con->httpSocket.xSocket, o->xFDSet, eSELECT_WRITE);
    if( ! SoDispCon_recEvActive(con) )
@@ -475,45 +491,74 @@ SoDisp_run(SoDisp* o, S32 timeout)
    SoDispCon* con;
    TickType_t tmoTicks;
    BaseType_t status;
+   int haveSockets;
+#if BA_ENABLE_SODISP_WAKEUP && defined(BA_SODISP_USE_SIGNAL)
+   Socket_t wake = FREERTOS_INVALID_SOCKET;
+   if(timeout && o->xFDSet)
+   {
+      wake = FreeRTOS_socket(FREERTOS_AF_INET, FREERTOS_SOCK_DGRAM,
+                             FREERTOS_IPPROTO_UDP);
+      if(wake && wake != FREERTOS_INVALID_SOCKET)
+         FreeRTOS_FD_SET(wake, o->xFDSet, eSELECT_READ);
+      else
+         wake = FREERTOS_INVALID_SOCKET;
+   }
+#endif
    SoDisp_mutexSet(o);
    o->doExit = FALSE;
    if(timeout >= 0)
       tmoTicks = pdMS_TO_TICKS(timeout);
    else
+   {
       tmoTicks = pdMS_TO_TICKS(o->pollDelay);
+#if BA_ENABLE_SODISP_WAKEUP
+      if(!tmoTicks && o->pollDelay)
+         tmoTicks = 1;
+#endif
+   }
    do
    {
+      /* Build the set under the same lock used to move or remove sockets. */
+      haveSockets = !DoubleList_isEmpty(&o->conList);
+      if(o->selectSet)
+      {
+         DoubleListEnumerator_constructor(&o->iter, &o->conList);
+         curL = DoubleListEnumerator_getElement(&o->iter);
+         while(curL)
+         {
+            HttpSocket* s = &link2Con(curL)->httpSocket;
+            if(s->selectBit)
+            {
+               FreeRTOS_FD_SET(s->xSocket, o->xFDSet, s->selectBit);
+               s->selectBit = 0;
+            }
+            curL = DoubleListEnumerator_nextElement(&o->iter);
+         }
+         o->selectSet=FALSE;
+      }
+#if BA_ENABLE_SODISP_WAKEUP && defined(BA_SODISP_USE_SIGNAL)
+      if(wake != FREERTOS_INVALID_SOCKET)
+      {
+         haveSockets = TRUE;
+         o->timeoutO = &wake;
+      }
+#endif
       SoDisp_mutexRelease(o);
-      if(DoubleList_isEmpty(&o->conList))
+      if(haveSockets)
+         status = FreeRTOS_select(o->xFDSet, tmoTicks);
+      else
       {
          status = 0;
          vTaskDelay(tmoTicks);
       }
-      else
-      {
-         if(o->selectSet)
-         {
-            DoubleListEnumerator_constructor(&o->iter, &o->conList);
-            curL = DoubleListEnumerator_getElement(&o->iter);
-            while(curL)
-            {
-               HttpSocket* s;
-               s = &link2Con(curL)->httpSocket;
-               if(s->selectBit)
-               {
-                  if(s->selectBit & 1)
-                     FreeRTOS_FD_SET(s->xSocket, o->xFDSet, eSELECT_READ);
-                  if(s->selectBit & 2)
-                     FreeRTOS_FD_SET(s->xSocket, o->xFDSet, eSELECT_WRITE);
-                  s->selectBit=0;
-               }
-               curL = DoubleListEnumerator_nextElement(&o->iter);
-            }
-            o->selectSet=FALSE;
-         }
-         status = FreeRTOS_select(o->xFDSet, tmoTicks);
-      }
       SoDisp_mutexSet(o);
+#if BA_ENABLE_SODISP_WAKEUP && defined(BA_SODISP_USE_SIGNAL)
+      o->timeoutO = 0;
+      /* eSELECT_INTR belongs to the set. Rebuild before using the new
+         registrations. Simultaneous application events remain ready. */
+      if(status == eSELECT_INTR)
+         continue;
+#endif
 
       /*Check socket descriptors and execute if data.*/
       if(status)
@@ -536,9 +581,8 @@ SoDisp_run(SoDisp* o, S32 timeout)
                      SoDispCon_dispSendEvent(con);
                      executed=TRUE;
                   }
-                  if( SoDispCon_recEvActive(con) &&
-                      (xSocketBits & eSELECT_READ) &&
-                      o->curL == curL)
+                  if(o->curL == curL && (xSocketBits & eSELECT_READ) &&
+                     SoDispCon_recEvActive(con))
                   {
                      SoDispCon_setDispHasRecData(con);
                      SoDispCon_dispRecEvent(con);
@@ -546,7 +590,7 @@ SoDisp_run(SoDisp* o, S32 timeout)
                   }
                   if(!executed)
                   {
-                     if(xSocketBits & (eSELECT_EXCEPT | eSELECT_INTR))
+                     if(xSocketBits & eSELECT_EXCEPT)
                      {
                         HttpSocket_close(&con->httpSocket);
                         goto L_SockErr;
@@ -587,6 +631,13 @@ SoDisp_run(SoDisp* o, S32 timeout)
          }
       }
    } while( (timeout < 0 || status) && ! o->doExit );
+#if BA_ENABLE_SODISP_WAKEUP && defined(BA_SODISP_USE_SIGNAL)
+   if(wake != FREERTOS_INVALID_SOCKET)
+   {
+      FreeRTOS_FD_CLR(wake, o->xFDSet, eSELECT_READ);
+      FreeRTOS_closesocket(wake);
+   }
+#endif
    SoDisp_mutexRelease(o);
 }
 

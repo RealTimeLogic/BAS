@@ -10,7 +10,7 @@
  ****************************************************************************
  *   PROGRAM MODULE
  *
- *   $Id: BaSocketConfig.h 7038 2026-11-30 20:47:21Z wini $
+ *   $Id: BaSocketConfig.h 7202 2026-12-16 19:37:27Z wini $
  *
  *   COPYRIGHT:  Real Time Logic LLC, 2026
  *
@@ -67,6 +67,42 @@
 #endif
 #if (BA_ENABLE_UDP != 0) && (BA_ENABLE_UDP != 1)
 #error BA_ENABLE_UDP must be 0 or 1
+#endif
+
+/* Interrupt a blocked dispatcher when a worker enables a socket event.
+   HttpCfg.h selects the notification mechanism. Native queue ports keep
+   their own signaling. Ports without a notifier use a bounded idle wait. */
+#ifndef BA_ENABLE_SODISP_WAKEUP
+#define BA_ENABLE_SODISP_WAKEUP 1
+#endif
+#if BA_ENABLE_SODISP_WAKEUP != 0 && BA_ENABLE_SODISP_WAKEUP != 1
+#error BA_ENABLE_SODISP_WAKEUP must be 0 or 1
+#endif
+
+#if BA_ENABLE_SODISP_WAKEUP && (defined(BA_SODISP_USE_PIPE) + \
+    defined(BA_SODISP_USE_EVENTFD) + defined(BA_SODISP_USE_UDP) + \
+    defined(BA_SODISP_USE_SIGNAL) > 1)
+#error Select only one SoDisp wakeup mechanism
+#endif
+
+#if BA_ENABLE_SODISP_WAKEUP && (defined(BA_SODISP_USE_PIPE) || \
+    defined(BA_SODISP_USE_EVENTFD) || defined(BA_SODISP_USE_UDP))
+#define BA_SODISP_WAKE_FD 1
+#else
+#define BA_SODISP_WAKE_FD 0
+#endif
+
+/* Milliseconds for ports that poll in run(-1). An explicit nonnegative
+   timeout is still controlled by the caller. */
+#ifndef BA_SODISP_POLL_DELAY
+#if BA_ENABLE_SODISP_WAKEUP && !BA_SODISP_WAKE_FD && !defined(BA_SODISP_USE_SIGNAL)
+#define BA_SODISP_POLL_DELAY 50
+#else
+#define BA_SODISP_POLL_DELAY 1000
+#endif
+#endif
+#if BA_SODISP_POLL_DELAY < 1 || BA_SODISP_POLL_DELAY > 2147483647
+#error BA_SODISP_POLL_DELAY must be a positive signed millisecond count
 #endif
 
 #ifndef BA_ENABLE_IPV6

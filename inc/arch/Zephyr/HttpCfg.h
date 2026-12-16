@@ -10,7 +10,7 @@
  ****************************************************************************
  *   PROGRAM MODULE
  *
- *   $Id: HttpCfg.h 7062 2026-12-02 18:27:38Z wini $
+ *   $Id: HttpCfg.h 7202 2026-12-16 19:37:27Z wini $
  *
  *   COPYRIGHT:  Real Time Logic LLC, 2022 - 2026
  *
@@ -175,6 +175,15 @@ void HttpSockaddr_gethostbynameF(
 /* Include the default HttpSocket functions */
 #define HttpSocket_send HttpSocket_sendZephyr
 #define HttpSocket_waitRead HttpSocket_waitReadZephyr
+#if defined(CONFIG_EVENTFD)
+#include <unistd.h>
+#define BA_SODISP_USE_EVENTFD
+#elif defined(CONFIG_NET_LOOPBACK) && defined(CONFIG_NET_IPV4) && defined(CONFIG_NET_UDP)
+#define BA_SODISP_USE_UDP
+#endif
+#ifdef ZSOCK_FD_SETSIZE
+#define BA_SODISP_FD_LIMIT ZSOCK_FD_SETSIZE
+#endif
 #include <gBsdDspO.h>
 #include <gBsdSock.h>
 

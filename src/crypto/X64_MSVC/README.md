@@ -12,7 +12,7 @@
  ***************************************************************************
    PROGRAM MODULE
 
-   $Id: README.md 6957 2026-11-27 09:45:50Z gianluca $
+   $Id: README.md 7195 2026-12-15 01:44:42Z wini $
 
    COPYRIGHT:  Real Time Logic LLC, 2026
 
@@ -36,10 +36,13 @@
  ***************************************************************************
 -->
 
-Use this backend to add processor-specific cryptography to a 64-bit
-SharkSSL application built with MSVC. Select AES, ChaCha20-Poly1305,
-SHA-2, SHA-3/SHAKE, X25519, P-256/P-384 field arithmetic or BigInt assembly
-while retaining the normal SharkSSL APIs.
+For 64-bit builds with MSVC, you can select assembly routines for AES,
+ChaCha20-Poly1305, SHA-2, SHA-3/SHAKE, X25519, P-256 and P-384 field
+arithmetic, and BigInt operations. Your application keeps the same SharkSSL
+API.
+
+See \ref shark_basics_crypto for encryption, hashes, key exchange and
+signatures. For the arithmetic and build terms in the tables, see \ref shark_accel_terms.
 
 ## Requirements
 
@@ -65,6 +68,7 @@ Include each shared CPU-feature probe only once.
 | ChaCha20 | `SHARKSSL_OPTIMIZED_CHACHA_ASM` | `SharkSslCrypto_X64_AVX2.asm`, `SharkSslCrypto_X64_CPUID.c` |
 | Poly1305 | `SHARKSSL_OPTIMIZED_POLY1305_ASM` | `SharkSslCrypto_X64_Poly1305.asm`, `SharkSslCrypto_X64_CPUID.c` |
 | SHA-3 and SHAKE for ML-KEM and ML-DSA | `SHARKSSL_OPTIMIZED_KECCAK_ASM` | `SharkSslKeccak_X64.asm` |
+| ML-KEM polynomial operations and sampling | `SHARKSSL_OPTIMIZED_MLKEM_ASM` | `SharkSslMLKEM_X64.asm`, `SharkSslCrypto_X64_CPUID.c` |
 | ML-DSA transforms and matrix multiplication | `SHARKSSL_OPTIMIZED_MLDSA_ASM` | `SharkSslMLDSA_X64.asm`, `SharkSslCrypto_X64_CPUID.c` |
 | SHA-256 | `SHARKSSL_OPTIMIZED_SHA256_ASM` | `SharkSslSha256_X64.asm` |
 | X25519 | `SHARKSSL_X25519_ASM_HOOK` | `SharkSslX25519_X64.asm`, `SharkSslX25519_X64_Adapter.c` |
@@ -81,12 +85,18 @@ parallel with SHAKE128. It multiplies each row as it is generated.
 CPUs without usable AVX2 run the portable C implementation.
 Add `src/crypto` to the MASM include path for `SharkSslMLDSA_X64.inc`.
 
-The Keccak kernel uses baseline x64 integer instructions for all 24 rounds
-and SSE2 to clear its 200-byte scratch space. Set the switch to 0 for the
-C permutation. Add `src/crypto` to the MASM include path for
-`SharkSslKeccak_X64.inc`. For post-quantum cryptography, enable
-`SHARKSSL_ENABLE_PQC=1`. This port accelerates Keccak for SHA-3/SHAKE;
-ML-KEM polynomial arithmetic uses the C implementation.
+For ML-KEM, enable `SHARKSSL_USE_MLKEM=1` and `SHARKSSL_OPTIMIZED_MLKEM_ASM=1`.
+The AVX2 backend accelerates the forward and inverse transforms, polynomial
+products and accumulation, public matrix expansion and noise sampling for
+eta = 2. ML-KEM and ML-DSA share `SharkSslKeccak4_X64.h` for parallel SHAKE128.
+Add `src/crypto` to the MASM include path for `SharkSslMLKEM_X64.inc`.
+
+The single-state Keccak permutation checks for BMI1 and BMI2 at runtime.
+It uses `ANDN` and `RORX` when both are available and baseline x64 integer
+instructions otherwise. Both paths use SSE2 to clear the 200-byte scratch
+space. Set `SHARKSSL_OPTIMIZED_KECCAK_ASM=0` for the C permutation.
+Add `src/crypto` to the MASM include path for `SharkSslKeccak_X64.inc`.
+For post-quantum key exchange in TLS, enable `SHARKSSL_ENABLE_PQC=1`.
 
 The X25519 adapter needs `src`, `inc` and the selected target configuration
 directory on its include path. Compile C adapters with the same SharkSSL
@@ -138,6 +148,25 @@ Set `SHARKSSL_USE_ECC`, `SHARKSSL_ECC_USE_CURVE25519` and
 `SHARKSSL_X25519_ASM_HOOK` instead. Use the public key-exchange API, which
 retains scalar clamping and zero-secret rejection.
 
+With `SHARKSSL_X25519_ASM_HOOK=1`, select the table for the base point
+`u = 9` with `SHARKSSL_X25519_FIXED_BASE`.
+
+| Value | Public key calculation | Table |
+|---|---|---:|
+| 0 | Montgomery ladder | None |
+| 1 | Edwards comb, four columns | 6 KiB |
+| 2 (default) | Edwards comb, six columns | 18 KiB |
+
+The adapter includes the selected table from `../SharkSslX25519_X64.h`.
+Keep this header with the sources. The comb reads every entry in each
+column. Other input points use the ladder. Without AVX2 or OS support
+for XMM and YMM state the ladder also handles the base point.
+
+For `SharkSSLPSA.vcxproj` use `/p:SharkSslX25519FixedBase=0` with
+`DebugAsm` or `ReleaseAsm` on x64. For a separate build pass
+`/DSHARKSSL_X25519_FIXED_BASE=0` to both `cl` and `ml64` to omit the
+table and comb code.
+
 ### BigInt and prime-field arithmetic
 
 `SHARKSSL_OPTIMIZED_BIGINT_ASM=1` selects `SharkSslBigInt_X64.asm` for
@@ -163,7 +192,10 @@ fallback.
 | ChaCha20 and Poly1305 | AVX2 plus operating-system XMM/YMM state support | C |
 | SHA-256 | SHA instructions, SSSE3 and SSE2 | C SHA-256 |
 | VAES AES-GCM | VAES, VPCLMULQDQ, AVX2 and the AES-NI GCM capabilities | AES-NI GCM, then C |
-| X25519 | BMI2 and ADX | C X25519 |
+| Single-state Keccak | BMI1 and BMI2 | Baseline x64 assembly |
+| ML-KEM and ML-DSA polynomial operations | AVX2 and operating-system XMM/YMM support | C |
+| X25519 fixed base | BMI2, ADX and AVX2 with OS support for XMM/YMM | X25519 ladder |
+| X25519 ladder | BMI2 and ADX | C X25519 |
 | SHA-384/SHA-512, P-256/P-384 field operations | BMI2 | Corresponding C implementation |
 
 AVX2 selection checks AVX, OSXSAVE and enabled XMM/YMM state before using

@@ -10,7 +10,7 @@
  ****************************************************************************
  *   PROGRAM MODULE
  *
- *   $Id: SharkSslPSAConsumerCurves.h 7039 2026-11-30 20:47:43Z wini $
+ *   $Id: SharkSslPSAConsumerCurves.h 7195 2026-12-15 01:44:42Z wini $
  *
  *   COPYRIGHT:  Real Time Logic LLC, 2010 - 2026
  *
@@ -37,8 +37,8 @@
 #define SHARKSSL_PSA_CONSUMER_CURVES_H
 
 /**
- * Application-only curve IDs for PSA standalone APIs. These values are
- * local to SharkSSL and must not be sent as TLS NamedGroup values.
+ * These curve IDs belong to SharkSSL's standalone PSA APIs. Never send them
+ * as TLS NamedGroup values.
  */
 #define SHARKSSL_PSA_CURVE_ID_SECP224R1        0x8001
 #define SHARKSSL_PSA_CURVE_ID_BRAINPOOLP224R1  0x8002

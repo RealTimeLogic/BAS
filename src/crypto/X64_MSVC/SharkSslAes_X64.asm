@@ -10,7 +10,7 @@
 ;****************************************************************************
 ;*   PROGRAM MODULE
 ;*
-;*   $Id: SharkSslAes_X64.asm 6818 2026-11-08 21:18:02Z gianluca $
+;*   $Id: SharkSslAes_X64.asm 7164 2026-12-12 22:14:05Z gianluca $
 ;*
 ;*   COPYRIGHT:  Real Time Logic LLC, 2026
 ;*
@@ -134,10 +134,10 @@ ENDM
 
 ; rdx = in, r8 = out, r9 = blocks
 AES_ECB MACRO op, last
-    LOCAL four, one, done
-four:
+    LOCAL ecb_four, ecb_one, ecb_done
+ecb_four:
     cmp r9, 4
-    jb one
+    jb ecb_one
     movdqu xmm0, XMMWORD PTR [rdx]
     movdqu xmm1, XMMWORD PTR [rdx+16]
     movdqu xmm2, XMMWORD PTR [rdx+32]
@@ -150,18 +150,18 @@ four:
     add rdx, 64
     add r8, 64
     sub r9, 4
-    jmp four
-one:
+    jmp ecb_four
+ecb_one:
     test r9, r9
-    jz done
+    jz ecb_done
     movdqu xmm0, XMMWORD PTR [rdx]
     AES_ROUNDS1 op, last
     movdqu XMMWORD PTR [r8], xmm0
     add rdx, 16
     add r8, 16
     dec r9
-    jmp one
-done:
+    jmp ecb_one
+ecb_done:
     AES_CLEAR
 ENDM
 

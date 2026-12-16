@@ -10,7 +10,7 @@
  ****************************************************************************
  *   PROGRAM MODULE
  *
- *   $Id: SoDisp.c 7038 2026-11-30 20:47:21Z wini $
+ *   $Id: SoDisp.c 7202 2026-12-16 19:37:27Z wini $
  *
  *   COPYRIGHT:  Real Time Logic LLC, 2002 - 2026
  *
@@ -209,7 +209,7 @@ SoDisp_constructor(SoDisp* o, ThreadMutex* mutex)
    o->mutex = mutex;
    DoubleList_constructor(&o->conList);
    DoubleList_constructor(&o->pendingList);
-   o->defaultPollDelay = o->pollDelay = 1000;
+   o->defaultPollDelay = o->pollDelay = BA_SODISP_POLL_DELAY;
    o->doExit = FALSE;
 }
 
@@ -354,14 +354,22 @@ SoDisp_run(SoDisp* o, S32 timeout)
                curL = o->curL;
          }
       }
-      ttmo = baMsTime2TxTicks(timeout >= 0 ? timeout :  o->pollDelay);
+      ttmo = baMsTime2TxTicks(timeout >= 0 ? timeout : o->pollDelay);
+#if BA_ENABLE_SODISP_WAKEUP
+      if(timeout < 0 && !ttmo && o->pollDelay)
+         ttmo = 1;
+#endif
       SoDisp_mutexRelease(o);
       if(highSockDesc)
          descriptors = NU_Select(highSockDesc+1, &recSet, &sendSet, 0, ttmo);
       else
       {
          descriptors=0;
+#if BA_ENABLE_SODISP_WAKEUP
+         NU_Sleep(timeout < 0 ? ttmo : baMsTime2TxTicks(o->pollDelay));
+#else
          Thread_sleep(o->pollDelay);
+#endif
       }
       SoDisp_mutexSet(o);
 

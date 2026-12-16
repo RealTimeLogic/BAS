@@ -11,7 +11,7 @@
  ****************************************************************************
  *   PROGRAM MODULE
  *
- *   $Id: SharkSslX25519_X64.S 6818 2026-11-08 21:18:02Z gianluca $
+ *   $Id: SharkSslX25519_X64.S 7194 2026-12-14 22:13:30Z gianluca $
  *
  *   COPYRIGHT:  Real Time Logic LLC, 2010 - 2026
  *
@@ -95,11 +95,54 @@ sharkssl_x25519_adx_available:
     ret
 .cfi_endproc
 .size sharkssl_x25519_adx_available, .-sharkssl_x25519_adx_available
+/* The high word is at most 121666, including the scale operation. */
+/* If adding 38*hi overflows, the residue is below 38*121666. */
+/* Adding the last 38 cannot carry out of the low word. */
+.macro FIELD_FOLD hi
+    imul rbx, \hi, 38
+    add r8, rbx
+    adc r9, 0
+    adc r10, 0
+    adc r11, 0
+    sbb rax, rax
+    and eax, 38
+    add r8, rax
+    mov QWORD PTR [rdi+0], r8
+    mov QWORD PTR [rdi+8], r9
+    mov QWORD PTR [rdi+16], r10
+    mov QWORD PTR [rdi+24], r11
+.endm
+
+/* Reduce the 512-bit product in R8..R15 modulo 2p. */
+.macro FIELD_REDUCE
+    mov edx, 38
+    xor ebp, ebp
+    mulx rax, rcx, r12
+    xor r12d, r12d
+    adcx r8, rcx
+    adox r9, rax
+    mulx rax, rcx, r13
+    adcx r9, rcx
+    adox r10, rax
+    mulx rax, rcx, r14
+    adcx r10, rcx
+    adox r11, rax
+    mulx rax, rcx, r15
+    adcx r11, rcx
+    adox r12, rax
+    adcx r12, rbp
+    FIELD_FOLD r12
+.endm
+
 /* Regular row-wise multiply: low halves carry through CF, high halves through OF. */
 .macro FIELD_MUL
     mov rdi, rcx
     mov rsi, rdx
     mov rbx, r8
+    FIELD_PRODUCT
+.endm
+
+.macro FIELD_PRODUCT
     /* Seed the first product row directly. Only CF is needed for this row. */
     mov rdx, QWORD PTR [rsi]
     xor ebp, ebp
@@ -113,7 +156,6 @@ sharkssl_x25519_adx_available:
     adcx r12, rbp
     xor r13d, r13d
     mov rdx, QWORD PTR [rsi+8]
-    xor ebp, ebp
     mulx rax, rcx, QWORD PTR [rbx+0]
     adcx r9, rcx
     adox r10, rax
@@ -129,7 +171,6 @@ sharkssl_x25519_adx_available:
     adcx r13, rbp
     xor r14d, r14d
     mov rdx, QWORD PTR [rsi+16]
-    xor ebp, ebp
     mulx rax, rcx, QWORD PTR [rbx+0]
     adcx r10, rcx
     adox r11, rax
@@ -145,7 +186,6 @@ sharkssl_x25519_adx_available:
     adcx r14, rbp
     xor r15d, r15d
     mov rdx, QWORD PTR [rsi+24]
-    xor ebp, ebp
     mulx rax, rcx, QWORD PTR [rbx+0]
     adcx r11, rcx
     adox r12, rax
@@ -159,121 +199,86 @@ sharkssl_x25519_adx_available:
     adcx r14, rcx
     adox r15, rax
     adcx r15, rbp
-    mov edx, 38
-    xor ebp, ebp
-    mulx rax, rcx, r12
-    xor r12d, r12d
-    adcx r8, rcx
-    adox r9, rax
-    mulx rax, rcx, r13
-    adcx r9, rcx
-    adox r10, rax
-    mulx rax, rcx, r14
-    adcx r10, rcx
-    adox r11, rax
-    mulx rax, rcx, r15
-    adcx r11, rcx
-    adox r12, rax
-    adcx r12, rbp
-    mov rbx, r12
-    imul rbx, rbx, 38
-    add r8, rbx
-    adc r9, 0
-    adc r10, 0
-    adc r11, 0
-    sbb rax, rax
-    and eax, 38
-    add r8, rax
-    adc r9, 0
-    adc r10, 0
-    adc r11, 0
-    mov QWORD PTR [rdi+0], r8
-    mov QWORD PTR [rdi+8], r9
-    mov QWORD PTR [rdi+16], r10
-    mov QWORD PTR [rdi+24], r11
+    FIELD_REDUCE
 .endm
 /* Six off-diagonal terms, doubled, plus the four diagonal squares. */
-.macro FIELD_SQ
-    mov rdi, rcx
-    mov rsi, rdx
+/* R8, RBX, RSI and R15 hold the limbs from low to high. */
+.macro FIELD_SQ_REG
     /* Cross-products start in word 1; seed their first row without zeros. */
-    mov rdx, QWORD PTR [rsi]
+    mov rdx, r8
     xor ebp, ebp
-    mulx r10, r9, QWORD PTR [rsi+8]
-    mulx r11, rax, QWORD PTR [rsi+16]
+    mulx r10, r9, rbx
+    mulx r11, rax, rsi
     adcx r10, rax
-    mulx r12, rax, QWORD PTR [rsi+24]
+    mulx r12, rax, r15
     adcx r11, rax
     adcx r12, rbp
     xor r13d, r13d
-    mov rdx, QWORD PTR [rsi+8]
-    mulx rax, rcx, QWORD PTR [rsi+16]
+    mov rdx, rbx
+    mulx rax, rcx, rsi
     adcx r11, rcx
     adox r12, rax
-    mulx rax, rcx, QWORD PTR [rsi+24]
+    mulx rax, rcx, r15
     adcx r12, rcx
     adox r13, rax
     adcx r13, rbp
-    mov rdx, QWORD PTR [rsi+16]
-    mulx r14, rax, QWORD PTR [rsi+24]
+    mov rdx, rsi
+    mulx r14, rax, r15
     add r13, rax
     adc r14, 0
     /* CF doubles cross-products while OF adds the four diagonal squares. */
-    xor r15d, r15d
-    mov rdx, QWORD PTR [rsi]
+    xor ebp, ebp
+    mov rdx, r8
     mulx rax, r8, rdx
     adcx r9, r9
     adox r9, rax
-    mov rdx, QWORD PTR [rsi+8]
+    mov rdx, rbx
     mulx rax, rcx, rdx
     adcx r10, r10
     adox r10, rcx
     adcx r11, r11
     adox r11, rax
-    mov rdx, QWORD PTR [rsi+16]
+    mov rdx, rsi
     mulx rax, rcx, rdx
     adcx r12, r12
     adox r12, rcx
     adcx r13, r13
     adox r13, rax
-    mov rdx, QWORD PTR [rsi+24]
+    mov rdx, r15
+    mov r15, rbp
     mulx rax, rcx, rdx
     adcx r14, r14
     adox r14, rcx
     adcx r15, r15
     adox r15, rax
-    mov edx, 38
-    xor ebp, ebp
-    mulx rax, rcx, r12
-    xor r12d, r12d
-    adcx r8, rcx
-    adox r9, rax
-    mulx rax, rcx, r13
-    adcx r9, rcx
-    adox r10, rax
-    mulx rax, rcx, r14
-    adcx r10, rcx
-    adox r11, rax
-    mulx rax, rcx, r15
-    adcx r11, rcx
-    adox r12, rax
-    adcx r12, rbp
-    mov rbx, r12
-    imul rbx, rbx, 38
-    add r8, rbx
-    adc r9, 0
-    adc r10, 0
-    adc r11, 0
-    sbb rax, rax
-    and eax, 38
-    add r8, rax
-    adc r9, 0
-    adc r10, 0
-    adc r11, 0
-    mov QWORD PTR [rdi+0], r8
-    mov QWORD PTR [rdi+8], r9
-    mov QWORD PTR [rdi+16], r10
-    mov QWORD PTR [rdi+24], r11
+    FIELD_REDUCE
+.endm
+.macro FIELD_SQ
+    mov rdi, rcx
+    mov r8, QWORD PTR [rdx+0]
+    mov rbx, QWORD PTR [rdx+8]
+    mov rsi, QWORD PTR [rdx+16]
+    mov r15, QWORD PTR [rdx+24]
+    FIELD_SQ_REG
+.endm
+
+/* Read both operands at fixed offsets. Select b if ZF is clear. */
+.macro FIELD_SELECT a,b
+    mov r8, QWORD PTR [rsp+\a+0]
+    cmovne r8, QWORD PTR [rsp+\b+0]
+    mov rbx, QWORD PTR [rsp+\a+8]
+    cmovne rbx, QWORD PTR [rsp+\b+8]
+    mov rsi, QWORD PTR [rsp+\a+16]
+    cmovne rsi, QWORD PTR [rsp+\b+16]
+    mov r15, QWORD PTR [rsp+\a+24]
+    cmovne r15, QWORD PTR [rsp+\b+24]
+.endm
+
+.macro FIELD_SELECT_SQ dst,a,b
+    cmp DWORD PTR [rsp+284], 0
+    FIELD_SELECT \a, \b
+    lea rdi, [rsp+\dst]
+    FIELD_SQ_REG
 .endm
 .macro FIELD_SCALE
     mov rdi, rcx
@@ -287,21 +292,7 @@ sharkssl_x25519_adx_available:
     mulx rbx, rax, QWORD PTR [rsi+24]
     adc r11, rax
     adc rbx, 0
-    imul rbx, rbx, 38
-    add r8, rbx
-    adc r9, 0
-    adc r10, 0
-    adc r11, 0
-    sbb rax, rax
-    and eax, 38
-    add r8, rax
-    adc r9, 0
-    adc r10, 0
-    adc r11, 0
-    mov QWORD PTR [rdi], r8
-    mov QWORD PTR [rdi+8], r9
-    mov QWORD PTR [rdi+16], r10
-    mov QWORD PTR [rdi+24], r11
+    FIELD_FOLD rbx
 .endm
 /* Modulo 2p: replace a carry out of bit 255 by +38, twice for the boundary. */
 .macro FIELD_ADD
@@ -323,9 +314,6 @@ sharkssl_x25519_adx_available:
     sbb rax, rax
     and eax, 38
     add r9, rax
-    adc r10, 0
-    adc r11, 0
-    adc r8, 0
     mov QWORD PTR [rcx+0], r9
     mov QWORD PTR [rcx+8], r10
     mov QWORD PTR [rcx+16], r11
@@ -348,12 +336,10 @@ sharkssl_x25519_adx_available:
     sbb r10, 0
     sbb r11, 0
     sbb r8, 0
+    /* A second borrow leaves at least 2^64-38 in the low word. */
     sbb rax, rax
     and eax, 38
     sub r9, rax
-    sbb r10, 0
-    sbb r11, 0
-    sbb r8, 0
     mov QWORD PTR [rcx+0], r9
     mov QWORD PTR [rcx+8], r10
     mov QWORD PTR [rcx+16], r11
@@ -733,6 +719,54 @@ sharkssl_x25519_inv4_adx:
 .cfi_endproc
 .size .Lsharkssl_x25519_inv4_adx, .-.Lsharkssl_x25519_inv4_adx
 
+.macro FIELD_RESULT outptr
+    lea rcx, [rsp+96]
+    lea rdx, [rsp+96]
+    call .Lsharkssl_x25519_inv4_adx
+    mov rcx, QWORD PTR [rsp+\outptr]
+    lea rdx, [rsp+64]
+    lea r8, [rsp+96]
+    FIELD_MUL
+    mov rcx, QWORD PTR [rsp+\outptr]
+    mov r9, QWORD PTR [rcx+0]
+    mov r10, QWORD PTR [rcx+8]
+    mov r11, QWORD PTR [rcx+16]
+    mov r8, QWORD PTR [rcx+24]
+    mov rax, r8
+    shr rax, 63
+    btr r8, 63
+    imul rax, rax, 19
+    add r9, rax
+    adc r10, 0
+    adc r11, 0
+    adc r8, 0
+    mov rax, r8
+    shr rax, 63
+    btr r8, 63
+    imul rax, rax, 19
+    add r9, rax
+    adc r10, 0
+    adc r11, 0
+    adc r8, 0
+    mov QWORD PTR [rcx+0], r9
+    mov QWORD PTR [rcx+8], r10
+    mov QWORD PTR [rcx+16], r11
+    mov QWORD PTR [rcx+24], r8
+    add r9, 19
+    adc r10, 0
+    adc r11, 0
+    adc r8, 0
+    btr r8, 63
+    cmovnc r9, QWORD PTR [rcx+0]
+    cmovnc r10, QWORD PTR [rcx+8]
+    cmovnc r11, QWORD PTR [rcx+16]
+    cmovnc r8, QWORD PTR [rcx+24]
+    mov QWORD PTR [rcx+0], r9
+    mov QWORD PTR [rcx+8], r10
+    mov QWORD PTR [rcx+16], r11
+    mov QWORD PTR [rcx+24], r8
+.endm
+
 /* void sharkssl_x25519_adx(U8 out[32], const U8 scalar[32], const U8 u[32]) */
 /* Scalar bytes are little-endian and unclamped. */
 .globl sharkssl_x25519_adx
@@ -851,58 +885,17 @@ sharkssl_x25519_adx:
     mov DWORD PTR [rsp+272], 255
     mov DWORD PTR [rsp+280], 0
 .Lladder_loop:
-    mov eax, DWORD PTR [rsp+272]
-    shr eax, 3
-    mov rdx, QWORD PTR [rsp+264]
-    movzx eax, BYTE PTR [rdx+rax]
+    /* The public index selects a word. SHRX uses the low six index bits. */
     mov ecx, DWORD PTR [rsp+272]
-    and ecx, 7
-    shr eax, cl
+    mov eax, ecx
+    shr eax, 6
+    mov rdx, QWORD PTR [rsp+264]
+    shrx rax, QWORD PTR [rdx+rax*8], rcx
     and eax, 1
     mov edx, eax
     xor eax, DWORD PTR [rsp+280]
     mov DWORD PTR [rsp+280], edx
-    neg rax
-    mov rdx, QWORD PTR [rsp+64]
-    xor rdx, QWORD PTR [rsp+128]
-    and rdx, rax
-    xor QWORD PTR [rsp+64], rdx
-    xor QWORD PTR [rsp+128], rdx
-    mov rdx, QWORD PTR [rsp+72]
-    xor rdx, QWORD PTR [rsp+136]
-    and rdx, rax
-    xor QWORD PTR [rsp+72], rdx
-    xor QWORD PTR [rsp+136], rdx
-    mov rdx, QWORD PTR [rsp+80]
-    xor rdx, QWORD PTR [rsp+144]
-    and rdx, rax
-    xor QWORD PTR [rsp+80], rdx
-    xor QWORD PTR [rsp+144], rdx
-    mov rdx, QWORD PTR [rsp+88]
-    xor rdx, QWORD PTR [rsp+152]
-    and rdx, rax
-    xor QWORD PTR [rsp+88], rdx
-    xor QWORD PTR [rsp+152], rdx
-    mov rdx, QWORD PTR [rsp+96]
-    xor rdx, QWORD PTR [rsp+160]
-    and rdx, rax
-    xor QWORD PTR [rsp+96], rdx
-    xor QWORD PTR [rsp+160], rdx
-    mov rdx, QWORD PTR [rsp+104]
-    xor rdx, QWORD PTR [rsp+168]
-    and rdx, rax
-    xor QWORD PTR [rsp+104], rdx
-    xor QWORD PTR [rsp+168], rdx
-    mov rdx, QWORD PTR [rsp+112]
-    xor rdx, QWORD PTR [rsp+176]
-    and rdx, rax
-    xor QWORD PTR [rsp+112], rdx
-    xor QWORD PTR [rsp+176], rdx
-    mov rdx, QWORD PTR [rsp+120]
-    xor rdx, QWORD PTR [rsp+184]
-    and rdx, rax
-    xor QWORD PTR [rsp+120], rdx
-    xor QWORD PTR [rsp+184], rdx
+    mov DWORD PTR [rsp+284], eax
     lea rcx, [rsp+192]
     lea rdx, [rsp+128]
     lea r8, [rsp+160]
@@ -923,24 +916,23 @@ sharkssl_x25519_adx:
     lea rdx, [rsp+192]
     lea r8, [rsp+64]
     FIELD_MUL
-    lea rcx, [rsp+96]
+    lea rcx, [rsp+128]
     lea rdx, [rsp+96]
     lea r8, [rsp+224]
     FIELD_MUL
-    lea rcx, [rsp+192]
-    lea rdx, [rsp+224]
-    FIELD_SQ
-    lea rcx, [rsp+224]
-    lea rdx, [rsp+64]
-    FIELD_SQ
-    lea rcx, [rsp+128]
-    lea rdx, [rsp+160]
-    lea r8, [rsp+96]
-    FIELD_ADD
+    /* Exchanging the points swaps DA and CB. The sum and the square */
+    /* of the difference are unchanged. Only doubling needs the selected */
+    /* X-Z and X+Z. The swap bit is the XOR of consecutive scalar bits. */
+    FIELD_SELECT_SQ 192, 224, 192
+    FIELD_SELECT_SQ 224, 64, 96
     lea rcx, [rsp+96]
     lea rdx, [rsp+160]
-    lea r8, [rsp+96]
+    lea r8, [rsp+128]
     FIELD_SUB
+    lea rcx, [rsp+128]
+    lea rdx, [rsp+160]
+    lea r8, [rsp+128]
+    FIELD_ADD
     lea rcx, [rsp+64]
     lea rdx, [rsp+224]
     lea r8, [rsp+192]
@@ -972,94 +964,19 @@ sharkssl_x25519_adx:
     FIELD_MUL
     dec DWORD PTR [rsp+272]
     jns .Lladder_loop
-    mov eax, DWORD PTR [rsp+280]
-    neg rax
-    mov rdx, QWORD PTR [rsp+64]
-    xor rdx, QWORD PTR [rsp+128]
-    and rdx, rax
-    xor QWORD PTR [rsp+64], rdx
-    xor QWORD PTR [rsp+128], rdx
-    mov rdx, QWORD PTR [rsp+72]
-    xor rdx, QWORD PTR [rsp+136]
-    and rdx, rax
-    xor QWORD PTR [rsp+72], rdx
-    xor QWORD PTR [rsp+136], rdx
-    mov rdx, QWORD PTR [rsp+80]
-    xor rdx, QWORD PTR [rsp+144]
-    and rdx, rax
-    xor QWORD PTR [rsp+80], rdx
-    xor QWORD PTR [rsp+144], rdx
-    mov rdx, QWORD PTR [rsp+88]
-    xor rdx, QWORD PTR [rsp+152]
-    and rdx, rax
-    xor QWORD PTR [rsp+88], rdx
-    xor QWORD PTR [rsp+152], rdx
-    mov rdx, QWORD PTR [rsp+96]
-    xor rdx, QWORD PTR [rsp+160]
-    and rdx, rax
-    xor QWORD PTR [rsp+96], rdx
-    xor QWORD PTR [rsp+160], rdx
-    mov rdx, QWORD PTR [rsp+104]
-    xor rdx, QWORD PTR [rsp+168]
-    and rdx, rax
-    xor QWORD PTR [rsp+104], rdx
-    xor QWORD PTR [rsp+168], rdx
-    mov rdx, QWORD PTR [rsp+112]
-    xor rdx, QWORD PTR [rsp+176]
-    and rdx, rax
-    xor QWORD PTR [rsp+112], rdx
-    xor QWORD PTR [rsp+176], rdx
-    mov rdx, QWORD PTR [rsp+120]
-    xor rdx, QWORD PTR [rsp+184]
-    and rdx, rax
-    xor QWORD PTR [rsp+120], rdx
-    xor QWORD PTR [rsp+184], rdx
-    lea rcx, [rsp+96]
-    lea rdx, [rsp+96]
-    call .Lsharkssl_x25519_inv4_adx
-    mov rcx, QWORD PTR [rsp+256]
-    lea rdx, [rsp+64]
-    lea r8, [rsp+96]
-    FIELD_MUL
-    mov rcx, QWORD PTR [rsp+256]
-    mov r9, QWORD PTR [rcx+0]
-    mov r10, QWORD PTR [rcx+8]
-    mov r11, QWORD PTR [rcx+16]
-    mov r8, QWORD PTR [rcx+24]
-    mov rax, r8
-    shr rax, 63
-    btr r8, 63
-    imul rax, rax, 19
-    add r9, rax
-    adc r10, 0
-    adc r11, 0
-    adc r8, 0
-    mov rax, r8
-    shr rax, 63
-    btr r8, 63
-    imul rax, rax, 19
-    add r9, rax
-    adc r10, 0
-    adc r11, 0
-    adc r8, 0
-    mov QWORD PTR [rcx+0], r9
-    mov QWORD PTR [rcx+8], r10
-    mov QWORD PTR [rcx+16], r11
-    mov QWORD PTR [rcx+24], r8
-    add r9, 19
-    adc r10, 0
-    adc r11, 0
-    adc r8, 0
-    btr r8, 63
-    cmovnc r9, QWORD PTR [rcx+0]
-    cmovnc r10, QWORD PTR [rcx+8]
-    cmovnc r11, QWORD PTR [rcx+16]
-    cmovnc r8, QWORD PTR [rcx+24]
-    mov QWORD PTR [rcx+0], r9
-    mov QWORD PTR [rcx+8], r10
-    mov QWORD PTR [rcx+16], r11
-    mov QWORD PTR [rcx+24], r8
-    xor eax, eax
+    /* Only the selected point is needed after the last bit. */
+    cmp DWORD PTR [rsp+280], 0
+    FIELD_SELECT 64, 128
+    mov QWORD PTR [rsp+64], r8
+    mov QWORD PTR [rsp+72], rbx
+    mov QWORD PTR [rsp+80], rsi
+    mov QWORD PTR [rsp+88], r15
+    FIELD_SELECT 96, 160
+    mov QWORD PTR [rsp+96], r8
+    mov QWORD PTR [rsp+104], rbx
+    mov QWORD PTR [rsp+112], rsi
+    mov QWORD PTR [rsp+120], r15
+    FIELD_RESULT 256
     /* Erase the fixed scratch frame, including field intermediates. */
     xor eax, eax
     mov ecx, 37
@@ -1101,5 +1018,430 @@ sharkssl_x25519_adx:
     ret
 .cfi_endproc
 .size .Lsharkssl_x25519_adx, .-.Lsharkssl_x25519_adx
+
+#if !defined(SHARKSSL_X25519_FIXED_BASE) || SHARKSSL_X25519_FIXED_BASE
+
+.macro FIELD_SUMDIFF dsum, ddiff, srca, srcb
+    mov r8, QWORD PTR [rsp+\srca+0]
+    mov r12, r8
+    mov rax, QWORD PTR [rsp+\srcb+0]
+    mov r9, QWORD PTR [rsp+\srca+8]
+    mov r13, r9
+    mov rbx, QWORD PTR [rsp+\srcb+8]
+    mov r10, QWORD PTR [rsp+\srca+16]
+    mov r14, r10
+    mov rcx, QWORD PTR [rsp+\srcb+16]
+    mov r11, QWORD PTR [rsp+\srca+24]
+    mov r15, r11
+    mov rdx, QWORD PTR [rsp+\srcb+24]
+    add r8, rax
+    adc r9, rbx
+    adc r10, rcx
+    adc r11, rdx
+    sbb ebp, ebp
+    and ebp, 38
+    add r8, rbp
+    adc r9, 0
+    adc r10, 0
+    adc r11, 0
+    sbb ebp, ebp
+    and ebp, 38
+    add r8, rbp
+    mov QWORD PTR [rsp+\dsum+0], r8
+    mov QWORD PTR [rsp+\dsum+8], r9
+    mov QWORD PTR [rsp+\dsum+16], r10
+    mov QWORD PTR [rsp+\dsum+24], r11
+    sub r12, rax
+    sbb r13, rbx
+    sbb r14, rcx
+    sbb r15, rdx
+    sbb ebp, ebp
+    and ebp, 38
+    sub r12, rbp
+    sbb r13, 0
+    sbb r14, 0
+    sbb r15, 0
+    sbb ebp, ebp
+    and ebp, 38
+    sub r12, rbp
+    mov QWORD PTR [rsp+\ddiff+0], r12
+    mov QWORD PTR [rsp+\ddiff+8], r13
+    mov QWORD PTR [rsp+\ddiff+16], r14
+    mov QWORD PTR [rsp+\ddiff+24], r15
+.endm
+
+.macro XBASE_READ disp
+    vpcmpeqd ymm5, ymm5, ymm5
+    vpcmpeqd ymm4, ymm3, ymm5
+    vpaddd ymm3, ymm3, ymm5
+    vpand ymm5, ymm4, YMMWORD PTR [rdi+\disp]
+    vpor ymm0, ymm0, ymm5
+    vpand ymm5, ymm4, YMMWORD PTR [rdi+\disp+32]
+    vpor ymm1, ymm1, ymm5
+    vpand ymm5, ymm4, YMMWORD PTR [rdi+\disp+64]
+    vpor ymm2, ymm2, ymm5
+.endm
+
+    /* Called after the BMI2 and ADX check. AVX2 requires XMM and YMM state. */
+.globl sharkssl_x25519_base_available
+.type sharkssl_x25519_base_available, @function
+.p2align 4
+sharkssl_x25519_base_available:
+.cfi_startproc
+    push rbx
+.cfi_adjust_cfa_offset 8
+.cfi_offset rbx, -16
+    mov eax, 7
+    xor ecx, ecx
+    cpuid
+    test ebx, 32
+    jz .Lxb_fallback
+    mov eax, 1
+    cpuid
+    and ecx, 0x18000000
+    cmp ecx, 0x18000000
+    jne .Lxb_fallback
+    xor ecx, ecx
+    xgetbv
+    and eax, 6
+    cmp eax, 6
+    jne .Lxb_fallback
+    mov eax, 1
+    jmp .Lxb_done
+.Lxb_fallback:
+    xor eax, eax
+.Lxb_done:
+    pop rbx
+.cfi_adjust_cfa_offset -8
+.cfi_restore rbx
+    ret
+.cfi_endproc
+.size sharkssl_x25519_base_available, .-sharkssl_x25519_base_available
+
+    /* void sharkssl_x25519_base_adx(out, scalar, table, level) */
+    /* Stack offsets 32, 64, 96 and 128 hold X, Y, Z and T. */
+    /* 160..287 hold H, E, G and F, 288..383 the selected point. */
+.globl sharkssl_x25519_base_adx
+.type sharkssl_x25519_base_adx, @function
+.p2align 4
+sharkssl_x25519_base_adx:
+.cfi_startproc
+    sub rsp, 40
+.cfi_adjust_cfa_offset 40
+    mov r9d, ecx
+    mov rcx, rdi
+    mov r8, rdx
+    mov rdx, rsi
+    call .Lsharkssl_x25519_base_adx
+    add rsp, 40
+.cfi_adjust_cfa_offset -40
+    ret
+.cfi_endproc
+.size sharkssl_x25519_base_adx, .-sharkssl_x25519_base_adx
+.type .Lsharkssl_x25519_base_adx, @function
+.p2align 4
+.Lsharkssl_x25519_base_adx:
+.cfi_startproc
+    push rdi
+.cfi_adjust_cfa_offset 8
+.cfi_offset rdi, -(8+8)
+    push rsi
+.cfi_adjust_cfa_offset 8
+.cfi_offset rsi, -(16+8)
+    push rbx
+.cfi_adjust_cfa_offset 8
+.cfi_offset rbx, -(24+8)
+    push rbp
+.cfi_adjust_cfa_offset 8
+.cfi_offset rbp, -(32+8)
+    push r12
+.cfi_adjust_cfa_offset 8
+.cfi_offset r12, -(40+8)
+    push r13
+.cfi_adjust_cfa_offset 8
+.cfi_offset r13, -(48+8)
+    push r14
+.cfi_adjust_cfa_offset 8
+.cfi_offset r14, -(56+8)
+    push r15
+.cfi_adjust_cfa_offset 8
+.cfi_offset r15, -(64+8)
+    sub rsp, 472
+.cfi_adjust_cfa_offset 472
+    mov QWORD PTR [rsp+424], rcx
+    mov QWORD PTR [rsp+432], r8
+    mov DWORD PTR [rsp+464], r9d
+    mov rdi, rdx
+
+    /* Keep all 256 bits of k. Add the order L of the Ed25519 base point */
+    /* if k is even. For this odd multiple m, bit i of (m >> 1) + 2^(n-1) */
+    /* selects +2^i or -2^i, whose sum is m. n is 260 or 258. */
+    mov r9, QWORD PTR [rdi]
+    mov r10, QWORD PTR [rdi+8]
+    mov r11, QWORD PTR [rdi+16]
+    mov r12, QWORD PTR [rdi+24]
+    mov rax, r9
+    and eax, 1
+    dec rax
+    shrd r9, r10, 1
+    shrd r10, r11, 1
+    shrd r11, r12, 1
+    shr r12, 1
+    mov rbx, 0x2c09318d2e7ae9f6
+    mov rsi, 0x0a6f7cef517bce6b
+    mov rdi, 0x0800000000000000
+    and rbx, rax
+    and rsi, rax
+    and rdi, rax
+    add r9, rbx
+    adc r10, rsi
+    adc r11, 0
+    adc r12, rdi
+    mov QWORD PTR [rsp+384], r9
+    mov QWORD PTR [rsp+392], r10
+    mov QWORD PTR [rsp+400], r11
+    mov QWORD PTR [rsp+408], r12
+    mov eax, 8
+    mov ecx, 12
+    cmp DWORD PTR [rsp+464], 1
+    je .Lxb_init
+    mov eax, 2
+    mov ecx, 7
+.Lxb_init:
+    mov QWORD PTR [rsp+416], rax
+    mov DWORD PTR [rsp+448], ecx
+    mov DWORD PTR [rsp+452], 1
+    vpxor ymm0, ymm0, ymm0
+    vmovdqu YMMWORD PTR [rsp+96], ymm0
+    mov QWORD PTR [rsp+96], 1
+    jmp .Lxb_row
+
+.Lxb_double:
+    /* One doubling between rows. Change the signs of E, F, G, H together. */
+    lea rcx, [rsp+160]
+    lea rdx, [rsp+32]
+    lea r8, [rsp+64]
+    FIELD_ADD
+    lea rcx, [rsp+288]
+    lea rdx, [rsp+32]
+    FIELD_SQ
+    lea rcx, [rsp+320]
+    lea rdx, [rsp+64]
+    FIELD_SQ
+    lea rcx, [rsp+352]
+    lea rdx, [rsp+96]
+    FIELD_SQ
+    lea rcx, [rsp+192]
+    lea rdx, [rsp+160]
+    FIELD_SQ
+    FIELD_SUMDIFF 160, 224, 288, 320
+    lea rcx, [rsp+256]
+    lea rdx, [rsp+352]
+    lea r8, [rsp+352]
+    FIELD_ADD
+    lea rcx, [rsp+192]
+    lea rdx, [rsp+160]
+    lea r8, [rsp+192]
+    FIELD_SUB
+    lea rcx, [rsp+256]
+    lea rdx, [rsp+256]
+    lea r8, [rsp+224]
+    FIELD_ADD
+    mov DWORD PTR [rsp+460], 0
+    jmp .Lxb_extend
+.Lxb_row:
+    mov rdi, QWORD PTR [rsp+432]
+    mov QWORD PTR [rsp+440], rdi
+    mov eax, DWORD PTR [rsp+448]
+    mov DWORD PTR [rsp+456], eax
+    /* Four columns of 13 rows, or six columns of 8, 7, 7, 7, 7, 7 rows. */
+    /* Only the first column contributes to row 7 of the larger comb. */
+    mov ecx, 4
+    cmp DWORD PTR [rsp+464], 1
+    je .Lxb_cols
+    mov ecx, 1
+    cmp eax, 7
+    je .Lxb_cols
+    mov ecx, 6
+.Lxb_cols:
+    mov DWORD PTR [rsp+460], ecx
+.Lxb_col:
+    mov rdi, QWORD PTR [rsp+440]
+    mov ecx, DWORD PTR [rsp+456]
+    mov edx, ecx
+    shr edx, 3
+    and ecx, 7
+    shrx rbx, QWORD PTR [rsp+rdx+384], rcx
+    cmp DWORD PTR [rsp+464], 1
+    jne .Lxb_wide
+    mov edx, 13
+    mov ecx, 52
+    mov r8d, 16
+    jmp .Lxb_step
+.Lxb_wide:
+    mov edx, 7
+    mov eax, 8
+    cmp rdi, QWORD PTR [rsp+432]
+    cmove edx, eax
+    lea ecx, [rdx+rdx*4]
+    mov r8d, 32
+.Lxb_step:
+    add DWORD PTR [rsp+456], ecx
+    add DWORD PTR [rsp+456], edx
+    xor eax, eax
+.Lxb_digit:
+    bt rbx, rcx
+    adc eax, eax
+    sub ecx, edx
+    jns .Lxb_digit
+    /* Complement the low bits for a negative digit. Read every entry */
+    /* in the column, irrespective of the sign and magnitude. */
+    cmp eax, r8d
+    sbb esi, esi
+    xor eax, esi
+    lea ecx, [r8-1]
+    and eax, ecx
+    dec eax
+    mov ecx, r8d
+    vmovd xmm3, eax
+    vpbroadcastd ymm3, xmm3
+    vpxor ymm0, ymm0, ymm0
+    vpxor ymm1, ymm1, ymm1
+    vpxor ymm2, ymm2, ymm2
+.Lxb_read:
+    XBASE_READ 0
+    XBASE_READ 96
+    XBASE_READ 192
+    XBASE_READ 288
+    add rdi, 384
+    sub ecx, 4
+    jnz .Lxb_read
+    mov QWORD PTR [rsp+440], rdi
+    /* To negate the point, exchange (y+x)/2 and (y-x)/2 and negate dxy. */
+    /* For 0 <= t < p, 2p - t is the complement of t less 37. */
+    vmovd xmm3, esi
+    vpbroadcastd ymm3, xmm3
+    vpxor ymm4, ymm0, ymm1
+    vpand ymm4, ymm4, ymm3
+    vpxor ymm0, ymm0, ymm4
+    vpxor ymm1, ymm1, ymm4
+    vpxor ymm2, ymm2, ymm3
+    vmovdqu YMMWORD PTR [rsp+288], ymm0
+    vmovdqu YMMWORD PTR [rsp+320], ymm1
+    vmovq r9, xmm2
+    vpextrq r10, xmm2, 1
+    vextracti128 xmm2, ymm2, 1
+    vmovq r11, xmm2
+    vpextrq r12, xmm2, 1
+    and esi, 37
+    sub r9, rsi
+    sbb r10, 0
+    sbb r11, 0
+    sbb r12, 0
+    mov QWORD PTR [rsp+352], r9
+    mov QWORD PTR [rsp+360], r10
+    mov QWORD PTR [rsp+368], r11
+    mov QWORD PTR [rsp+376], r12
+    cmp DWORD PTR [rsp+452], 0
+    je .Lxb_mixed
+    mov DWORD PTR [rsp+452], 0
+    FIELD_SUMDIFF 64, 32, 288, 320
+    lea rdi, [rsp+128]
+    lea rsi, [rsp+64]
+    lea rbx, [rsp+32]
+    FIELD_PRODUCT
+    jmp .Lxb_next
+.Lxb_mixed:
+    /* Mixed addition. The table entries are halved so D = Z. */
+    FIELD_SUMDIFF 160, 192, 64, 32
+    lea rdi, [rsp+224]
+    lea rsi, [rsp+128]
+    lea rbx, [rsp+352]
+    FIELD_PRODUCT
+    lea rdi, [rsp+160]
+    lea rsi, [rsp+160]
+    lea rbx, [rsp+288]
+    FIELD_PRODUCT
+    lea rdi, [rsp+192]
+    lea rsi, [rsp+192]
+    lea rbx, [rsp+320]
+    FIELD_PRODUCT
+    FIELD_SUMDIFF 224, 256, 96, 224
+    FIELD_SUMDIFF 160, 192, 160, 192
+.Lxb_extend:
+    /* X = EF, Y = GH, Z = FG, T = EH. */
+    lea rdi, [rsp+32]
+    lea rsi, [rsp+192]
+    lea rbx, [rsp+256]
+    FIELD_PRODUCT
+    lea rdi, [rsp+64]
+    lea rsi, [rsp+224]
+    lea rbx, [rsp+160]
+    FIELD_PRODUCT
+    lea rdi, [rsp+96]
+    lea rsi, [rsp+256]
+    lea rbx, [rsp+224]
+    FIELD_PRODUCT
+    lea rdi, [rsp+128]
+    lea rsi, [rsp+192]
+    lea rbx, [rsp+160]
+    FIELD_PRODUCT
+    cmp DWORD PTR [rsp+460], 0
+    je .Lxb_row
+.Lxb_next:
+    dec DWORD PTR [rsp+460]
+    jnz .Lxb_col
+    dec DWORD PTR [rsp+448]
+    jns .Lxb_double
+    vzeroupper
+    /* Return u = (Z+Y)/(Z-Y). */
+    FIELD_SUMDIFF 64, 96, 96, 64
+    FIELD_RESULT 424
+    /* Erase the fixed scratch frame, including field intermediates. */
+    xor eax, eax
+    mov ecx, 59
+    mov rdi, rsp
+    rep stosq
+    vpxor xmm0, xmm0, xmm0
+    vpxor xmm1, xmm1, xmm1
+    vpxor xmm2, xmm2, xmm2
+    vpxor xmm3, xmm3, xmm3
+    vpxor xmm4, xmm4, xmm4
+    vpxor xmm5, xmm5, xmm5
+    xor edx, edx
+    xor r8d, r8d
+    xor r9d, r9d
+    xor r10d, r10d
+    xor r11d, r11d
+    add rsp, 472
+.cfi_adjust_cfa_offset -472
+    pop r15
+.cfi_adjust_cfa_offset -8
+.cfi_restore r15
+    pop r14
+.cfi_adjust_cfa_offset -8
+.cfi_restore r14
+    pop r13
+.cfi_adjust_cfa_offset -8
+.cfi_restore r13
+    pop r12
+.cfi_adjust_cfa_offset -8
+.cfi_restore r12
+    pop rbp
+.cfi_adjust_cfa_offset -8
+.cfi_restore rbp
+    pop rbx
+.cfi_adjust_cfa_offset -8
+.cfi_restore rbx
+    pop rsi
+.cfi_adjust_cfa_offset -8
+.cfi_restore rsi
+    pop rdi
+.cfi_adjust_cfa_offset -8
+.cfi_restore rdi
+    ret
+.cfi_endproc
+.size .Lsharkssl_x25519_base_adx, .-.Lsharkssl_x25519_base_adx
+#endif
 
 .section .note.GNU-stack,"",@progbits

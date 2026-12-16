@@ -11,7 +11,7 @@
  ****************************************************************************
  *   PROGRAM MODULE
  *
- *   $Id: SharkSslGcm_ARM64.S 6818 2026-11-08 21:18:02Z gianluca $
+ *   $Id: SharkSslGcm_ARM64.S 7164 2026-12-12 22:14:05Z gianluca $
  *
  *   COPYRIGHT:  Real Time Logic LLC, 2026
  *
@@ -60,7 +60,7 @@ JOIN(sharkssl_arm64_gcm_layout_,SHARKSSL_GCM_M0):
 .macro AES_ROUNDS1 ctx
     ldrh w10, [\ctx, #(SHARKSSL_GCM_M0-4)]
     add w10, w10, #1
-#if !SHARKSSL_AES_SMALL_FOOTPRINT && SHARKSSL_AES_CIPHER_LOOP_UNROLL
+#if (!SHARKSSL_AES_SMALL_FOOTPRINT) && SHARKSSL_AES_CIPHER_LOOP_UNROLL
     lsl w10, w10, #1
 #endif
     sub w10, w10, #1

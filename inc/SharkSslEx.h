@@ -10,7 +10,7 @@
  ****************************************************************************
  *   PROGRAM MODULE
  *
- *   $Id: SharkSslEx.h 7039 2026-11-30 20:47:43Z wini $
+ *   $Id: SharkSslEx.h 7195 2026-12-15 01:44:42Z wini $
  *
  *   COPYRIGHT:  Real Time Logic LLC, 2013 - 2026
  *
@@ -57,7 +57,8 @@ typedef struct SubjectAltNameEnumerator
 }
 SubjectAltNameEnumerator;  
 
-/** SubjectAltName
+/**
+ * SubjectAltName
  */
 typedef struct SubjectAltName
 {
@@ -75,8 +76,9 @@ SHARKSSL_API void SubjectAltNameEnumerator_constructor(SubjectAltNameEnumerator 
 SHARKSSL_API void SubjectAltNameEnumerator_getElement(SubjectAltNameEnumerator *o, SubjectAltName *s);
 #define SubjectAltNameEnumerator_nextElement SubjectAltNameEnumerator_getElement
 
-/** possible values for SubjectAltName_getTag 
-   see https://tools.ietf.org/html/rfc5280#section-4.2.1.6 
+/**
+ * possible values for SubjectAltName_getTag
+ * see https://tools.ietf.org/html/rfc5280#section-4.2.1.6
  */
 #define SUBJECTALTNAME_OTHERNAME         0
 #define SUBJECTALTNAME_RFC822NAME        1
@@ -88,7 +90,8 @@ SHARKSSL_API void SubjectAltNameEnumerator_getElement(SubjectAltNameEnumerator *
 #define SUBJECTALTNAME_IPADDRESS         7
 
 
-/** Case insensitive string compare.
+/**
+ * Case insensitive string compare.
  */
 SHARKSSL_API int sharkStrCaseCmp(
    const char *a, int aLen, const char *b, int bLen);
@@ -96,60 +99,67 @@ SHARKSSL_API int sharkStrCaseCmp(
 
 /**
  * Compare a length-delimited ASCII reference name with the certificate.
- * Canonical dotted-decimal IPv4 names match only iPAddress SANs. Ambiguous
- * numeric spellings, non-ASCII names, embedded NULs, and IPv6 text fail
- * closed. Convert internationalized names to ASCII A-labels before calling.
+ * A canonical dotted-decimal IPv4 address or an unbracketed IPv6 address
+ * must match an iPAddress SAN. The function rejects ambiguous IPv4 spellings,
+ * non-ASCII names and embedded NULs. Convert internationalized names to
+ * ASCII A-labels before you call it.
  */
 SHARKSSL_API int sharkSubjectSubjectAltCmp(
    const char *cn, U16 cnLen, U8 *subjAltPtr, SharkSslSANLen subjAltLen, const char *name, U16 nameLen);
 
-/** Converts the expected certificate time string format
-    YY[YY]MMDDHHMMSSZ
-    to seconds since Jan 1, 1970.
-*/
+/**
+ * Converts the expected certificate time string format
+ * YY[YY]MMDDHHMMSSZ
+ * to seconds since Jan 1, 1970.
+ */
 SHARKSSL_API BaTime sharkParseCertTime(const U8 *utc, U8 len);
 
 
 
-/** @addtogroup SharkSslInfoAndCodes
-@{
-*/
+/**
+ * @addtogroup SharkSslInfoAndCodes
+ * @{
+ */
 
 /** #SharkSslCon_trusted return values */ 
 typedef enum
 {
-   /** Not a secure connection (SSL handshake not completed).
+   /**
+    * The handshake has not completed or SharkSSL invalidated the
+    * connection.
     */
    SharkSslConTrust_NotSSL=10,
 
-   /** The SSL certificate is not trusted and the subject's common
-       name does not matches the host name of the URL.
-   */
+   /**
+    * SharkSSL could establish neither chain trust nor a name match.
+    */
    SharkSslConTrust_None,
 
-   /** Domain mismatch: The SSL certificate is trusted but the
-       subject's common name does not matches the host name of the URL.
-   */
+   /**
+    * SharkSSL trusts the certificate chain, but the certificate does not
+    * match the expected name.
+    */
    SharkSslConTrust_Cert,
 
-   /** The subject's common name matches the host name of the URL, but
-       the certificate is not trusted. This is typical for expired
-       certificates.
-   */
+   /**
+    * The certificate matches the expected name, but SharkSSL does not trust
+    * the chain.
+    */
    SharkSslConTrust_Cn,
 
-   /** The peer's SSL certificate is trusted and the
-       subject's common name matches the host name of the URL.
-   */
+   /**
+    * SharkSSL trusts the chain. If you supplied a name, it matched. With
+    * SHARKSSL_CHECK_DATE=1, this result means the date checks failed or a
+    * NULL name skipped those checks.
+    */
    SharkSslConTrust_CertCn,
 
-   /** This value is returned instead of SharkSslConTrust_CertCn when a
-       certificate is trusted and the SharkSSL code is compiled with
-       SHARKSSL_CHECK_DATE=1. This mode also checks the
-       certificate's 'from' and 'to' dates with the time returned by
-       #baGetUnixTime. The certificate and all intermediates are
-       checked; the root trust anchor is not date-validated.
-   */
+   /**
+    * With SHARKSSL_CHECK_DATE=1, the chain, expected name and dates passed
+    * verification. SharkSSL uses #baGetUnixTime to check the leaf and
+    * intermediate certificates. It skips the root trust anchor. With date
+    * checks off, this name aliases SharkSslConTrust_CertCn.
+    */
    SharkSslConTrust_CertCnDate
 } SharkSslConTrust;
 
@@ -160,23 +170,27 @@ typedef enum
 
 /** @} */ /* end group SharkSslInfoAndCodes */ 
 
-/** @addtogroup SharkSslApi
-@{
-*/
+/**
+ * @addtogroup SharkSslApi
+ * @{
+ */
 
 /**
  * Return the peer's trust status and certificate. This function extends
  * #SharkSslCon_trustedCA with reference-name and optional certificate-date
- * checks. It accepts DNS names and canonical dotted-decimal IPv4 addresses;
- * an IP address requires an iPAddress SAN.
+ * checks. It returns #SharkSslConTrust_NotSSL with a NULL certificate output
+ * until the current handshake completes and after connection invalidation.
+ * Use a DNS name, a canonical dotted-decimal IPv4 address or an unbracketed
+ * IPv6 address. An IP address must match an iPAddress SAN.
  *
  * \param o the SharkSslCon object.
  * \param name the NUL-terminated ASCII reference name used for the connection.
  * Reject embedded NULs before converting length-delimited input to this C
  * string. Supply the same canonical identity to the resolver and this
- * function; SharkSSL does not inspect the connected socket address. IPv6
- * text is not supported by this comparison API. A NULL name skips identity
- * matching and must not be used to authenticate a named endpoint.
+ * function; SharkSSL does not inspect the connected socket address. Remove
+ * URL brackets before passing an IPv6 address. A NULL name skips identity
+ * matching and certificate date checks. Always supply the expected name
+ * when you authenticate a named endpoint.
  * \param cPtr optional output for the connection's SharkSslCertInfo object.
  * \returns SharkSslConTrust.
  * \sa SharkSslConTrust and SharkSslCon_trustedCA.

@@ -10,7 +10,7 @@
  ****************************************************************************
  *   PROGRAM MODULE
  *
- *   $Id: SharkSslMLDSA_ESP32P4.S 6965 2026-11-27 20:34:50Z gianluca $
+ *   $Id: SharkSslMLDSA_ESP32P4.S 7164 2026-12-12 22:14:05Z gianluca $
  *
  *   COPYRIGHT:  Real Time Logic LLC, 2026
  *
@@ -159,7 +159,7 @@
 .Lnext\@:
         mv a0, a5
         bne a0, a4, .Lgroup\@
-        j .Lclear
+        j .Lms_clear
 .endm
 
 sharkssl_mldsa_stage_p4_pie:
@@ -170,12 +170,12 @@ sharkssl_mldsa_stage_p4_pie:
         esp.vldbc.32.ip q6, t5, 0
         esp.zero.q q7
         addi a4, a0, 1024
-        bltz a1, .Linverse
+        bltz a1, .Lms_inverse
         MLD_STAGE 0, 4
-.Linverse:
+.Lms_inverse:
         neg a1, a1
         MLD_STAGE 1, -4
-.Lclear:
+.Lms_clear:
         mv t5, sp
         esp.vst.128.ip q7, t5, 0
         addi sp, sp, 16

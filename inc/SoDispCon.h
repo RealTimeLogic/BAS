@@ -10,7 +10,7 @@
  ****************************************************************************
  *   PROGRAM MODULE
  *
- *   $Id: SoDispCon.h 7122 2026-12-07 22:30:46Z wini $
+ *   $Id: SoDispCon.h 7202 2026-12-16 19:37:27Z wini $
  *
  *   COPYRIGHT:  Real Time Logic LLC, 2006 - 2026
  *
@@ -35,7 +35,7 @@
 
 /** @file SoDispCon.h
  * @brief Connect a socket to SoDisp and handle its readiness callbacks.
- * @see \ref SoDispGuide
+ * @see \ref SoDispDesign, \ref SoDispGuide
  */
 
 #ifndef __SoDispCon_h
@@ -180,7 +180,8 @@ typedef struct
  * socket, register the connection, then enable the events you want. The
  * dispatcher borrows the object. Keep its storage and callback state alive
  * until you have disabled events, removed the connection and released any
- * transport that still refers to it.
+ * transport that still refers to it. See \ref SoDispDesign for how the
+ * dispatcher selects a callback and coordinates with worker threads.
  *
  * HttpServer uses this type for plain and secure connections. With the
  * SharkSSL OpenSSL adapter, a BIO (OpenSSL's I/O object) moves encrypted

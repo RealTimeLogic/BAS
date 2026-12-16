@@ -11,7 +11,7 @@
  ****************************************************************************
  *   PROGRAM MODULE
  *
- *   $Id: SharkSslSha256_ARM64.S 6823 2026-11-09 21:58:37Z gianluca $
+ *   $Id: SharkSslSha256_ARM64.S 7192 2026-12-14 21:46:56Z gianluca $
  *
  *   COPYRIGHT:  Real Time Logic LLC, 2026
  *
@@ -44,13 +44,13 @@
 .text
 .arch armv8-a+crypto
 #if (SHARKSSL_USE_SHA_256 && SHARKSSL_ARM64_SHA256_INTRINSICS && (!SHARKSSL_PSA_CONSUMER))
-/* One SHA-256 block with the SHA2 instructions, which SharkSslCrypto.c selects
- * at runtime. The registers that held the state and the message are cleared:
- * in HMAC and HKDF they are key material.
- * x0 ctx (state at offset 8), x1 data, x2 the 64 round constants. */
+/**
+ * x0 ctx (state at offset 8), x1 data, x2 round constants, w3 blocks (> 0).
+ * Keep the chaining words in v0/v1 and the first 56 constants in v18-v31.
+ * Only v0-v7 and v16/v17 hold message or state data. Clear them on return.
+ */
 .macro SHA4 w, k
-    ldr q16, [x2, #\k]
-    add v16.4s, v16.4s, \w\().4s
+    add v16.4s, \k\().4s, \w\().4s
     mov v17.16b, v0.16b
     sha256h q0, q1, v16.4s
     sha256h2 q1, q17, v16.4s
@@ -62,52 +62,63 @@
 .endm
 
 .p2align 4
-.global SharkSslSha256Ctx_process_arm64
-.hidden SharkSslSha256Ctx_process_arm64
-.type SharkSslSha256Ctx_process_arm64, %function
-SharkSslSha256Ctx_process_arm64:
+.global SharkSslSha256Ctx_processBlocks_arm64
+.hidden SharkSslSha256Ctx_processBlocks_arm64
+.type SharkSslSha256Ctx_processBlocks_arm64, %function
+SharkSslSha256Ctx_processBlocks_arm64:
 .cfi_startproc
-    add x3, x0, #8
-    ldp q0, q1, [x3]
-    ldp q4, q5, [x1]
-    ldp q6, q7, [x1, #32]
+    add x0, x0, #8
+    ldp q0, q1, [x0]
+    ldp q18, q19, [x2]
+    ldp q20, q21, [x2, #32]
+    ldp q22, q23, [x2, #64]
+    ldp q24, q25, [x2, #96]
+    ldp q26, q27, [x2, #128]
+    ldp q28, q29, [x2, #160]
+    ldp q30, q31, [x2, #192]
+.Lsha256_block:
+    ldp q4, q5, [x1], #32
+    ldp q6, q7, [x1], #32
     mov v2.16b, v0.16b
     mov v3.16b, v1.16b
     rev32 v4.16b, v4.16b
     rev32 v5.16b, v5.16b
     rev32 v6.16b, v6.16b
     rev32 v7.16b, v7.16b
-    SHA4 v4, 0
-    SHA4 v5, 16
-    SHA4 v6, 32
-    SHA4 v7, 48
+    SHA4 v4, v18
     SCHED v4, v5, v6, v7
+    SHA4 v5, v19
     SCHED v5, v6, v7, v4
+    SHA4 v6, v20
     SCHED v6, v7, v4, v5
+    SHA4 v7, v21
     SCHED v7, v4, v5, v6
-    SHA4 v4, 64
-    SHA4 v5, 80
-    SHA4 v6, 96
-    SHA4 v7, 112
+    SHA4 v4, v22
     SCHED v4, v5, v6, v7
+    SHA4 v5, v23
     SCHED v5, v6, v7, v4
+    SHA4 v6, v24
     SCHED v6, v7, v4, v5
+    SHA4 v7, v25
     SCHED v7, v4, v5, v6
-    SHA4 v4, 128
-    SHA4 v5, 144
-    SHA4 v6, 160
-    SHA4 v7, 176
+    SHA4 v4, v26
     SCHED v4, v5, v6, v7
+    SHA4 v5, v27
     SCHED v5, v6, v7, v4
+    SHA4 v6, v28
     SCHED v6, v7, v4, v5
+    SHA4 v7, v29
     SCHED v7, v4, v5, v6
-    SHA4 v4, 192
-    SHA4 v5, 208
-    SHA4 v6, 224
-    SHA4 v7, 240
+    SHA4 v4, v30
+    SHA4 v5, v31
+    ldp q4, q5, [x2, #224]
+    SHA4 v6, v4
+    SHA4 v7, v5
     add v0.4s, v0.4s, v2.4s
     add v1.4s, v1.4s, v3.4s
-    stp q0, q1, [x3]
+    subs w3, w3, #1
+    b.ne .Lsha256_block
+    stp q0, q1, [x0]
     movi v0.16b, #0
     movi v1.16b, #0
     movi v2.16b, #0
@@ -120,6 +131,6 @@ SharkSslSha256Ctx_process_arm64:
     movi v17.16b, #0
     ret
 .cfi_endproc
-.size SharkSslSha256Ctx_process_arm64, .-SharkSslSha256Ctx_process_arm64
+.size SharkSslSha256Ctx_processBlocks_arm64, .-SharkSslSha256Ctx_processBlocks_arm64
 #endif
 .section .note.GNU-stack,"",%progbits

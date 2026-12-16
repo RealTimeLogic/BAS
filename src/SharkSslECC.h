@@ -10,7 +10,7 @@
  ****************************************************************************
  *   PROGRAM MODULE
  *
- *   $Id: SharkSslECC.h 7039 2026-11-30 20:47:43Z wini $
+ *   $Id: SharkSslECC.h 7200 2026-12-16 17:55:12Z gianluca $
  *
  *   COPYRIGHT:  Real Time Logic LLC, 2010 - 2026
  *
@@ -104,6 +104,16 @@ extern "C" {
  */
 void    SharkSslECCurve_constructor(SharkSslECCurve *o, U16 type);
 
+#if SHARKSSL_HAS_MLDSA_EDDSA_CERT
+int SharkSslEdDSA_verify(const U8 *key, U16 keyLen, const U8 *signature, U16 signatureLen, const U8 *message, U32 messageLen);
+#if SHARKSSL_ENABLE_MLDSA_SIGN
+#if SHARKSSL_HAS_MLDSA_EDDSA_KEYGEN
+int SharkSslEdDSA_publicKey(U8 *key, const U8 *seed, U16 keyLen);
+#endif
+int SharkSslEdDSA_sign(const U8 *seed, const U8 *key, U16 keyLen, U8 *signature, const U8 *message, U32 messageLen);
+#endif
+#endif
+
 int     SharkSslECCurve_setPoint_NB(SharkSslECCurve *o, SharkSslECPoint *p);
 #if SHARKSSL_ECC_USE_EDWARDS
 int     SharkSslECCurve_setPoint_ED(SharkSslECCurve *o, SharkSslECPoint *p);
@@ -124,6 +134,15 @@ int     SharkSslECCurve_multiply_ED(SharkSslECCurve *o, SharkSslBigInt *k,
 
 #if (SHARKSSL_ENABLE_ECDSA && SHARKSSL_ECC_USE_SECP256R1)
 int SharkSslECCurve_addP256(SharkSslECCurve *curve, SharkSslECPoint *addend, SharkSslECPoint *result);
+#endif
+
+#define SHARKSSL_ECC_VERIFY_P256 (SHARKSSL_ECC_P256_FAST_VERIFY && SHARKSSL_ENABLE_ECDSA && SHARKSSL_ECC_USE_SECP256R1 && \
+                                  SHARKSSL_ECC_VERIFY_POINT_REQUIRED && (SHARKSSL_BIGINT_WORDSIZE == 32) && \
+                                  SHARKSSL_ECC_FIXED_BASE_COMB && (SHARKSSL_ECC_MULT_FIXED_WINDOW > 0) && (!SHARKSSL_ECC_SMALL_FOOTPRINT))
+#if SHARKSSL_ECC_VERIFY_P256
+void SharkSslECC_verifyInverse(SharkSslBigInt *w, const SharkSslBigInt *mod);
+int SharkSslECCurve_verifyP256(SharkSslECCurve *base, const SharkSslBigInt *u, SharkSslECCurve *key,
+                               const SharkSslBigInt *v, const SharkSslBigInt *r);
 #endif
 
 #if SHARKSSL_ENABLE_ECDSA

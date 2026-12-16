@@ -10,7 +10,7 @@
  ****************************************************************************
  *   PROGRAM MODULE
  *
- *   $Id: HttpCfg.h 7038 2026-11-30 20:47:21Z wini $
+ *   $Id: HttpCfg.h 7202 2026-12-16 19:37:27Z wini $
  *
  *   COPYRIGHT:  Real Time Logic LLC, 2002 - 2026
  *
@@ -54,6 +54,12 @@
 #include <errno.h>
 
 #include <TargConfig.h>
+/* A nonblocking pipe also works with poll and with socket-free waits. */
+#if defined(__linux__) && !defined(BA_SODISP_USE_PIPE)
+#define BA_SODISP_USE_EVENTFD
+#elif !defined(BA_SODISP_USE_PIPE)
+#define BA_SODISP_USE_PIPE
+#endif
 #include <gBsdDspO.h>
 #include <NetConv.h>
 

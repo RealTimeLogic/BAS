@@ -1,4 +1,4 @@
-/*
+/**
  *     ____             _________                __                _
  *    / __ \___  ____ _/ /_  __(_)___ ___  ___  / /   ____  ____ _(_)____
  *   / /_/ / _ \/ __ `/ / / / / / __ `__ \/ _ \/ /   / __ \/ __ `/ / ___/
@@ -10,7 +10,7 @@
  ****************************************************************************
  *   PROGRAM MODULE
  *
- *   $Id: SharkSslX25519_X64_Adapter.c 7039 2026-11-30 20:47:43Z wini $
+ *   $Id: SharkSslX25519_X64_Adapter.c 7194 2026-12-14 22:13:30Z gianluca $
  *
  *   COPYRIGHT:  Real Time Logic LLC, 2010 - 2026
  *
@@ -33,7 +33,7 @@
  ****************************************************************************
  */
 
-/*
+/**
  *   Linux x86-64 (System V) X25519 backend adapter
  */
 
@@ -47,7 +47,7 @@
 #if (!defined(__GNUC__) || !defined(__x86_64__) || defined(_WIN32))
 #error This X25519 adapter requires the System V x86-64 ABI
 #endif
-#if (!SHARKSSL_USE_ECC || !SHARKSSL_ECC_USE_CURVE25519 || !SHARKSSL_X25519_DEDICATED)
+#if ((!SHARKSSL_USE_ECC) || (!SHARKSSL_ECC_USE_CURVE25519) || (!SHARKSSL_X25519_DEDICATED))
 #error This X25519 adapter requires dedicated Curve25519 with ECC enabled
 #endif
 #if SHARKSSL_X25519_ASM
@@ -57,7 +57,36 @@
 extern int sharkssl_x25519_adx_available(void);
 extern void sharkssl_x25519_adx(U8 out[32], const U8 scalar[32], const U8 u[32]);
 
-/* Return 0 without touching inputs/result when the CPU lacks BMI2/ADX.
+#if SHARKSSL_X25519_FIXED_BASE
+#include "../SharkSslX25519_X64.h"
+extern int sharkssl_x25519_base_available(void);
+extern void sharkssl_x25519_base_adx(U8 out[32], const U8 scalar[32], const U64 *table, U32 level);
+#endif
+
+
+/* 0 for C, 1 for the ladder, 2 for the ladder and the fixed base. */
+static int sharkssl_x25519_backend(void)
+{
+   static int cached = -1;
+   int value = __atomic_load_n(&cached, __ATOMIC_RELAXED);
+
+   if (value < 0)
+   {
+      value = sharkssl_x25519_adx_available();
+      #if SHARKSSL_X25519_FIXED_BASE
+      if (value && sharkssl_x25519_base_available())
+      {
+         value = 2;
+      }
+      #endif
+      __atomic_store_n(&cached, value, __ATOMIC_RELAXED);
+   }
+   return value;
+}
+
+
+/**
+ * Return 0 without touching inputs/result when the CPU lacks BMI2/ADX.
  * Otherwise process all scalar bits with SharkSSL's existing word placement,
  * including short inputs, and return 1 with a canonical eight-word result.
  * result may alias either input. Clamping and zero-secret rejection stay in
@@ -66,18 +95,34 @@ extern void sharkssl_x25519_adx(U8 out[32], const U8 scalar[32], const U8 u[32])
 int SharkSslX25519_tryAsm(SharkSslBigInt *result, const SharkSslBigInt *k, const SharkSslBigInt *u)
 {
    U8 ub[32];
-   int w;
-   if (sharkssl_x25519_adx_available())
+   int w, backend = sharkssl_x25519_backend();
+   if (backend)
    {
       U8 kb[32], ob[32];
+      #if SHARKSSL_X25519_FIXED_BASE
+      U32 diff = 0;
+      #endif
       for (w = 0; w < 8; ++w)
       {
          U32 v = (w < (int)u->len) ? u->beg[u->len - 1 - w] : 0;
+         #if SHARKSSL_X25519_FIXED_BASE
+         diff |= v ^ (w ? 0 : 9);
+         #endif
          PUT_U32_LE(v, ub, 4 * w);
          v = (w < (int)k->len) ? k->beg[w] : 0;
          PUT_U32_LE(v, kb, 4 * (7 - w));
       }
-      sharkssl_x25519_adx(ob, kb, ub);
+      #if SHARKSSL_X25519_FIXED_BASE
+      /* Only the public u-coordinate selects the fixed base. */
+      if ((2 == backend) && (0 == diff))
+      {
+         sharkssl_x25519_base_adx(ob, kb, sharkssl_x25519_base, SHARKSSL_X25519_FIXED_BASE);
+      }
+      else
+      #endif
+      {
+         sharkssl_x25519_adx(ob, kb, ub);
+      }
       for (w = 0; w < 8; ++w)
       {
          U32 v;

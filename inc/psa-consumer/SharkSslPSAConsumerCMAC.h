@@ -10,7 +10,7 @@
  ****************************************************************************
  *   PROGRAM MODULE
  *
- *   $Id: SharkSslPSAConsumerCMAC.h 7039 2026-11-30 20:47:43Z wini $
+ *   $Id: SharkSslPSAConsumerCMAC.h 7195 2026-12-15 01:44:42Z wini $
  *
  *   COPYRIGHT:  Real Time Logic LLC, 2010 - 2026
  *
@@ -46,12 +46,15 @@
 extern "C" {
 #endif
 
-/** Compute AES-CMAC with a caller-owned PSA key authorized for SIGN_MESSAGE.
-    Returns zero on success; clears mac and returns -1 on failure. */
+/**
+ * Compute AES-CMAC with your PSA key. The key must allow SIGN_MESSAGE. On
+ * success, the function returns zero. On failure, it clears mac and returns
+ * -1.
+ */
 SHARKSSL_API int SharkSslPSACMAC_compute(psa_key_id_t key, const U8 *message, U32 messageLen,
                                          U8 *mac, U16 macSize, U16 *macLen);
 
-/** Verify AES-CMAC with a caller-owned PSA key authorized for VERIFY_MESSAGE. */
+/** Verify AES-CMAC with your PSA key. The key must allow VERIFY_MESSAGE. */
 SHARKSSL_API int SharkSslPSACMAC_verify(psa_key_id_t key, const U8 *message, U32 messageLen,
                                         const U8 *mac, U16 macLen);
 

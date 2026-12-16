@@ -10,7 +10,7 @@
  ****************************************************************************
  *   PROGRAM MODULE
  *
- *   $Id: SoDisp.c 7038 2026-11-30 20:47:21Z wini $
+ *   $Id: SoDisp.c 7202 2026-12-16 19:37:27Z wini $
  *
  *   COPYRIGHT:  Real Time Logic LLC, 2002 - 2026
  *
@@ -64,6 +64,27 @@
 */
 #ifdef BA_WINDOWS
 #define NON_BLOCK_CON_EX
+#endif
+
+#include <SoDispWakeup.ch>
+
+#if BA_SODISP_WAKE_FD && !defined(BA_SODISP_ADD_FD)
+#ifndef BA_SODISP_FD_LIMIT
+#define BA_SODISP_FD_LIMIT FD_SETSIZE
+#endif
+static int
+SoDisp_addWakeFd(int fd, baFdSet* set, int* high)
+{
+   if(fd < 0 || fd >= BA_SODISP_FD_LIMIT)
+      return 0;
+   BA_FD_SET(fd, set);
+   if(fd > *high)
+      *high = fd;
+   if(!*high)
+      *high = 1; /* Descriptor zero can be the only monitored descriptor. */
+   return 1;
+}
+#define BA_SODISP_ADD_FD(fd,set,high) SoDisp_addWakeFd(fd,set,&(high))
 #endif
 
 extern UserDefinedErrHandler barracudaUserDefinedErrHandler;
@@ -191,7 +212,7 @@ SoDisp_constructor(SoDisp* o, ThreadMutex* mutex)
    o->mutex = mutex;
    DoubleList_constructor(&o->conList);
    DoubleList_constructor(&o->pendingList);
-   o->defaultPollDelay = o->pollDelay = 1000;
+   o->defaultPollDelay = o->pollDelay = BA_SODISP_POLL_DELAY;
    o->doExit = FALSE;
 }
 
@@ -241,6 +262,7 @@ SoDisp_activateRec(SoDisp* o, SoDispCon* con)
       if( ! DoubleList_isInList(&o->pendingList, &con->dispatcherLink) )
          DoubleList_insertLast(&o->pendingList, &con->dispatcherLink);
    }
+   SoDisp_wake(o);
 }
 
 
@@ -273,6 +295,7 @@ SoDisp_activateSend(SoDisp* o, SoDispCon* con)
       if( ! DoubleList_isInList(&o->pendingList, &con->dispatcherLink) )
          DoubleList_insertLast(&o->pendingList, &con->dispatcherLink);
    }
+   SoDisp_wake(o);
 }
 
 
@@ -310,6 +333,10 @@ SoDisp_run(SoDisp* o, S32 timeout)
    struct timeval tv;
    struct timeval* tvp;
    int descriptors=0;
+#if BA_SODISP_WAKE_FD
+   SoDispWakeup wake;
+   SoDispWakeup_open(&wake, timeout);
+#endif
 
    SoDisp_mutexSet(o);
    o->doExit = FALSE;
@@ -360,7 +387,11 @@ SoDisp_run(SoDisp* o, S32 timeout)
          }
       }
 
+#if BA_SODISP_WAKE_FD
+      if(timeout >= 0 && highSockDesc)
+#else
       if(timeout >= 0)
+#endif
       {
          tv.tv_sec = timeout / 1000;
          tv.tv_usec = (timeout % 1000) * 1000;
@@ -373,6 +404,18 @@ SoDisp_run(SoDisp* o, S32 timeout)
          tvp=&tv;
       }
 
+#if BA_SODISP_WAKE_FD
+      /* Arm before unlocking. Always give application sockets priority. */
+      if(wake.rd != BA_SODISP_INVALID)
+      {
+         if(BA_SODISP_ADD_FD(wake.rd, &recSet, highSockDesc))
+            o->timeoutO = &wake;
+#ifndef BA_SODISP_KEEP_FULL
+         else
+            SoDispWakeup_close(&wake);
+#endif
+      }
+#endif
       SoDisp_mutexRelease(o);
       if(highSockDesc)
       {
@@ -391,6 +434,17 @@ SoDisp_run(SoDisp* o, S32 timeout)
       }
       SoDisp_mutexSet(o);
 
+#if BA_SODISP_WAKE_FD
+      o->timeoutO = 0;
+      if(descriptors > 0 && wake.rd != BA_SODISP_INVALID &&
+         BA_FD_ISSET(wake.rd, &recSet))
+      {
+         SoDispWakeup_drain(&wake);
+         /* Rebuild immediately for a wake alone, but keep simultaneous I/O. */
+         if(descriptors == 1)
+            continue;
+      }
+#endif
       /*Check socket descriptors and execute if data.*/
       if(descriptors > 0)
       {
@@ -462,4 +516,7 @@ SoDisp_run(SoDisp* o, S32 timeout)
       }
    } while( (timeout < 0 || descriptors > 0) && ! o->doExit );
    SoDisp_mutexRelease(o);
+#if BA_SODISP_WAKE_FD
+   SoDispWakeup_close(&wake);
+#endif
 }

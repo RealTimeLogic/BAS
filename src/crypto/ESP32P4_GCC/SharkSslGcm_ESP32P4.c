@@ -10,7 +10,7 @@
  ****************************************************************************
  *   PROGRAM MODULE
  *
- *   $Id: SharkSslGcm_ESP32P4.c 7039 2026-11-30 20:47:43Z wini $
+ *   $Id: SharkSslGcm_ESP32P4.c 7183 2026-12-14 06:55:27Z gianluca $
  *
  *   COPYRIGHT:  Real Time Logic LLC, 2026
  *
@@ -41,19 +41,21 @@
 #include "esp_heap_caps.h"
 #include <string.h>
 
-#if !CONFIG_IDF_TARGET_ESP32P4 || !CONFIG_MBEDTLS_HARDWARE_AES || !CONFIG_MBEDTLS_HARDWARE_GCM
+#if (!CONFIG_IDF_TARGET_ESP32P4) || (!CONFIG_MBEDTLS_HARDWARE_AES) || (!CONFIG_MBEDTLS_HARDWARE_GCM)
 #error The ESP32-P4 GCM adapter requires ESP-IDF hardware AES and GCM
 #endif
 #if CONFIG_APP_BUILD_TYPE_PURE_RAM_APP
 #error Pure RAM apps cannot allocate AES-GCM DMA descriptors on ESP32-P4
 #endif
 
-/* Process one complete GCM message with a 12-byte IV and 16-byte tag.
+/**
+ * Process one complete GCM message with a 12-byte IV and 16-byte tag.
  * PSRAM/non-DMA buffers use one bounded internal buffer, including AAD,
  * because IDF otherwise selects its table-based software GHASH path.
  * Return 1 only before changing output/tag, allowing constant-time software
  * fallback. Return 0 on success or -1 on error (decryption output cleared).
- * Decrypted staged data is copied back only after authentication succeeds. */
+ * Decrypted staged data is copied back only after authentication succeeds.
+ */
 int sharkssl_esp32p4_gcm_process(const U8 *key, U8 keyLen,
                                  const U8 vect[12], U8 tag[16],
                                  const U8 *auth, U16 authlen,
@@ -66,7 +68,7 @@ int sharkssl_esp32p4_gcm_process(const U8 *key, U8 keyLen,
    size_t stageLen = 0;
    int rc;
 
-   if (len < 256 || len >= (1u << 29) || authlen > 4080 ||
+   if (len < 256 || len >= (1 << 29) || authlen > 4080 ||
        (authlen && !auth) || !input || !output)
    {
       return 1;
@@ -74,13 +76,15 @@ int sharkssl_esp32p4_gcm_process(const U8 *key, U8 keyLen,
    if ((authlen && !esp_ptr_dma_capable(auth)) ||
        !esp_ptr_dma_capable(input) || !esp_ptr_dma_capable(output))
    {
-      /* Cover TLS records including overhead; bound internal heap use for
-       * larger generic crypto calls. Padding keeps AAD on a block boundary. */
-      if (len > 18u * 1024u)
+      /**
+       * Cover TLS records including overhead; bound internal heap use for
+       * larger generic crypto calls. Padding keeps AAD on a block boundary.
+       */
+      if (len > 18 * 1024)
       {
          return 1;
       }
-      stageLen = ((len + 15u) & ~15u) + authlen;
+      stageLen = ((len + 15) & ~15u) + authlen;
       stage = heap_caps_malloc(stageLen, MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA);
       if (!stage)
       {
@@ -89,7 +93,7 @@ int sharkssl_esp32p4_gcm_process(const U8 *key, U8 keyLen,
       memcpy(stage, input, len);
       if (authlen)
       {
-         U8 *aad = stage + ((len + 15u) & ~15u);
+         U8 *aad = stage + ((len + 15) & ~15u);
          memcpy(aad, auth, authlen);
          auth = aad;
       }
@@ -97,7 +101,7 @@ int sharkssl_esp32p4_gcm_process(const U8 *key, U8 keyLen,
    }
 
    esp_aes_gcm_init(&ctx);
-   rc = esp_aes_gcm_setkey(&ctx, 0, key, (unsigned)keyLen * 8u);
+   rc = esp_aes_gcm_setkey(&ctx, 0, key, (unsigned)keyLen * 8);
    if (rc == 0)
    {
       if (encrypt)

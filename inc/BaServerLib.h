@@ -10,7 +10,7 @@
  ****************************************************************************
  *   PROGRAM MODULE
  *
- *   $Id: BaServerLib.h 7038 2026-11-30 20:47:21Z wini $
+ *   $Id: BaServerLib.h 7198 2026-12-16 14:29:00Z wini $
  *
  *   COPYRIGHT:  Real Time Logic LLC, 2002 - 2026
  *
@@ -48,6 +48,37 @@
 #ifdef __cplusplus
 extern "C" {
 #endif
+
+/* Internal. BA_CODE_TABLE declares two block-local constants, strings and
+   indexTable. Supply rows in ascending S16 order as X(code, "text").
+   offsetof keeps each U16 offset in sync with its NUL-terminated string.
+   No pointer relocations, allocation or run-time initialization. */
+typedef struct
+{
+   S16 code;
+   U16 offset;
+} BaCodeText;
+
+#define BA_CODE_MEMBER(k,s) char text##k[sizeof(s)];
+#define BA_CODE_STRING(k,s) s,
+#define BA_CODE_ENTRY(k,s) {k, (U16)offsetof(struct BaCodeStrings, text##k)},
+#define BA_CODE_TABLE(rows) \
+   static const struct BaCodeStrings { rows(BA_CODE_MEMBER) } strings = \
+      { rows(BA_CODE_STRING) }; \
+   static const BaCodeText indexTable[] = { rows(BA_CODE_ENTRY) }; \
+   struct BaCodeTextSizeCheck { char fits[sizeof(strings) <= 65535 ? 1 : -1]; }
+
+BAI_FUNC const char* baFindCodeText(int code, const BaCodeText* table,
+                                   int count, const char* strings,
+                                   const char* fallback);
+
+/* Internal RFC 9110 token check for methods, field names and chunk extensions. */
+BAI_FUNC BaBool httpTokenChar(U8 c);
+
+/* Internal checks for outgoing HTTP fields. Inputs are NUL-terminated.
+   Both reject NULL. Only a field value may be empty. */
+BAI_FUNC BaBool httpValidFieldName(const char* name);
+BAI_FUNC BaBool httpValidFieldValue(const char* value);
 
 /* Internal HTTP framing helper. Parse [ptr,end), excluding CRLF.
    Returns the chunk length, or -1 for invalid syntax/overflow. */

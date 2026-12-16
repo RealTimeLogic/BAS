@@ -10,7 +10,7 @@
  ****************************************************************************
  *   PROGRAM MODULE
  *
- *   $Id: SharkSslBigInt_P4.c 7039 2026-11-30 20:47:43Z wini $
+ *   $Id: SharkSslBigInt_P4.c 7183 2026-12-14 06:55:27Z gianluca $
  *
  *   COPYRIGHT:  Real Time Logic LLC, 2014 - 2026
  *
@@ -72,7 +72,8 @@ extern void sharkssl_rv32_monpro(const SharkSslBigInt *o1, const SharkSslBigInt 
                  "esp.src.q.qup q2, q0, q1\n"      \
                  "esp.vmulas.u16.xacc.ld.ip q3, %[a], 16, q2, q3\n"
 
-/* XACC += the sum of a[i] * r[i], over blocks of eight limbs; a is 16-byte aligned.
+/**
+ * XACC += the sum of a[i] * r[i], over blocks of eight limbs; a is 16-byte aligned.
  * It reads one aligned block of a past the last one used.
  * No esp.lp.setup here: with that hardware loop, a Montgomery product on revision
  * v1.3 lost a block of products with no error. The cause was not isolated.
@@ -113,7 +114,7 @@ P4_INLINE U32 p4_column_out(void)
    __asm__ volatile("esp.movx.r.xacc.l %[lo]\n"
                     "esp.srs.u.xacc %[rest], %[shift]\n"
                     : [lo] "=&cr"(lo), [rest] "=&cr"(rest) : [shift] "cr"(shift));
-   return lo & 0xFFFFu;
+   return lo & 0xFFFF;
 }
 
 P4_INLINE void p4_wipe_registers(void)
@@ -214,8 +215,8 @@ void SharkSslBigInt_monpro(const SharkSslBigInt *o1, const SharkSslBigInt *o2, S
       U16 *rb = (U16*)(buf + (2 * ls) + P4_PAD_FRONT);
       U16 *rm = (U16*)(buf + (2 * ls) + ms + P4_PAD_FRONT);
       const U32 na = w1 * 2, nb = w2 * 2, nm = n * 2;
-      const U32 mu16 = mu & 0xFFFFu;
-      const U32 m0 = mod->beg[n - 1] & 0xFFFFu;
+      const U32 mu16 = mu & 0xFFFF;
+      const U32 m0 = mod->beg[n - 1] & 0xFFFF;
       SharkSslBigIntWord *out, *pr;
       const SharkSslBigIntWord *pm;
       SharkSslBigIntWord mask;
@@ -241,7 +242,7 @@ void SharkSslBigInt_monpro(const SharkSslBigInt *o1, const SharkSslBigInt *o2, S
          }
          __asm__ volatile("esp.movx.r.xacc.l %[lo]\n esp.movx.r.xacc.h %[hi]\n"
                           : [lo] "=&cr"(lo), [hi] "=&cr"(hi));
-         limb = ((lo & 0xFFFFu) * mu16) & 0xFFFFu;
+         limb = ((lo & 0xFFFF) * mu16) & 0xFFFF;
          q[k] = (U16)limb;
          sum = lo + (limb * m0);
          hi += (sum < lo);

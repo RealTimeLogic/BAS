@@ -10,7 +10,7 @@
  ****************************************************************************
  *   PROGRAM MODULE
  *
- *   $Id: SharkSslPSADriver.h 7039 2026-11-30 20:47:43Z wini $
+ *   $Id: SharkSslPSADriver.h 7195 2026-12-15 01:44:42Z wini $
  *
  *   COPYRIGHT:  Real Time Logic LLC, 2010 - 2026
  *
@@ -49,15 +49,16 @@ extern "C" {
 #define SHARKSSL_PSA_DRIVER_MAX_LOCATIONS             4
 
 /**
- * Optional opaque-key driver for volatile HMAC, PASSWORD and PEPPER keys. The provider retains only
- * the attributes and a nonzero driver-owned handle. Key generation occurs
- * entirely in the driver. Import consumes the caller's standard key encoding;
- * the provider does not retain those bytes. This interface does not provide
- * persistent external keys or export. An optional copy callback
- * duplicates a volatile key inside the same driver location without revealing
- * its material to the provider. The returned handle must be distinct from the
- * source handle and remain independently valid after either key is destroyed.
- * A failed copy leaves the output handle null and creates no driver key.
+ * Optional driver for opaque, volatile HMAC, PASSWORD and PEPPER keys. The
+ * driver generates keys internally. On import, it accepts the standard key
+ * encoding. The provider keeps only the attributes and a nonzero handle
+ * that the driver owns. It does not keep the key bytes. This interface
+ * supports neither persistent external keys nor key export.
+ * An optional copy callback duplicates a volatile key at the same driver
+ * location without revealing key material to the provider. The copy must
+ * have its own handle. Destroying either key must leave the other handle
+ * valid. If the copy fails, the driver creates no key and leaves the output
+ * handle null.
  * attach_key resolves a driver-provisioned key by an opaque label. This
  * profile requires the caller to supply a supported type, byte-aligned size, policy
  * and volatile external lifetime; the driver verifies compatibility. A
@@ -124,10 +125,12 @@ typedef struct SharkSslPSAKeyDriver
    psa_status_t (*attach_key)(void *context, const psa_key_attributes_t *attributes,
                               const uint8_t *label, size_t label_length,
                               uint64_t *handle);
-   /** Compute one complete PBKDF2 block without exposing an opaque PASSWORD or PEPPER.
+   /**
+    * Compute one complete PBKDF2 block without exposing an opaque PASSWORD or PEPPER.
     * For PASSWORD, password is NULL and salt_before contains the complete salt.
     * For PEPPER, password contains the HMAC key and the opaque key is inserted
-    * between salt_before and salt_after. block_index starts at one. */
+    * between salt_before and salt_after. block_index starts at one.
+    */
    psa_status_t (*pbkdf2_block)(void *context, const psa_key_attributes_t *attributes,
                                 uint64_t handle, psa_algorithm_t alg, uint32_t cost,
                                 const uint8_t *password, size_t password_length,

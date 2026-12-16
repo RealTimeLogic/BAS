@@ -10,9 +10,9 @@
  ****************************************************************************
  *   PROGRAM MODULE
  *
- *   $Id: HttpCfg.h 7038 2026-11-30 20:47:21Z wini $
+ *   $Id: HttpCfg.h 7202 2026-12-16 19:37:27Z wini $
  *
- *   COPYRIGHT:  Real Time Logic LLC, 2019
+ *   COPYRIGHT:  Real Time Logic LLC, 2019 - 2026
  *
  *   This software is copyrighted by and is the sole property of Real
  *   Time Logic LLC.  All rights, title, ownership, or other interests in
@@ -72,6 +72,10 @@
 #include <TargConfig.h>
 #include <NetConv.h>
 
+#if ipconfigSUPPORT_SIGNALS
+#define BA_SODISP_USE_SIGNAL
+#endif
+
 #define BA_FREERTOS_PLUS_TCP
 
 #ifdef __cplusplus
@@ -106,7 +110,7 @@ typedef struct HttpSocket
    Socket_t xSocket;
    U16 port;
    BaBool isNonBlock;
-   U8 selectBit; /* bit 1: set read, bit 2: set */
+   U8 selectBit; /* Deferred read (1) and write (2) registration. */
 } HttpSocket;
 
 

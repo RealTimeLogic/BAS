@@ -10,7 +10,7 @@
  ****************************************************************************
  *   PROGRAM MODULE
  *
- *   $Id: SharkSslSCMgr.h 7039 2026-11-30 20:47:43Z wini $
+ *   $Id: SharkSslSCMgr.h 7195 2026-12-15 01:44:42Z wini $
  *
  *   COPYRIGHT:  Real Time Logic LLC, 2013 - 2026
  *
@@ -46,14 +46,16 @@
 #endif 
 
 
-/** @addtogroup SharkSslSCMgr
-@{
-*/
+/**
+ * @addtogroup SharkSslSCMgr
+ * @{
+ */
 
-/** The handle returned by #SharkSslSCMgr_get. Pass a non-NULL handle to
-    #SharkSslSCMgr_replace when a resumed TLS 1.3 connection receives a
-    fresh session ticket. Call #SharkSslSCMgr_save when the returned
-    handle is NULL.
+/**
+ * The handle returned by #SharkSslSCMgr_get. Pass a non-NULL handle to
+ * #SharkSslSCMgr_replace when a resumed TLS 1.3 connection receives a
+ * fresh session ticket. Call #SharkSslSCMgr_save when the returned
+ * handle is NULL.
  */
 typedef struct
 {
@@ -67,7 +69,8 @@ typedef struct
 
 
 
-/** See #SharkSslSCMgr_constructor for details.
+/**
+ * See #SharkSslSCMgr_constructor for details.
  */
 typedef struct
 {
@@ -84,51 +87,50 @@ typedef struct
 extern "C" {
 #endif
 
-/** SharkSslSCMgr simplifies using the session API for TLS clients;
-    the constructor initializes a SharkSslSCMgr instance.
-    \param o an uninitialized static object or dynamically allocated object.
-    \param ssl an initialized SharkSsl instance.
-    \param maxTime the maximum time for stored sessions in seconds. A
-    good value would be 60*60.
+/**
+ * Initialize the session manager for a TLS client.
+ * \param o an uninitialized static object or dynamically allocated object.
+ * \param ssl an initialized SharkSsl instance.
+ * \param maxTime Maximum session age in seconds. A typical value is 60*60
+ * (one hour).
  */
 SHARKSSL_API void SharkSslSCMgr_constructor(
    SharkSslSCMgr* o, SharkSsl* ssl, U32 maxTime);
 
 /**
- * Resume a session before starting the handshake. The returned handle
- * must not be modified by the caller; NULL means no session was found.
- * The host key must identify the same server name supplied as SNI in the
- * new ClientHello, when SNI is used. Store only sessions whose original
- * server certificate was authenticated for that name; this manager does
- * not verify certificates.
+ * Before the handshake, look for a session to resume. A NULL result means
+ * the manager found no usable session. Leave the returned handle unchanged.
+ * If you use SNI, use the same server name for host and for the new
+ * ClientHello. The manager does not verify certificates. Store a session
+ * only if you authenticated the original server certificate for that name.
  */
 SHARKSSL_API SharkSslSCMgrNode* SharkSslSCMgr_get(
    SharkSslSCMgr* o,SharkSslCon* scon,const char* host,U16 port);
 
-/** Replace the saved session after a resumed TLS 1.3 connection receives
-    a fresh session ticket. The saved session remains unchanged if the
-    replacement cannot be acquired.
-
-    \param o an initialized SharkSslSCMgr object.
-    \param n the non-NULL handle returned by #SharkSslSCMgr_get.
-    \param scon a valid SharkSslCon object.
-    \return 0 if the session was replaced, otherwise -1 is returned.
+/**
+ * Replace the saved session after a resumed TLS 1.3 connection receives
+ * a fresh session ticket. The saved session remains unchanged if the
+ * replacement cannot be acquired.
+ *
+ * \param o an initialized SharkSslSCMgr object.
+ * \param n the non-NULL handle returned by #SharkSslSCMgr_get.
+ * \param scon a valid SharkSslCon object.
+ * \return 0 on replacement or -1 on failure.
  */
 SHARKSSL_API int SharkSslSCMgr_replace(
    SharkSslSCMgr* o, SharkSslSCMgrNode* n, SharkSslCon* scon);
 
 /**
- * Save the session when #SharkSslSCMgr_get returns NULL. It is an
- * error calling this method if #SharkSslSCMgr_get returns a
- * handle. The method should be called when closing the connection
- * and just before terminating the SharkSslCon object. For TLS 1.3, save
- * it only after authenticating the server certificate for host.
+ * Save the session only if #SharkSslSCMgr_get returned NULL. If it
+ * returned a handle, a call to this function is an error. Save the
+ * session just before you terminate the SharkSslCon object at close.
+ * For TLS 1.3, first authenticate the server certificate for host.
  *
- * \param o an initialized SharkSslSCMgrNode object
- * \param scon a valid SharkSslCon object.
- * \param host the server's domain name
- * \param port the server's port number e.g. 443
- * \return 0 if session was saved, otherwise -1 is returned.
+ * \param o An initialized SharkSslSCMgr object.
+ * \param scon A valid SharkSslCon object.
+ * \param host The server's domain name.
+ * \param port The server's port number, for example 443.
+ * \return 0 on success or -1 on failure.
  */
 SHARKSSL_API int SharkSslSCMgr_save(
    SharkSslSCMgr* o, SharkSslCon* scon, const char* host, U16 port);

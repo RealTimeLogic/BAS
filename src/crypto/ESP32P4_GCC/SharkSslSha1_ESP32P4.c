@@ -10,7 +10,7 @@
  ****************************************************************************
  *   PROGRAM MODULE
  *
- *   $Id: SharkSslSha1_ESP32P4.c 7039 2026-11-30 20:47:43Z wini $
+ *   $Id: SharkSslSha1_ESP32P4.c 7164 2026-12-12 22:14:05Z gianluca $
  *
  *   COPYRIGHT:  Real Time Logic LLC, 2026
  *
@@ -38,7 +38,7 @@
 #include "soc/soc_caps.h"
 #include "sha/sha_core.h"
 
-#if !CONFIG_IDF_TARGET_ESP32P4 || !CONFIG_MBEDTLS_HARDWARE_SHA || !SOC_SHA_SUPPORT_SHA1 || !SOC_SHA_SUPPORT_RESUME
+#if (!CONFIG_IDF_TARGET_ESP32P4) || (!CONFIG_MBEDTLS_HARDWARE_SHA) || (!SOC_SHA_SUPPORT_SHA1) || (!SOC_SHA_SUPPORT_RESUME)
 #error The ESP32-P4 SHA-1 adapter requires ESP-IDF hardware SHA-1 with resumable state
 #endif
 #if (BA_BYTE_ORDER != BA_BYTE_ORDER_LITTLE_ENDIAN)

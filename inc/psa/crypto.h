@@ -10,7 +10,7 @@
  ****************************************************************************
  *   PROGRAM MODULE
  *
- *   $Id: crypto.h 7110 2026-12-06 16:45:08Z gianluca $
+ *   $Id: crypto.h 7195 2026-12-15 01:44:42Z wini $
  *
  *   COPYRIGHT:  Real Time Logic LLC, 2010 - 2026
  *
@@ -36,8 +36,8 @@
 /**
  * SharkSSL PSA Crypto API 1.4.1/1.5.0 configurable subset.
  * See src/psa/README.md for supported operations, algorithms and limits.
- * Compile the selected src/psa providers explicitly. Define
- * SHARKSSL_PSA_PROFILE_1_4_1=1 for the PSA Crypto API 1.4.1 profile.
+ * Compile the selected provider sources in src/psa. For the PSA Crypto API
+ * 1.4.1 profile, define SHARKSSL_PSA_PROFILE_1_4_1=1.
  */
 #ifndef SHARKSSL_PSA_CRYPTO_H
 #define SHARKSSL_PSA_CRYPTO_H
@@ -90,9 +90,10 @@ typedef uint8_t  psa_pake_step_t;
 #define SHARKSSL_PSA_HAS_HMAC_OPERATIONS    1
 #define SHARKSSL_PSA_HAS_HMAC_SHA_384       SHARKSSL_USE_SHA_384
 #define SHARKSSL_PSA_HAS_HMAC_SHA_512       SHARKSSL_USE_SHA_512
-#define SHARKSSL_PSA_HAS_AEAD_OPERATIONS    1
-#define SHARKSSL_PSA_HAS_AEAD_MULTIPART     1
-#define SHARKSSL_PSA_HAS_AES_CCM            (SHARKSSL_ENABLE_AES_GCM && (SHARKSSL_USE_AES_128 || SHARKSSL_USE_AES_256))
+#define SHARKSSL_PSA_HAS_AES_GCM            (SHARKSSL_ENABLE_AES_GCM && (SHARKSSL_USE_AES_128 || SHARKSSL_USE_AES_256))
+#define SHARKSSL_PSA_HAS_AES_CCM            (SHARKSSL_ENABLE_AES_CCM && (SHARKSSL_USE_AES_128 || SHARKSSL_USE_AES_256))
+#define SHARKSSL_PSA_HAS_AEAD_OPERATIONS    (SHARKSSL_PSA_HAS_AES_GCM || SHARKSSL_PSA_HAS_AES_CCM || SHARKSSL_PSA_HAS_CHACHA20_POLY1305)
+#define SHARKSSL_PSA_HAS_AEAD_MULTIPART     SHARKSSL_PSA_HAS_AEAD_OPERATIONS
 #if (SHARKSSL_USE_AES_128 || SHARKSSL_USE_AES_256)
 #if (SHARKSSL_DISABLE_AES_ECB_DECRYPT)
 #define SHARKSSL_PSA_HAS_CIPHER_OPERATIONS  0
@@ -154,12 +155,16 @@ typedef uint8_t  psa_pake_step_t;
 #define SHARKSSL_PSA_RSA_PUBLIC_MAX_BITS          4096
 #define SHARKSSL_PSA_RSA_PUBLIC_MAX_SIZE          ((size_t)(SHARKSSL_PSA_RSA_PUBLIC_MAX_BITS / 8 + 16))
 #define SHARKSSL_PSA_HAS_ECDH_P256                (SHARKSSL_PSA_HAS_ECDSA_P256 && SHARKSSL_PSA_HAS_ECDSA_SIGN)
-#define SHARKSSL_PSA_HAS_MLKEM768                 SHARKSSL_USE_MLKEM
-#define SHARKSSL_PSA_HAS_MLKEM1024                SHARKSSL_USE_MLKEM
+#define SHARKSSL_PSA_HAS_MLKEM512                 SHARKSSL_USE_MLKEM512
+#define SHARKSSL_PSA_HAS_MLKEM768                 SHARKSSL_USE_MLKEM768
+#define SHARKSSL_PSA_HAS_MLKEM1024                SHARKSSL_USE_MLKEM1024
+#define SHARKSSL_PSA_MLKEM512_BITS                512
 #define SHARKSSL_PSA_MLKEM768_BITS                768
 #define SHARKSSL_PSA_MLKEM1024_BITS               1024
+#define SHARKSSL_PSA_MLKEM512_PUBLIC_LENGTH       800
 #define SHARKSSL_PSA_MLKEM768_PUBLIC_LENGTH       1184
 #define SHARKSSL_PSA_MLKEM1024_PUBLIC_LENGTH      1568
+#define SHARKSSL_PSA_MLKEM512_CIPHERTEXT_LENGTH   768
 #define SHARKSSL_PSA_MLKEM768_CIPHERTEXT_LENGTH   1088
 #define SHARKSSL_PSA_MLKEM1024_CIPHERTEXT_LENGTH  1568
 #define SHARKSSL_PSA_MLKEM_SEED_PAIR_LENGTH       64
@@ -608,13 +613,15 @@ typedef uint8_t  psa_pake_step_t;
    (((type) == PSA_KEY_TYPE_ML_KEM_PUBLIC_KEY) || ((type) == PSA_KEY_TYPE_ML_KEM_KEY_PAIR))
 #define SHARKSSL_PSA_MLKEM_SUPPORTED(type, bits) \
    (PSA_KEY_TYPE_IS_ML_KEM(type) && SHARKSSL_USE_MLKEM && \
-    (((bits) == SHARKSSL_PSA_MLKEM768_BITS) || ((bits) == SHARKSSL_PSA_MLKEM1024_BITS)))
+    (SHARKSSL_PSA_MLKEM_PUBLIC_LENGTH(bits) != 0))
 #define SHARKSSL_PSA_MLKEM_PUBLIC_LENGTH(bits) \
-   (((bits) == SHARKSSL_PSA_MLKEM768_BITS) ? SHARKSSL_PSA_MLKEM768_PUBLIC_LENGTH : \
-    ((bits) == SHARKSSL_PSA_MLKEM1024_BITS) ? SHARKSSL_PSA_MLKEM1024_PUBLIC_LENGTH : 0)
+   ((SHARKSSL_PSA_HAS_MLKEM512 && ((bits) == SHARKSSL_PSA_MLKEM512_BITS)) ? SHARKSSL_PSA_MLKEM512_PUBLIC_LENGTH : \
+    (SHARKSSL_PSA_HAS_MLKEM768 && ((bits) == SHARKSSL_PSA_MLKEM768_BITS)) ? SHARKSSL_PSA_MLKEM768_PUBLIC_LENGTH : \
+    (SHARKSSL_PSA_HAS_MLKEM1024 && ((bits) == SHARKSSL_PSA_MLKEM1024_BITS)) ? SHARKSSL_PSA_MLKEM1024_PUBLIC_LENGTH : 0)
 #define SHARKSSL_PSA_MLKEM_CIPHERTEXT_LENGTH(bits) \
-   (((bits) == SHARKSSL_PSA_MLKEM768_BITS) ? SHARKSSL_PSA_MLKEM768_CIPHERTEXT_LENGTH : \
-    ((bits) == SHARKSSL_PSA_MLKEM1024_BITS) ? SHARKSSL_PSA_MLKEM1024_CIPHERTEXT_LENGTH : 0)
+   ((SHARKSSL_PSA_HAS_MLKEM512 && ((bits) == SHARKSSL_PSA_MLKEM512_BITS)) ? SHARKSSL_PSA_MLKEM512_CIPHERTEXT_LENGTH : \
+    (SHARKSSL_PSA_HAS_MLKEM768 && ((bits) == SHARKSSL_PSA_MLKEM768_BITS)) ? SHARKSSL_PSA_MLKEM768_CIPHERTEXT_LENGTH : \
+    (SHARKSSL_PSA_HAS_MLKEM1024 && ((bits) == SHARKSSL_PSA_MLKEM1024_BITS)) ? SHARKSSL_PSA_MLKEM1024_CIPHERTEXT_LENGTH : 0)
 #define PSA_KEY_TYPE_RSA_PUBLIC_KEY  ((psa_key_type_t)0x4001)
 #define PSA_KEY_TYPE_RSA_KEY_PAIR    ((psa_key_type_t)0x7001)
 #define PSA_KEY_TYPE_IS_RSA(type) \
@@ -682,8 +689,9 @@ typedef uint8_t psa_ecc_family_t;
 
 
 /**
- * Attributes are value objects; setters do not allocate resources.
- * Volatile keys have an unspecified identifier in queried attributes.
+ * Attributes are value objects. The setters allocate no resources. If you
+ * query a volatile key, its identifier in the returned attributes is
+ * unspecified.
  */
 typedef struct psa_key_attributes_s
 {
@@ -831,7 +839,9 @@ typedef struct psa_custom_key_parameters_t
       ((type) == PSA_KEY_TYPE_ECC_PUBLIC_KEY(PSA_ECC_FAMILY_MONTGOMERY))) && \
       ((bits) == 255)) ? ((size_t)32) : ((size_t)0))))
 #define PSA_EXPORT_PUBLIC_KEY_MAX_SIZE      (SHARKSSL_USE_MLDSA ? (size_t)SHARKSSL_PSA_MLDSA87_PUBLIC_LENGTH : \
-                                             SHARKSSL_PSA_HAS_MLKEM1024 ? (size_t)SHARKSSL_PSA_MLKEM1024_PUBLIC_LENGTH : SHARKSSL_PSA_RSA_PUBLIC_MAX_SIZE)
+    SHARKSSL_PSA_HAS_MLKEM1024 ? (size_t)SHARKSSL_PSA_MLKEM1024_PUBLIC_LENGTH : \
+    SHARKSSL_PSA_HAS_MLKEM768 ? (size_t)SHARKSSL_PSA_MLKEM768_PUBLIC_LENGTH : \
+    SHARKSSL_PSA_HAS_MLKEM512 ? (size_t)SHARKSSL_PSA_MLKEM512_PUBLIC_LENGTH : SHARKSSL_PSA_RSA_PUBLIC_MAX_SIZE)
 #define PSA_EXPORT_KEY_PAIR_MAX_SIZE        SHARKSSL_PSA_RSA_PRIVATE_MAX_SIZE
 #define PSA_EXPORT_ASYMMETRIC_KEY_MAX_SIZE  (SHARKSSL_USE_MLDSA ? PSA_EXPORT_PUBLIC_KEY_MAX_SIZE : PSA_EXPORT_KEY_PAIR_MAX_SIZE)
 
@@ -873,6 +883,8 @@ typedef struct psa_custom_key_parameters_t
                                       SHARKSSL_PSA_ECIES_P256_BITS) : (size_t)0)
 #define PSA_ENCAPSULATE_CIPHERTEXT_MAX_SIZE \
    (SHARKSSL_PSA_HAS_MLKEM1024 ? (size_t)SHARKSSL_PSA_MLKEM1024_CIPHERTEXT_LENGTH : \
+    SHARKSSL_PSA_HAS_MLKEM768 ? (size_t)SHARKSSL_PSA_MLKEM768_CIPHERTEXT_LENGTH : \
+    SHARKSSL_PSA_HAS_MLKEM512 ? (size_t)SHARKSSL_PSA_MLKEM512_CIPHERTEXT_LENGTH : \
     SHARKSSL_PSA_HAS_ECIES_P256 ? \
     PSA_EXPORT_PUBLIC_KEY_OUTPUT_SIZE(PSA_KEY_TYPE_ECC_PUBLIC_KEY(PSA_ECC_FAMILY_SECP_R1), \
                                       SHARKSSL_PSA_ECIES_P256_BITS) : (size_t)0)
@@ -889,7 +901,7 @@ typedef struct psa_custom_key_parameters_t
     ((SHARKSSL_PSA_CCM_TAG_FIELD(alg) == 0) ? (size_t)16 : \
      (size_t)SHARKSSL_PSA_CCM_TAG_FIELD(alg)) : (size_t)0)
 #define SHARKSSL_PSA_AEAD_TAG_LENGTH(alg) \
-   ((((alg) == PSA_ALG_GCM) || \
+   (((SHARKSSL_PSA_HAS_AES_GCM && ((alg) == PSA_ALG_GCM)) || \
      (SHARKSSL_PSA_HAS_CHACHA20_POLY1305 && ((alg) == PSA_ALG_CHACHA20_POLY1305))) ? \
     (size_t)16 : SHARKSSL_PSA_AEAD_CCM_TAG_LENGTH(alg))
 /**
@@ -914,7 +926,7 @@ typedef struct psa_custom_key_parameters_t
 #define PSA_AEAD_NONCE_LENGTH(key_type, alg) \
    ((((key_type) == PSA_KEY_TYPE_CHACHA20) && SHARKSSL_PSA_HAS_CHACHA20_POLY1305 && \
      ((alg) == PSA_ALG_CHACHA20_POLY1305)) ? ((size_t)12) : \
-    (((key_type) == PSA_KEY_TYPE_AES) && ((alg) == PSA_ALG_GCM)) ? ((size_t)12) : \
+    (((key_type) == PSA_KEY_TYPE_AES) && SHARKSSL_PSA_HAS_AES_GCM && ((alg) == PSA_ALG_GCM)) ? ((size_t)12) : \
     (((SHARKSSL_PSA_HAS_AES_CCM) && ((key_type) == PSA_KEY_TYPE_AES) && \
       (PSA_ALG_CCM == PSA_ALG_AEAD_WITH_DEFAULT_LENGTH_TAG(alg))) ? ((size_t)13) : ((size_t)0)))
 #define PSA_AEAD_NONCE_MAX_SIZE  ((size_t)13)
@@ -973,7 +985,8 @@ typedef struct psa_custom_key_parameters_t
 #define PSA_CIPHER_FINISH_OUTPUT_SIZE(key_type, alg) ((size_t)0)
 #define PSA_CIPHER_FINISH_OUTPUT_MAX_SIZE  ((size_t)16)
 
-/** Password-authenticated key-exchange suite, initialized with
+/**
+ * Password-authenticated key-exchange suite, initialized with
  * PSA_PAKE_CIPHER_SUITE_INIT or psa_pake_cipher_suite_init(). Use the suite
  * accessors to configure it before psa_pake_setup().
  * \ingroup SharkSslPsaPakeApi
@@ -987,7 +1000,8 @@ typedef struct psa_pake_cipher_suite_s
 
 #define PSA_PAKE_CIPHER_SUITE_INIT  {PSA_ALG_NONE, 0, PSA_PAKE_CONFIRMED_KEY}
 
-/** Opaque PAKE operation storage owned by the caller.
+/**
+ * Opaque PAKE operation storage owned by the caller.
  * \ingroup SharkSslPsaPakeApi
  * Initialize with PSA_PAKE_OPERATION_INIT or psa_pake_operation_init(). Do not
  * inspect members, copy, or move an active operation. The provider owns its
@@ -1002,7 +1016,8 @@ typedef struct psa_pake_operation_s
 
 #define PSA_PAKE_OPERATION_INIT  {NULL, 0}
 
-/** Opaque extendable-output function (XOF) state owned by the caller.
+/**
+ * Opaque extendable-output function (XOF) state owned by the caller.
  * \ingroup SharkSslPsaXofApi
  * Initialize with PSA_XOF_OPERATION_INIT or psa_xof_operation_init(). Do not
  * inspect or modify members. Input and output buffers must not overlap this
@@ -1219,227 +1234,250 @@ psa_status_t psa_hash_compute(psa_algorithm_t alg, const uint8_t *input,
 psa_status_t psa_hash_compare(psa_algorithm_t alg, const uint8_t *input,
                               size_t input_length, const uint8_t *hash,
                               size_t hash_length);
-/** Create an inactive PAKE operation.
+/**
+ * Create an inactive PAKE operation.
  * \ingroup SharkSslPsaPakeApi
  * Do not overwrite an active operation with this value; abort it first.
- * \return psa_pake_operation_t; inactive storage equivalent to PSA_PAKE_OPERATION_INIT.
+ * \return Inactive storage equivalent to PSA_PAKE_OPERATION_INIT.
  */
 psa_pake_operation_t psa_pake_operation_init(void);
-/** Start a SPAKE2+ exchange using an existing credential key.
+/**
+ * Start a SPAKE2+ exchange using an existing credential key.
  * \ingroup SharkSslPsaPakeApi
  * This provider supports confirmed P-256 with PSA_ALG_SPAKE2P_HMAC(PSA_ALG_SHA_256).
  * It copies the suite and credential data and retains a key dependency until
  * extraction or abort. Set the role, optional identities and context next;
  * see \ref SharkSslPsaPakeApi for the message order and error cleanup.
- * \param operation psa_pake_operation_t *; required initialized, inactive object.
- * \param password_key psa_key_id_t; live 256-bit SPAKE2+ SECP_R1 key-pair or
+ * \param operation Required initialized, inactive object.
+ * \param password_key Live 256-bit SPAKE2+ SECP_R1 key-pair or
  * public-key handle, with PSA_KEY_USAGE_DERIVE and the suite's algorithm policy.
  * The client requires a key pair; the server accepts either credential type.
- * \param cipher_suite const psa_pake_cipher_suite_t *; required suite, borrowed
+ * \param cipher_suite Required suite, borrowed
  * for this call; use SHARKSSL_PSA_SPAKE2P_PRIMITIVE and PSA_PAKE_CONFIRMED_KEY.
- * \return psa_status_t; PSA_SUCCESS, or a negative error for invalid arguments,
+ * \return PSA_SUCCESS, or a negative error for invalid arguments,
  * active/failed state, unsupported suite, key access/policy, allocation, or hash setup.
  */
 psa_status_t psa_pake_setup(psa_pake_operation_t *operation, psa_key_id_t password_key, const psa_pake_cipher_suite_t *cipher_suite);
-/** Select the local SPAKE2+ role once, before exchanging messages.
+/**
+ * Select the local SPAKE2+ role once, before exchanging messages.
  * \ingroup SharkSslPsaPakeApi
- * \param operation psa_pake_operation_t *; required operation after successful setup.
- * \param role psa_pake_role_t; PSA_PAKE_ROLE_CLIENT or PSA_PAKE_ROLE_SERVER.
+ * \param operation The operation you just set up.
+ * \param role PSA_PAKE_ROLE_CLIENT or PSA_PAKE_ROLE_SERVER.
  * A public-key credential cannot be used for the client role.
- * \return psa_status_t; PSA_SUCCESS, or a negative error for invalid arguments,
+ * \return PSA_SUCCESS, or a negative error for invalid arguments,
  * repeated role selection, invalid operation state, or an unavailable credential key.
  */
 psa_status_t psa_pake_set_role(psa_pake_operation_t *operation, psa_pake_role_t role);
-/** Set the local identity once, before any exchange message.
+/**
+ * Set the local identity once, before any exchange message.
  * \ingroup SharkSslPsaPakeApi
  * The provider copies the bytes. An omitted identity is empty.
- * \param operation psa_pake_operation_t *; required operation after setup.
- * \param user_id const uint8_t *; borrowed identity bytes; NULL only if user_id_len is 0.
- * \param user_id_len size_t; identity length in bytes; 0 is allowed.
- * \return psa_status_t; PSA_SUCCESS, or a negative error for invalid arguments,
+ * \param operation The operation you set up.
+ * \param user_id Borrowed identity bytes. Pass NULL only if user_id_len is 0.
+ * \param user_id_len Identity length in bytes. Zero is allowed.
+ * \return PSA_SUCCESS, or a negative error for invalid arguments,
  * allocation failure, an unavailable key, repeated setting, or an exchange already started.
  */
 psa_status_t psa_pake_set_user(psa_pake_operation_t *operation, const uint8_t *user_id, size_t user_id_len);
-/** Set the peer identity once, before any exchange message.
+/**
+ * Set the peer identity once, before any exchange message.
  * \ingroup SharkSslPsaPakeApi
  * The provider copies the bytes. Match the peer's local identity; an omitted
  * identity is empty.
- * \param operation psa_pake_operation_t *; required operation after setup.
- * \param peer_id const uint8_t *; borrowed identity bytes; NULL only if peer_id_len is 0.
- * \param peer_id_len size_t; identity length in bytes; 0 is allowed.
- * \return psa_status_t; PSA_SUCCESS, or a negative error for invalid arguments,
+ * \param operation The operation you set up.
+ * \param peer_id Borrowed identity bytes. Pass NULL only if peer_id_len is 0.
+ * \param peer_id_len Identity length in bytes. Zero is allowed.
+ * \return PSA_SUCCESS, or a negative error for invalid arguments,
  * allocation failure, an unavailable key, repeated setting, or an exchange already started.
  */
 psa_status_t psa_pake_set_peer(psa_pake_operation_t *operation, const uint8_t *peer_id, size_t peer_id_len);
-/** Add an optional context to the exchange transcript before any message.
+/**
+ * Add an optional context to the exchange transcript before any message.
  * \ingroup SharkSslPsaPakeApi
  * May be called once. An explicit empty context adds a zero-length transcript
  * field; omitting this call adds no field. Both peers must make the same choice.
- * \param operation psa_pake_operation_t *; required operation after setup.
- * \param context const uint8_t *; bytes borrowed for this call; NULL only if context_length is 0.
- * \param context_length size_t; context length in bytes; 0 is allowed.
- * \return psa_status_t; PSA_SUCCESS, or a negative error for invalid arguments,
+ * \param operation The operation you set up.
+ * \param context Bytes borrowed for this call; NULL only if context_length is 0.
+ * \param context_length Context length in bytes. Zero is allowed.
+ * \return PSA_SUCCESS, or a negative error for invalid arguments,
  * operation state, an unavailable key, or transcript hashing failure.
  */
 psa_status_t psa_pake_set_context(psa_pake_operation_t *operation, const uint8_t *context, size_t context_length);
-/** Consume the next peer message in the SPAKE2+ exchange.
+/**
+ * Consume the next peer message in the SPAKE2+ exchange.
  * \ingroup SharkSslPsaPakeApi
  * Follow the order in \ref SharkSslPsaPakeApi. Input is borrowed for this call.
- * \param operation psa_pake_operation_t *; required active operation with its role set.
- * \param step psa_pake_step_t; PSA_PAKE_STEP_KEY_SHARE or PSA_PAKE_STEP_CONFIRM
+ * \param operation An active operation with the role already set.
+ * \param step PSA_PAKE_STEP_KEY_SHARE or PSA_PAKE_STEP_CONFIRM
  * as required by the next peer message.
- * \param input const uint8_t *; required message buffer, disjoint from operation.
- * \param input_length size_t; exactly 65 bytes for a P-256 share or 32 for confirmation.
- * \return psa_status_t; PSA_SUCCESS, PSA_ERROR_INVALID_SIGNATURE for a bad
+ * \param input Required message buffer, disjoint from operation.
+ * \param input_length Exactly 65 bytes for a P-256 share or 32 for confirmation.
+ * \return PSA_SUCCESS, PSA_ERROR_INVALID_SIGNATURE for a bad
  * confirmation, or another negative error for malformed input, incorrect call
  * order, unavailable key, or cryptographic failure. Errors require abort before reuse.
  */
 psa_status_t psa_pake_input(psa_pake_operation_t *operation, psa_pake_step_t step, const uint8_t *input, size_t input_length);
-/** Produce the next local SPAKE2+ message.
+/**
+ * Produce the next local SPAKE2+ message.
  * \ingroup SharkSslPsaPakeApi
  * Follow the order in \ref SharkSslPsaPakeApi. Even a buffer-capacity error
  * terminates this exchange; it cannot be retried on the same active state.
- * \param operation psa_pake_operation_t *; required active operation with its role set.
- * \param step psa_pake_step_t; PSA_PAKE_STEP_KEY_SHARE or PSA_PAKE_STEP_CONFIRM
+ * \param operation An active operation with the role already set.
+ * \param step PSA_PAKE_STEP_KEY_SHARE or PSA_PAKE_STEP_CONFIRM
  * as required by the next local message.
- * \param output uint8_t *; required caller-owned buffer, disjoint from operation.
- * \param output_size size_t; buffer capacity in bytes, at least 65 for a share
+ * \param output Required caller-owned buffer, disjoint from operation.
+ * \param output_size Buffer capacity in bytes, at least 65 for a share
  * or 32 for confirmation; PSA_PAKE_OUTPUT_SIZE supplies the required size.
- * \param output_length size_t *; required byte-count output, set to 0 on failure.
- * \return psa_status_t; PSA_SUCCESS, PSA_ERROR_BUFFER_TOO_SMALL, or another
+ * \param output_length Receives the byte count, or 0 on failure. Required.
+ * \return PSA_SUCCESS, PSA_ERROR_BUFFER_TOO_SMALL, or another
  * negative argument/state/key/RNG/cryptographic error. Output is usable only on success.
  */
 psa_status_t psa_pake_output(psa_pake_operation_t *operation, psa_pake_step_t step, uint8_t *output, size_t output_size, size_t *output_length);
-/** Import the confirmed shared secret as a provider key and end the exchange.
+/**
+ * Import the confirmed shared secret as a provider key and end the exchange.
  * \ingroup SharkSslPsaPakeApi
  * Both confirmation steps must have completed. Success clears the operation
  * and releases its credential dependency. The returned key remains live until
  * the application destroys it with psa_destroy_key().
- * \param operation psa_pake_operation_t *; required completed operation.
- * \param attributes const psa_key_attributes_t *; required output-key policy,
+ * \param operation Required completed operation.
+ * \param attributes Required output-key policy,
  * borrowed for this call. Leave bits at 0; the imported secret is 32 bytes.
  * Supported types are PSA_KEY_TYPE_DERIVE, PSA_KEY_TYPE_HMAC, PSA_KEY_TYPE_AES,
  * and PSA_KEY_TYPE_CHACHA20, subject to the provider's import policy.
- * \param key psa_key_id_t *; required handle output; set to PSA_KEY_ID_NULL on failure.
- * \return psa_status_t; PSA_SUCCESS, or a negative argument/state/key-import error.
+ * \param key Receives the key handle, or PSA_KEY_ID_NULL on failure. Required.
+ * \return PSA_SUCCESS, or a negative argument/state/key-import error.
  * On failure, abort the operation before reusing it.
  */
 psa_status_t psa_pake_get_shared_key(psa_pake_operation_t *operation, const psa_key_attributes_t *attributes, psa_key_id_t *key);
-/** Release a PAKE operation and reset it to the inactive state.
+/**
+ * Release a PAKE operation and reset it to the inactive state.
  * \ingroup SharkSslPsaPakeApi
  * Frees allocated state, clears exchange secrets, and releases the credential
  * dependency. Does not destroy the credential key. Safe after success, failure,
  * or a previous abort.
- * \param operation psa_pake_operation_t *; required initialized operation.
- * \return psa_status_t; PSA_SUCCESS, or PSA_ERROR_INVALID_ARGUMENT for NULL.
+ * \param operation Required initialized operation.
+ * \return PSA_SUCCESS, or PSA_ERROR_INVALID_ARGUMENT for NULL.
  */
 psa_status_t psa_pake_abort(psa_pake_operation_t *operation);
 
-/** Create an unconfigured PAKE suite.
+/**
+ * Create an unconfigured PAKE suite.
  * \ingroup SharkSslPsaPakeApi
- * \return psa_pake_cipher_suite_t; algorithm PSA_ALG_NONE, primitive 0,
+ * \return Algorithm PSA_ALG_NONE, primitive 0,
  * and PSA_PAKE_CONFIRMED_KEY. Set algorithm and primitive before setup.
  */
 psa_pake_cipher_suite_t psa_pake_cipher_suite_init(void);
-/** Read a suite's algorithm selector.
+/**
+ * Read a suite's algorithm selector.
  * \ingroup SharkSslPsaPakeApi
- * \param cipher_suite const psa_pake_cipher_suite_t *; required initialized suite.
- * \return psa_algorithm_t; stored selector, initially PSA_ALG_NONE.
+ * \param cipher_suite Required initialized suite.
+ * \return Stored selector, initially PSA_ALG_NONE.
  */
 psa_algorithm_t psa_pake_cs_get_algorithm(const psa_pake_cipher_suite_t *cipher_suite);
-/** Store a suite's algorithm selector without validating provider support.
+/**
+ * Store a suite's algorithm selector without validating provider support.
  * \ingroup SharkSslPsaPakeApi
- * \param cipher_suite psa_pake_cipher_suite_t *; required writable suite.
- * \param alg psa_algorithm_t; algorithm selector; this provider supports
+ * \param cipher_suite Required writable suite.
+ * \param alg Algorithm selector; this provider supports
  * PSA_ALG_SPAKE2P_HMAC(PSA_ALG_SHA_256). Validation occurs at setup.
  * \note This function returns no status.
  */
 void psa_pake_cs_set_algorithm(psa_pake_cipher_suite_t *cipher_suite, psa_algorithm_t alg);
-/** Read a suite's encoded primitive.
+/**
+ * Read a suite's encoded primitive.
  * \ingroup SharkSslPsaPakeApi
- * \param cipher_suite const psa_pake_cipher_suite_t *; required initialized suite.
- * \return psa_pake_primitive_t; stored primitive, initially 0.
+ * \param cipher_suite Required initialized suite.
+ * \return Stored primitive, initially 0.
  */
 psa_pake_primitive_t psa_pake_cs_get_primitive(const psa_pake_cipher_suite_t *cipher_suite);
-/** Store a suite's primitive without validating provider support.
+/**
+ * Store a suite's primitive without validating provider support.
  * \ingroup SharkSslPsaPakeApi
- * \param cipher_suite psa_pake_cipher_suite_t *; required writable suite.
- * \param primitive psa_pake_primitive_t; encoded primitive; use
+ * \param cipher_suite Required writable suite.
+ * \param primitive Encoded primitive; use
  * SHARKSSL_PSA_SPAKE2P_PRIMITIVE for this provider's P-256 suite.
  * \note This function returns no status. Validation occurs at setup.
  */
 void psa_pake_cs_set_primitive(psa_pake_cipher_suite_t *cipher_suite, psa_pake_primitive_t primitive);
-/** Read a suite's key-confirmation mode.
+/**
+ * Read a suite's key-confirmation mode.
  * \ingroup SharkSslPsaPakeApi
- * \param cipher_suite const psa_pake_cipher_suite_t *; required initialized suite.
- * \return uint32_t; stored mode, initially PSA_PAKE_CONFIRMED_KEY.
+ * \param cipher_suite Required initialized suite.
+ * \return Stored mode, initially PSA_PAKE_CONFIRMED_KEY.
  */
 uint32_t psa_pake_cs_get_key_confirmation(const psa_pake_cipher_suite_t *cipher_suite);
-/** Store a suite's key-confirmation mode without validation.
+/**
+ * Store a suite's key-confirmation mode without validation.
  * \ingroup SharkSslPsaPakeApi
- * \param cipher_suite psa_pake_cipher_suite_t *; required writable suite.
- * \param key_confirmation uint32_t; mode selector. This provider supports
+ * \param cipher_suite Required writable suite.
+ * \param key_confirmation Mode selector. This provider supports
  * PSA_PAKE_CONFIRMED_KEY only; other values are rejected at setup.
  * \note This function returns no status.
  */
 void psa_pake_cs_set_key_confirmation(psa_pake_cipher_suite_t *cipher_suite, uint32_t key_confirmation);
 
-/** Create an inactive XOF operation.
+/**
+ * Create an inactive XOF operation.
  * \ingroup SharkSslPsaXofApi
- * \return psa_xof_operation_t; inactive state equivalent to PSA_XOF_OPERATION_INIT.
+ * \return Inactive state equivalent to PSA_XOF_OPERATION_INIT.
  */
 psa_xof_operation_t psa_xof_operation_init(void);
-/** Start a SHAKE operation with no customization context.
+/**
+ * Start a SHAKE operation with no customization context.
  * \ingroup SharkSslPsaXofApi
  * Requires SHARKSSL_USE_SHAKE. Failure leaves an inactive operation inactive;
  * attempting setup on an active operation does not replace it.
- * \param operation psa_xof_operation_t *; required initialized, inactive state.
- * \param alg psa_algorithm_t; PSA_ALG_SHAKE128 or PSA_ALG_SHAKE256.
- * \return psa_status_t; PSA_SUCCESS, PSA_ERROR_INVALID_ARGUMENT for NULL or a
+ * \param operation Required initialized, inactive state.
+ * \param alg PSA_ALG_SHAKE128 or PSA_ALG_SHAKE256.
+ * \return PSA_SUCCESS, PSA_ERROR_INVALID_ARGUMENT for NULL or a
  * non-XOF selector, PSA_ERROR_BAD_STATE for active state, or
  * PSA_ERROR_NOT_SUPPORTED for an unavailable algorithm.
  */
 psa_status_t psa_xof_setup(psa_xof_operation_t *operation, psa_algorithm_t alg);
-/** Reject customization contexts for this provider's SHAKE algorithms.
+/**
+ * Reject customization contexts for this provider's SHAKE algorithms.
  * \ingroup SharkSslPsaXofApi
  * Do not call this function for SHAKE, even with an empty context. An active
  * operation is cleared and marked failed; abort it before reuse.
- * \param operation psa_xof_operation_t *; operation to configure.
- * \param context const uint8_t *; ignored; no bytes are read or retained.
- * \param context_length size_t; ignored requested context length in bytes.
- * \return psa_status_t; PSA_ERROR_INVALID_ARGUMENT just after setup or for
+ * \param operation Operation to configure.
+ * \param context Ignored. The function neither reads nor retains these bytes.
+ * \param context_length Ignored requested context length in bytes.
+ * \return PSA_ERROR_INVALID_ARGUMENT just after setup or for
  * NULL operation, otherwise PSA_ERROR_BAD_STATE. Never returns success.
  */
 psa_status_t psa_xof_set_context(psa_xof_operation_t *operation, const uint8_t *context, size_t context_length);
-/** Append SHAKE input before the first output call.
+/**
+ * Append SHAKE input before the first output call.
  * \ingroup SharkSslPsaXofApi
  * May be called repeatedly. Input is consumed synchronously and not retained.
- * \param operation psa_xof_operation_t *; required state after successful setup,
+ * \param operation Required state after successful setup,
  * with no output call yet.
- * \param input const uint8_t *; borrowed input, disjoint from operation;
+ * \param input Borrowed input, disjoint from operation;
  * NULL is allowed only when input_length is 0.
- * \param input_length size_t; input length in bytes; 0 is allowed.
- * \return psa_status_t; PSA_SUCCESS, PSA_ERROR_INVALID_ARGUMENT for an invalid
+ * \param input_length Input length in bytes. Zero is allowed.
+ * \return PSA_SUCCESS, PSA_ERROR_INVALID_ARGUMENT for an invalid
  * pointer, or PSA_ERROR_BAD_STATE for invalid call order. Abort after an error.
  */
 psa_status_t psa_xof_update(psa_xof_operation_t *operation, const uint8_t *input, size_t input_length);
-/** Read bytes from the SHAKE output stream.
+/**
+ * Read bytes from the SHAKE output stream.
  * \ingroup SharkSslPsaXofApi
  * The first call finalizes input, even for zero output bytes. Further calls
  * continue the stream; no later update is allowed. Abort after the last output.
- * \param operation psa_xof_operation_t *; required active SHAKE state.
- * \param output uint8_t *; caller-owned buffer of at least output_length bytes,
+ * \param operation Required active SHAKE state.
+ * \param output Caller-owned buffer of at least output_length bytes,
  * disjoint from operation; NULL only when output_length is 0.
- * \param output_length size_t; requested byte count; 0 is allowed.
- * \return psa_status_t; PSA_SUCCESS, PSA_ERROR_INVALID_ARGUMENT for an invalid
+ * \param output_length Requested byte count; 0 is allowed.
+ * \return PSA_SUCCESS, PSA_ERROR_INVALID_ARGUMENT for an invalid
  * pointer, or PSA_ERROR_BAD_STATE for inactive/failed state. Abort after an error.
  */
 psa_status_t psa_xof_output(psa_xof_operation_t *operation, uint8_t *output, size_t output_length);
-/** Clear an XOF operation and reset it for setup or release.
+/**
+ * Clear an XOF operation and reset it for setup or release.
  * \ingroup SharkSslPsaXofApi
  * Safe for an initialized operation in any phase, including after an error.
- * \param operation psa_xof_operation_t *; required initialized operation.
- * \return psa_status_t; PSA_SUCCESS, or PSA_ERROR_INVALID_ARGUMENT for NULL.
+ * \param operation Required initialized operation.
+ * \return PSA_SUCCESS, or PSA_ERROR_INVALID_ARGUMENT for NULL.
  */
 psa_status_t psa_xof_abort(psa_xof_operation_t *operation);
 

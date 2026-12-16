@@ -10,7 +10,7 @@
  ****************************************************************************
  *   PROGRAM MODULE
  *
- *   $Id: HttpCfg.h 7038 2026-11-30 20:47:21Z wini $
+ *   $Id: HttpCfg.h 7202 2026-12-16 19:37:27Z wini $
  *
  *   COPYRIGHT:  Real Time Logic LLC, 2007 - 2026
  *
@@ -65,6 +65,8 @@
 
 
 #include <TargConfig.h>
+#define BA_SODISP_USE_UDP
+#define BA_SODISP_SEND send
 #include <gBsdDspO.h>
 #include <NetConv.h>
 

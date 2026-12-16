@@ -10,7 +10,7 @@
  ****************************************************************************
  *   PROGRAM MODULE
  *
- *   $Id: SoDisp.h 7122 2026-12-07 22:30:46Z wini $
+ *   $Id: SoDisp.h 7202 2026-12-16 19:37:27Z wini $
  *
  *   COPYRIGHT:  Real Time Logic LLC, 2002-2026
  *
@@ -35,7 +35,7 @@
 
 /** @file SoDisp.h
  * @brief Run the socket event loop and choose which connections it watches.
- * @see \ref SoDispGuide
+ * @see \ref SoDispDesign, \ref SoDispGuide
  */
 
 #ifndef _SoDisp_h
@@ -75,6 +75,15 @@ struct HttpServer;
  * \snippet{doc} sodisp.md sodisp-connection
  *
  * \snippet{doc} sodisp.md sodisp-stream
+ *
+ * \section sodisp_wakeup How a worker wakes the dispatcher
+ *
+ * \anchor sodisp_notify
+ * \anchor sodisp_ports
+ * \anchor sodisp_config
+ * A worker may enable events for a socket while the dispatcher is
+ * waiting on other sockets. See \ref sodisp_design_wakeup for an
+ * illustrated example and \ref sodisp_design_config for idle waits.
  *
  * \section sodisp_shutdown Locking and shutdown
  * \snippet{doc} sodisp.md sodisp-locking
@@ -125,8 +134,9 @@ HttpResponse::getRequest, SoDispCon::getDispatcher,
  * The application owns the dispatcher and its mutex. Registration borrows
  * each connection from its owner, who keeps it at the same address until removal.
  * An HttpServer or a SharkSSL OpenSSL client can share a running dispatcher.
- * See \ref SoDispGuide for an illustrated walkthrough, \ref DispatcherMutext
- * for locking, and \ref NativeStart for server startup.
+ * See \ref SoDispDesign for the event loop, \ref SoDispGuide for a
+ * walkthrough, \ref DispatcherMutext for locking, and \ref NativeStart
+ * for server startup.
  * The <a href="../../introduction.html#oo_c">C/C++ mapping</a> explains
  * how to use these operations from C.
  */
@@ -206,12 +216,14 @@ typedef struct SoDisp
        * internal poll delay. Continuous activity can keep the call running.
        * Other ports have their own wait behavior. Use a timer for a protocol
        * deadline. The loop returns no socket error status.
+       * See \ref SoDispDesign for the event loop and
+       * \ref sodisp_design_wakeup for activation from a worker thread.
        */
       void run(S32 timeout=-1);
 #endif
       DISPATCHER_DATA;
       ThreadMutex* mutex;
-      void* timeoutO;
+      void* timeoutO; /* Port-private, borrowed under the dispatcher mutex. */
       BaBool doExit;
 } SoDisp;
 

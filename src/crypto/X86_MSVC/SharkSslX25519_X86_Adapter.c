@@ -10,7 +10,7 @@
  ****************************************************************************
  *   PROGRAM MODULE
  *
- *   $Id: SharkSslX25519_X86_Adapter.c 7039 2026-11-30 20:47:43Z wini $
+ *   $Id: SharkSslX25519_X86_Adapter.c 7183 2026-12-14 06:55:27Z gianluca $
  *
  *   COPYRIGHT:  Real Time Logic LLC, 2010 - 2026
  *
@@ -33,7 +33,7 @@
  ****************************************************************************
  */
 
-/*
+/**
  *   Microsoft x86 X25519 backend adapter
  */
 
@@ -47,7 +47,7 @@
 #if (!defined(_MSC_VER) || !defined(_M_IX86) || defined(_M_ARM64EC))
 #error This X25519 adapter requires the Microsoft x86 ABI
 #endif
-#if (!SHARKSSL_USE_ECC || !SHARKSSL_ECC_USE_CURVE25519 || !SHARKSSL_X25519_DEDICATED)
+#if ((!SHARKSSL_USE_ECC) || (!SHARKSSL_ECC_USE_CURVE25519) || (!SHARKSSL_X25519_DEDICATED))
 #error This X25519 adapter requires dedicated Curve25519 with ECC enabled
 #endif
 #if SHARKSSL_X25519_ASM
@@ -71,7 +71,8 @@ static int sharkssl_x25519_avx2Available(void)
    return (int)value;
 }
 
-/* Process all scalar bits with SharkSSL's existing word placement,
+/**
+ * Process all scalar bits with SharkSSL's existing word placement,
  * including short inputs, and return 1 with a canonical eight-word result.
  * result may alias either input. Clamping and zero-secret rejection stay in
  * the public API; the assembly masks coordinate bit 255.

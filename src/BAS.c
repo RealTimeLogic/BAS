@@ -47486,6 +47486,10 @@ void luaopen_opcua_packed_static(lua_State* L)
 #include <AllocatorIntf.h>
 
 
+#define BA_WKREFIX "\137\102\101\127\113\122\111\130"
+#define BA_WKREFTAB "\137\102\101\127\113"
+
+
 
 typedef struct LHttpCommand
 {
@@ -47993,7 +47997,12 @@ U8 SharkSslCert_validateBlob(SharkSslCert cert, U32 len);
 
  
 
+#if SHARKSSL_ENABLE_MLDSA_COMPOSITE_CERT
+
+#define SHARKSSL_EXPLEN_LENGTH_BYTE(e)             ((mcbspregister(e) == SHARKSSL_EXPLEN_COMPOSITE_PUB_FORMAT) ? 0 : ((e) & 0x00FF))
+#else
 #define SHARKSSL_EXPLEN_LENGTH_BYTE(e)             ((e) & 0x00FF)
+#endif
 #if SHARKSSL_ENABLE_MLDSA_SIGN
 
 #define mousethresh(e) ((U16)((mcbspregister(e) == SHARKSSL_EXPLEN_KEYTYPE_MLDSA && \
@@ -48011,6 +48020,12 @@ U8 SharkSslCertKey_validMldsaLengths(U16 expLen, U16 _XzY0x2D9);
 #define ts409partitions                 0x2
 #define SHARKSSL_EXPLEN_KEYTYPE_EDDSA              0x4
 #define SHARKSSL_EXPLEN_KEYTYPE_MLDSA              0x6
+#if SHARKSSL_ENABLE_MLDSA_COMPOSITE_CERT
+
+#define SHARKSSL_EXPLEN_KEYTYPE_MLDSA_COMPOSITE    0x7
+#define SHARKSSL_EXPLEN_COMPOSITE_PUB_FORMAT       (cacherange | SHARKSSL_EXPLEN_KEYTYPE_MLDSA_COMPOSITE)
+#define SHARKSSL_EXPLEN_COMPOSITE_PUB(id)          ((SHARKSSL_EXPLEN_COMPOSITE_PUB_FORMAT << 8) | (id))
+#endif
 #define mutantchannel               0x6
 #define cacherange                 0x8
 
@@ -48027,7 +48042,12 @@ U8 SharkSslCertKey_validMldsaLengths(U16 expLen, U16 _XzY0x2D9);
 #endif
 
 #define coupledexynos(e)               (mcbspregister(e) & cacherange)
+#if SHARKSSL_ENABLE_MLDSA_COMPOSITE_CERT
+#define allocatoralloc(e)             ((SHARKSSL_EXPLEN_COMPOSITE_PUB_FORMAT == mcbspregister(e)) ? \
+                                                   SHARKSSL_EXPLEN_KEYTYPE_MLDSA_COMPOSITE : (mcbspregister(e) & mutantchannel))
+#else
 #define allocatoralloc(e)             (mcbspregister(e) & mutantchannel)
+#endif
 #define machinekexec(e)          (allocatoralloc(e) == rewindsingle)
 #define machinereboot(e)           (allocatoralloc(e) == ts409partitions)
 #define SHARKSSL_EXPLEN_IS_KEYTYPE_EDDSA(e)        (allocatoralloc(e) == SHARKSSL_EXPLEN_KEYTYPE_EDDSA)
@@ -48109,6 +48129,7 @@ typedef struct SharkSslCSCert
 #define domainnumber              SHARKSSL_HASHID_SHA256
 #define probewrite              SHARKSSL_HASHID_SHA384
 #define batterythread              SHARKSSL_HASHID_SHA512
+#define SHARKSSL_HASHALGORITHM_SHAKE256_512        0x07  
 #define defaultspectre        0xEE  
 
 
@@ -48119,8 +48140,11 @@ typedef struct SharkSslCertKey
    U16 modLen, expLen;
 } SharkSslCertKey;
 
+#if SHARKSSL_ENABLE_MLDSA_COMPOSITE_CERT
+const struct SharkSslCompositeProfile *SharkSslCertKey_compositeProfile(const SharkSslCertKey *key, U8 printtimestamp);
+#endif
 
-#if   SHARKSSL_USE_SHA_512
+#if   (SHARKSSL_USE_SHA_512 || SHARKSSL_HAS_MLDSA_ED448_CERT)
 #define SHARKSSL_MAX_HASH_LEN  SHARKSSL_SHA512_HASH_LEN
 #elif SHARKSSL_USE_SHA_384
 #define SHARKSSL_MAX_HASH_LEN  SHARKSSL_SHA384_HASH_LEN
@@ -48130,19 +48154,21 @@ typedef struct SharkSslCertKey
 
 typedef struct SharkSslSignature  
 {
+   U8 *signature;
+   #if (SHARKSSL_ENABLE_EDDSA || SHARKSSL_ENABLE_MLDSA_CERT)
+   const U8 *message;
+   #endif
    #if (SHARKSSL_MAX_HASH_LEN > (SHARKSSL_MD5_HASH_LEN + SHARKSSL_SHA1_HASH_LEN))
    U8 hash[SHARKSSL_MAX_HASH_LEN];
    #else
    U8 hash[SHARKSSL_MD5_HASH_LEN + SHARKSSL_SHA1_HASH_LEN];
    #endif
-   U8 *signature;
+   #if (SHARKSSL_ENABLE_EDDSA || SHARKSSL_ENABLE_MLDSA_CERT)
+   U32 messageLen;
+   #endif
    U16 signLen;
    U8  signatureAlgo;
    U8  hashAlgo;
-   #if (SHARKSSL_ENABLE_EDDSA || SHARKSSL_ENABLE_MLDSA_CERT)
-   const U8 *message;
-   U32 messageLen;
-   #endif
 } SharkSslSignature;
 
 
@@ -48250,7 +48276,11 @@ int SharkSslECDSAParam_ECDSAEx(const SharkSslECDSAParam *audioshutdown, void *_X
 U16 relocationchain(SharkSslCertKey *disableclock);
 #endif
 
-#if SHARKSSL_ENABLE_CA_LIST
+
+#define SHARKSSL_HAS_CERT_PARSER ((SHARKSSL_SSL_CLIENT_CODE && SHARKSSL_HAS_X509) || SHARKSSL_SSL_SERVER_CODE || \
+                                  SHARKSSL_ENABLE_CSR_SIGNING || SHARKSSL_SSL_TOOLS_CODE || SHARKSSL_ENABLE_SIGNER_CHAIN)
+
+#if (SHARKSSL_ENABLE_CA_LIST && SHARKSSL_HAS_CERT_PARSER)
 U8   SharkSslCAList_validate(SharkSslCAList, U32);
 #endif
 
@@ -48308,7 +48338,7 @@ U8   SharkSslCertKey_validateECDSACertPSA(const SharkSslCertKey*, SharkSslCert, 
 #if (SHARKSSL_ENABLE_EDDSA && SHARKSSL_PSA_CONSUMER)
 U8   SharkSslCertKey_validateEdDSACertPSA(const SharkSslCertKey*, SharkSslCert, psa_key_id_t);
 #endif
-#if SHARKSSL_ENABLE_CLIENT_AUTH
+#if (SHARKSSL_ENABLE_CLIENT_AUTH && SHARKSSL_HAS_CERT_PARSER)
 U8   domainassociate(SharkSslCert, U8*, U16);
 #endif
 #if (SHARKSSL_TLS_1_2 && SHARKSSL_TLS_1_3)
@@ -48552,7 +48582,7 @@ void    SharkSslBigInt_modulo_(SharkSslBigInt *injectexception, const SharkSslBi
                                SharkSslBigIntWord *afterhandler);
 
 int     SharkSslBigInt_modulo(SharkSslBigInt *injectexception, const SharkSslBigInt *mod);
-#if (SHARKSSL_ENABLE_RSA || SHARKSSL_ENABLE_ECCKEY_CREATE)
+#if (SHARKSSL_ENABLE_RSA || SHARKSSL_ENABLE_ECCKEY_CREATE || SHARKSSL_HAS_MLDSA_EDDSA_SIGN)
 
 void    SharkSslBigInt_moduloRSACT(SharkSslBigInt *o, const SharkSslBigInt *mod,
                                    SharkSslBigIntWord *remainder, SharkSslBigIntWord *_XzY0x20E);
@@ -48587,9 +48617,10 @@ int     SharkSslBigInt_expmodPublicCT(const SharkSslBigInt *base, const SharkSsl
 
 #define SHARKSSL_RSA_PRIVATE_CT (SHARKSSL_ENABLE_RSA &&                                       \
         (SHARKSSL_ENABLE_DHE_RSA || SHARKSSL_SSL_SERVER_CODE || SHARKSSL_ENABLE_RSA_API ||    \
-         (SHARKSSL_SSL_CLIENT_CODE && SHARKSSL_ENABLE_CLIENT_AUTH)))
+         (SHARKSSL_SSL_CLIENT_CODE && SHARKSSL_ENABLE_CLIENT_AUTH) ||                         \
+         (SHARKSSL_HAS_MLDSA_RSA_CERT && SHARKSSL_ENABLE_MLDSA_SIGN)))
 
-#if (SHARKSSL_RSA_PRIVATE_CT || SHARKSSL_ENABLE_ECDHE_RSA || SHARKSSL_ENABLE_ECDHE_ECDSA || (SHARKSSL_USE_ECC && SHARKSSL_ECC_USE_CURVE25519 && SHARKSSL_ENABLE_X25519_API))
+#if (SHARKSSL_HAS_MLDSA_EDDSA_SIGN || SHARKSSL_RSA_PRIVATE_CT || SHARKSSL_ENABLE_ECDHE_RSA || SHARKSSL_ENABLE_ECDHE_ECDSA || (SHARKSSL_USE_ECC && SHARKSSL_ECC_USE_CURVE25519 && SHARKSSL_ENABLE_X25519_API))
 void    SharkSslBigInt_submodCT(SharkSslBigInt *o1, const SharkSslBigInt *o2, const SharkSslBigInt *mod);
 #endif
 
@@ -48597,8 +48628,11 @@ void    SharkSslBigInt_submodCT(SharkSslBigInt *o1, const SharkSslBigInt *o2, co
 int     SharkSslBigInt_invmodOddCT(SharkSslBigInt *o, const SharkSslBigInt *mod);
 #endif
 
-#if (SHARKSSL_ENABLE_RSA || SHARKSSL_ECDSA_ORDER_CT)
+#if (SHARKSSL_ENABLE_RSA || SHARKSSL_ECDSA_ORDER_CT || SHARKSSL_HAS_MLDSA_EDDSA_SIGN)
 void    SharkSslBigInt_addmodCT(SharkSslBigInt *o1, const SharkSslBigInt *o2, const SharkSslBigInt *mod);
+#endif
+
+#if (SHARKSSL_ENABLE_RSA || SHARKSSL_ECDSA_ORDER_CT)
 int     SharkSslBigInt_montR2CT(const SharkSslBigInt *mod, SharkSslBigInt *r2);
 
 int     SharkSslBigInt_expmodCT(const SharkSslBigInt *base, const SharkSslBigInt *exp,
@@ -48713,6 +48747,16 @@ extern "\103" {
 
 void    clearerrors(SharkSslECCurve *o, U16 type);
 
+#if SHARKSSL_HAS_MLDSA_EDDSA_CERT
+int SharkSslEdDSA_verify(const U8 *key, U16 keyLen, const U8 *signature, U16 signatureLen, const U8 *message, U32 messageLen);
+#if SHARKSSL_ENABLE_MLDSA_SIGN
+#if SHARKSSL_HAS_MLDSA_EDDSA_KEYGEN
+int SharkSslEdDSA_publicKey(U8 *key, const U8 *seed, U16 keyLen);
+#endif
+int SharkSslEdDSA_sign(const U8 *seed, const U8 *key, U16 keyLen, U8 *signature, const U8 *message, U32 messageLen);
+#endif
+#endif
+
 int     SharkSslECCurve_setPoint_NB(SharkSslECCurve *o, SharkSslECPoint *p);
 #if SHARKSSL_ECC_USE_EDWARDS
 int     SharkSslECCurve_setPoint_ED(SharkSslECCurve *o, SharkSslECPoint *p);
@@ -48733,6 +48777,15 @@ int     SharkSslECCurve_multiply_ED(SharkSslECCurve *o, SharkSslBigInt *k,
 
 #if (SHARKSSL_ENABLE_ECDSA && SHARKSSL_ECC_USE_SECP256R1)
 int SharkSslECCurve_addP256(SharkSslECCurve *curve, SharkSslECPoint *_XzY0x1C0, SharkSslECPoint *result);
+#endif
+
+#define SHARKSSL_ECC_VERIFY_P256 (SHARKSSL_ECC_P256_FAST_VERIFY && SHARKSSL_ENABLE_ECDSA && SHARKSSL_ECC_USE_SECP256R1 && \
+                                  SHARKSSL_ECC_VERIFY_POINT_REQUIRED && (SHARKSSL_BIGINT_WORDSIZE == 32) && \
+                                  SHARKSSL_ECC_FIXED_BASE_COMB && (SHARKSSL_ECC_MULT_FIXED_WINDOW > 0) && (!SHARKSSL_ECC_SMALL_FOOTPRINT))
+#if SHARKSSL_ECC_VERIFY_P256
+void SharkSslECC_verifyInverse(SharkSslBigInt *w, const SharkSslBigInt *mod);
+int SharkSslECCurve_verifyP256(SharkSslECCurve *base, const SharkSslBigInt *u, SharkSslECCurve *key,
+                               const SharkSslBigInt *v, const SharkSslBigInt *r);
 #endif
 
 #if SHARKSSL_ENABLE_ECDSA
@@ -48766,13 +48819,16 @@ int     directalloc(SharkSslECCurve *S, SharkSslBigInt *d,
 #include "SharkSslKeccak.h"
 #if SHARKSSL_USE_MLKEM
 #include <stddef.h>
-#include <stdint.h>
 
 #ifdef __cplusplus
 extern "\103" {
 #endif  
 
 #define SHARKSSL_MLKEM_N                    256
+#define SHARKSSL_MLKEM512_K                 2
+#define SHARKSSL_MLKEM512_EK_LEN            800
+#define SHARKSSL_MLKEM512_DK_LEN            1632
+#define SHARKSSL_MLKEM512_CT_LEN            768
 #define SHARKSSL_MLKEM768_N                 SHARKSSL_MLKEM_N
 #define SHARKSSL_MLKEM768_K                 3
 #define SHARKSSL_MLKEM768_EK_LEN            1184
@@ -48796,18 +48852,24 @@ extern "\103" {
 typedef struct SharkSslMLKEMWorkspace
 {
    SharkSslKeccak sponge;
-   uint32_t difference;
-   uint16_t temporary[SHARKSSL_MLKEM_N];
-   uint16_t accumulator[SHARKSSL_MLKEM_N];
-   uint8_t  block[168];
-   uint8_t  seed[64];
-   uint8_t  keyRandomness[64];
-   uint8_t  message[32];
-   uint8_t  rejectedSecret[32];
-   uint8_t  random[64];
+   U32 difference;
+   U16 temporary[SHARKSSL_MLKEM_N];
+   U16 accumulator[SHARKSSL_MLKEM_N];
+   U8  block[168];
+   U8  seed[64];
+   U8  keyRandomness[64];
+   U8  message[32];
+   U8  rejectedSecret[32];
+   U8  random[64];
 } SharkSslMLKEMWorkspace;
 
-typedef uint16_t SharkSslMLKEMPoly[SHARKSSL_MLKEM_N];
+typedef U16 SharkSslMLKEMPoly[SHARKSSL_MLKEM_N];
+
+typedef struct SharkSslMLKEM512Workspace
+{
+   SharkSslMLKEMWorkspace core;
+   SharkSslMLKEMPoly vector[SHARKSSL_MLKEM512_K];
+} SharkSslMLKEM512Workspace;
 
 typedef struct SharkSslMLKEM768Workspace
 {
@@ -48823,38 +48885,49 @@ typedef struct SharkSslMLKEM1024Workspace
 
 typedef struct SharkSslMLKEMParams
 {
-   uint16_t ekLen, dkLen, ctLen, workspaceSize;
-   uint8_t k, du, dv;
+   U16 ekLen, dkLen, ctLen, workspaceSize;
+   U8 k, du, dv;
 } SharkSslMLKEMParams;
 
 
+#if SHARKSSL_USE_MLKEM512
+extern const SharkSslMLKEMParams sharkssl_mlkem512;
+#endif
+#if SHARKSSL_USE_MLKEM768
 extern const SharkSslMLKEMParams sharkssl_mlkem768;
+#endif
+#if SHARKSSL_USE_MLKEM1024
 extern const SharkSslMLKEMParams sharkssl_mlkem1024;
+#endif
+const SharkSslMLKEMParams *sharkssl_mlkem_params(size_t bits);
 
 
-uint32_t sharkssl_mlkem_checkEK(const SharkSslMLKEMParams *p, const uint8_t *ek);
+U32 sharkssl_mlkem_checkEK(const SharkSslMLKEMParams *p, const U8 *ek);
 
 
 
-typedef int (*SharkSslMLKEMRng)(void *context, uint8_t *out, size_t len);
+typedef int (*SharkSslMLKEMRng)(void *context, U8 *out, size_t len);
 
 typedef SharkSslMLKEMRng SharkSslMLKEM768Rng;
 
 
-int SharkSslMLKEMWorkspace_keygen(SharkSslMLKEMWorkspace *o, const SharkSslMLKEMParams *p, uint8_t *ek, uint8_t *dk, SharkSslMLKEMRng rng, void *context);
-int SharkSslMLKEMWorkspace_encaps(SharkSslMLKEMWorkspace *o, const SharkSslMLKEMParams *p, uint8_t *ct, uint8_t *secret, const uint8_t *ek, SharkSslMLKEMRng rng, void *context, size_t _XzY0x91);
-int SharkSslMLKEMWorkspace_decaps(SharkSslMLKEMWorkspace *o, const SharkSslMLKEMParams *p, uint8_t *secret, const uint8_t *ct, const uint8_t *dk, size_t _XzY0x9, size_t dkLen);
-int SharkSslMLKEMWorkspace_keygenInternal(SharkSslMLKEMWorkspace *o, const SharkSslMLKEMParams *p, uint8_t *ek, uint8_t *dk, const uint8_t *d, const uint8_t *z);
-int SharkSslMLKEMWorkspace_encapsInternal(SharkSslMLKEMWorkspace *o, const SharkSslMLKEMParams *p, uint8_t *ct, uint8_t *secret, const uint8_t *ek, const uint8_t *message, size_t _XzY0x91);
+int SharkSslMLKEMWorkspace_keygen(SharkSslMLKEMWorkspace *o, const SharkSslMLKEMParams *p, U8 *ek, U8 *dk, SharkSslMLKEMRng rng, void *context);
+int SharkSslMLKEMWorkspace_encaps(SharkSslMLKEMWorkspace *o, const SharkSslMLKEMParams *p, U8 *ct, U8 *secret, const U8 *ek, SharkSslMLKEMRng rng, void *context, size_t _XzY0x91);
+int SharkSslMLKEMWorkspace_decaps(SharkSslMLKEMWorkspace *o, const SharkSslMLKEMParams *p, U8 *secret, const U8 *ct, const U8 *dk, size_t _XzY0x9, size_t dkLen);
+int SharkSslMLKEMWorkspace_keygenInternal(SharkSslMLKEMWorkspace *o, const SharkSslMLKEMParams *p, U8 *ek, U8 *dk, const U8 *d, const U8 *z);
+int SharkSslMLKEMWorkspace_encapsInternal(SharkSslMLKEMWorkspace *o, const SharkSslMLKEMParams *p, U8 *ct, U8 *secret, const U8 *ek, const U8 *message, size_t _XzY0x91);
 
+#if SHARKSSL_USE_MLKEM768
 void SharkSslMLKEM768Workspace_clear(SharkSslMLKEM768Workspace *o);
-int SharkSslMLKEM768Workspace_keygen(SharkSslMLKEM768Workspace *o, uint8_t *ek, uint8_t *dk, SharkSslMLKEM768Rng rng, void *context);
-int SharkSslMLKEM768Workspace_encaps(SharkSslMLKEM768Workspace *o, uint8_t *ct, uint8_t *secret, const uint8_t *ek, SharkSslMLKEM768Rng rng, void *context, size_t _XzY0x91);
-int SharkSslMLKEM768Workspace_decaps(SharkSslMLKEM768Workspace *o, uint8_t *secret, const uint8_t *ct, const uint8_t *dk, size_t _XzY0x9, size_t dkLen);
+int SharkSslMLKEM768Workspace_keygen(SharkSslMLKEM768Workspace *o, U8 *ek, U8 *dk, SharkSslMLKEM768Rng rng, void *context);
+int SharkSslMLKEM768Workspace_encaps(SharkSslMLKEM768Workspace *o, U8 *ct, U8 *secret, const U8 *ek, SharkSslMLKEM768Rng rng, void *context, size_t _XzY0x91);
+int SharkSslMLKEM768Workspace_decaps(SharkSslMLKEM768Workspace *o, U8 *secret, const U8 *ct, const U8 *dk, size_t _XzY0x9, size_t dkLen);
 
 
-int SharkSslMLKEM768Workspace_keygenInternal(SharkSslMLKEM768Workspace *o, uint8_t *ek, uint8_t *dk, const uint8_t *d, const uint8_t *z);
-int SharkSslMLKEM768Workspace_encapsInternal(SharkSslMLKEM768Workspace *o, uint8_t *ct, uint8_t *secret, const uint8_t *ek, const uint8_t *message, size_t _XzY0x91);
+int SharkSslMLKEM768Workspace_keygenInternal(SharkSslMLKEM768Workspace *o, U8 *ek, U8 *dk, const U8 *d, const U8 *z);
+int SharkSslMLKEM768Workspace_encapsInternal(SharkSslMLKEM768Workspace *o, U8 *ct, U8 *secret, const U8 *ek, const U8 *message, size_t _XzY0x91);
+
+#endif  
 
 #ifdef __cplusplus
 }
@@ -48907,10 +48980,11 @@ int sharkssl_mldsa_seed_sign(U8 *signature, size_t signatureCapacity, const U8 *
 #if (defined(_MSC_VER) && defined(_M_X64) && !defined(_M_ARM64EC)) || \
     (defined(__x86_64__) && defined(__LP64__) && defined(__ELF__) && !defined(__ILP32__))
 #define SHARKSSL_PQC_HAS_KECCAK 1
+#define SHARKSSL_PQC_HAS_PRODUCT 1
 #else
 #define SHARKSSL_PQC_HAS_KECCAK 0
-#endif
 #define SHARKSSL_PQC_HAS_PRODUCT 0
+#endif
 #elif defined(__aarch64__) || defined(__ARM_ARCH_ISA_A64)
 #if (defined(__ARM_NEON) || SHARKSSL_ARM64_NEON) && !defined(__AARCH64EB__) && !defined(__ARM_BIG_ENDIAN)
 #define SHARKSSL_PQC_HAS_PRODUCT 1
@@ -49107,14 +49181,22 @@ int sharkssl_mldsa_seed_sign(U8 *signature, size_t signatureCapacity, const U8 *
 
 
 #if SHARKSSL_ENABLE_PQC
+#define TLS_NAMEDGROUP_SECP256R1MLKEM512                 SHARKSSL_GROUP_SECP256R1MLKEM512
 #define TLS_NAMEDGROUP_X25519MLKEM768                    SHARKSSL_GROUP_X25519MLKEM768
 #define TLS_NAMEDGROUP_SECP256R1MLKEM768                 SHARKSSL_GROUP_SECP256R1MLKEM768
 #define TLS_NAMEDGROUP_SECP384R1MLKEM1024                SHARKSSL_GROUP_SECP384R1MLKEM1024
 #define TLS_NAMEDGROUP_MLKEM768                          SHARKSSL_GROUP_MLKEM768
 #define TLS_NAMEDGROUP_MLKEM1024                         SHARKSSL_GROUP_MLKEM1024
 #define SHARKSSL_TLS13_HYBRID_GROUPS                     ((!SHARKSSL_PQC_ONLY) && ((!SHARKSSL_PSA_CONSUMER_NO_SECRET_EXPORT) || SHARKSSL_PSA_CONSUMER_HYBRID_HANDLES))
-#define SHARKSSL_HYBRID_GROUP_COUNT                      (SHARKSSL_TLS13_HYBRID_GROUPS * (!!SHARKSSL_ECC_USE_CURVE25519 + !!SHARKSSL_ECC_USE_SECP256R1 + !!SHARKSSL_ECC_USE_SECP384R1))
-#define SHARKSSL_PQC_GROUP_COUNT                         (SHARKSSL_HYBRID_GROUP_COUNT + 2 * !!SHARKSSL_ENABLE_MLKEM_STANDALONE)
+#define SHARKSSL_HAS_X25519MLKEM768                      (SHARKSSL_TLS13_HYBRID_GROUPS && SHARKSSL_ECC_USE_CURVE25519 && SHARKSSL_USE_MLKEM768)
+#define SHARKSSL_HAS_SECP256R1MLKEM768                   (SHARKSSL_TLS13_HYBRID_GROUPS && SHARKSSL_ECC_USE_SECP256R1 && SHARKSSL_USE_MLKEM768)
+#define SHARKSSL_HAS_SECP384R1MLKEM1024                  (SHARKSSL_TLS13_HYBRID_GROUPS && SHARKSSL_ECC_USE_SECP384R1 && SHARKSSL_USE_MLKEM1024)
+#define SHARKSSL_HAS_SECP256R1MLKEM512                   (SHARKSSL_TLS13_HYBRID_GROUPS && SHARKSSL_ECC_USE_SECP256R1 && SHARKSSL_ENABLE_SECP256R1MLKEM512)
+#define SHARKSSL_HYBRID_GROUP_COUNT                      (SHARKSSL_HAS_X25519MLKEM768 + SHARKSSL_HAS_SECP256R1MLKEM768 + SHARKSSL_HAS_SECP384R1MLKEM1024 + SHARKSSL_HAS_SECP256R1MLKEM512)
+#define SHARKSSL_PQC_GROUP_COUNT                         (SHARKSSL_HYBRID_GROUP_COUNT + !!SHARKSSL_ENABLE_MLKEM_STANDALONE * (!!SHARKSSL_USE_MLKEM768 + !!SHARKSSL_USE_MLKEM1024))
+#if (!SHARKSSL_PQC_GROUP_COUNT)
+#error SHARKSSL_ENABLE_PQC requires at least one enabled TLS PQC group
+#endif
 
 typedef struct SharkSslHybridGroup
 {
@@ -49533,21 +49615,25 @@ U16 disableclean(SharkSslCipherSuite*);
 typedef struct SharkSslCertParsed
 {
    SharkSslCert cert;
-   U16 msgLen;   /* certificate message length */
-   U8  keyType;
-   U8  keyOID;
-   U8  signatureAlgo;
-   U8  hashAlgo;
-   #if SHARKSSL_PSA_CONSUMER
-   psa_key_id_t psaSignKey;
-   #endif
    #if SHARKSSL_RX_TSIP_ECDSA
    const void *tsipSignKey;
    #endif
    #if (SHARKSSL_SSL_SERVER_CODE && SHARKSSL_ENABLE_SNI)
    const U8 *commonName;
    U8 *subjectAltNamesPtr;
+   #endif
+   #if SHARKSSL_PSA_CONSUMER
+   psa_key_id_t psaSignKey;
+   #endif
+   #if (SHARKSSL_SSL_SERVER_CODE && SHARKSSL_ENABLE_SNI)
    SharkSslSANLen subjectAltNamesLen;
+   #endif
+   U16 msgLen;   /* certificate message length */
+   U8  keyType;
+   U8  keyOID;
+   U8  signatureAlgo;
+   U8  hashAlgo;
+   #if (SHARKSSL_SSL_SERVER_CODE && SHARKSSL_ENABLE_SNI)
    U8  commonNameLen;      /** length in bytes of the field "commonName" */
    #endif
 } SharkSslCertParsed;
@@ -49638,14 +49724,21 @@ typedef struct SharkSslHSParam
          #endif
          #endif  /* !SHARKSSL_PSA_CONSUMER */
          #endif  /* SHARKSSL_USE_ECC */
-         #if (SHARKSSL_ENABLE_CLIENT_AUTH || (SHARKSSL_SSL_SERVER_CODE && SHARKSSL_ENABLE_EDDSA && SHARKSSL_PSA_CONSUMER))
-         U16 signatureScheme;
-         #endif
          #if SHARKSSL_SSL_SERVER_CODE
-         U16 grpLen;
          U8 *grpPtr;
          #if SHARKSSL_ENABLE_SESSION_CACHE
          U8 *pskBinder;  /* first PskBinderEntry length byte */
+         #endif
+         #endif
+         #if (SHARKSSL_ENABLE_CLIENT_AUTH || (SHARKSSL_SSL_SERVER_CODE && SHARKSSL_ENABLE_EDDSA && SHARKSSL_PSA_CONSUMER))
+         U16 signatureScheme;
+         #endif
+         #if SHARKSSL_ENABLE_HELLO_RETRY_REQUEST
+         U16 hrrGroup;  /* group requested in HelloRetryRequest */
+         #endif
+         #if SHARKSSL_SSL_SERVER_CODE
+         U16 grpLen;
+         #if SHARKSSL_ENABLE_SESSION_CACHE
          U16 pskIdentity;
          U8  pskBinderLen;
          U8  pskFlags;
@@ -49655,7 +49748,6 @@ typedef struct SharkSslHSParam
          U8 offeredExtensions;  /* TLS 1.3 ClientHello extensions which can solicit a server response */
          #endif
          #if SHARKSSL_ENABLE_HELLO_RETRY_REQUEST
-         U16 hrrGroup;  /* group requested in HelloRetryRequest */
          #if SHARKSSL_SSL_SERVER_CODE
          U8  hrrClientHelloHash[SHARKSSL_SHA256_HASH_LEN];  /* immutable ClientHello fields */
          #endif
@@ -49664,17 +49756,11 @@ typedef struct SharkSslHSParam
       } tls13;
       #endif
    } prot;
-   #if SHARKSSL_RANDOMIZE_EXTENSIONS
-   #define SHARKSSL_MAX_EXTENSIONS 8  /* multiple of 4 to keep alignment */
-   U32 extState; 
-   U8  extIndex[SHARKSSL_MAX_EXTENSIONS];
-   #endif
    #if SHARKSSL_PSA_CONSUMER
    psa_hash_operation_t *psaTranscript;
    #if SHARKSSL_USE_SHA_384
    psa_hash_operation_t *psaTranscript384;
    #endif
-   U8 psaHashFailed;
    #else
    SharkSslSha256Ctx sha256Ctx;
    #if SHARKSSL_USE_SHA_384
@@ -49691,6 +49777,14 @@ typedef struct SharkSslHSParam
    SharkSslECDHParam   ecdhParam;
    #endif
    SharkSslCipherSuite *cipherSuite;
+   #if SHARKSSL_RANDOMIZE_EXTENSIONS
+   #define SHARKSSL_MAX_EXTENSIONS 8  /* multiple of 4 to keep alignment */
+   U32 extState;
+   U8  extIndex[SHARKSSL_MAX_EXTENSIONS];
+   #endif
+   #if SHARKSSL_PSA_CONSUMER
+   U8 psaHashFailed;
+   #endif
    #if SHARKSSL_ENABLE_SNI
    U8 SNI_match:1;
    #endif
@@ -49957,7 +50051,6 @@ struct SharkSslCon
    #if SHARKSSL_ENABLE_SESSION_CACHE
    psa_key_id_t psaResumptionMasterSecret;
    #endif
-   U8 psaTLS13HSKeysActive;
    #endif
    #if ((SHARKSSL_ENABLE_KEY_UPDATE || SHARKSSL_ENABLE_POST_HANDSHAKE_AUTH) && (!SHARKSSL_PSA_CONSUMER_SECRET_HANDLES))
    U8  rAppTrafficSecret[SHARKSSL_TLS_1_3_MAX_DIGEST_LENGTH];
@@ -49983,7 +50076,6 @@ struct SharkSslCon
 
    #if (SHARKSSL_TLS_1_3 && SHARKSSL_ENABLE_POST_HANDSHAKE_AUTH)
    U8 certReqContext[SHARKSSL_CERT_REQ_CONTEXT_LEN];
-   U8 phaReqCounter;
    #if SHARKSSL_PSA_CONSUMER
    psa_hash_operation_t phaBaseCtx;
    #else
@@ -50007,7 +50099,6 @@ struct SharkSslCon
    psa_key_id_t psaWRecordKey;
    #if SHARKSSL_TLS_1_2
    psa_key_id_t psaTLS12MasterKey;
-   U8 psaTLS12OwnMasterKey;  /* 0 after the session cache takes ownership */
    #endif
    #endif
    void *rCtx, *wCtx;
@@ -50018,8 +50109,6 @@ struct SharkSslCon
    #if SHARKSSL_ENABLE_ALPN_EXTENSION
    const char  *pALPN;
    const char  *rALPN;
-   U16 pALPNLen;  /* nonzero for a binary client list */
-   U8 rALPNLen;
    #if SHARKSSL_SSL_SERVER_CODE
    ALPNFunction fALPN;
    ALPNFunctionEx fALPNEx;
@@ -50048,7 +50137,6 @@ struct SharkSslCon
    SharkSslBuf tmpBuf;
    #endif
 
-   U32 flags;
    #if SHARKSSL_ENABLE_PQC
    struct SharkSslHybridShare *hybridShare;
    #endif
@@ -50056,22 +50144,43 @@ struct SharkSslCon
    #if SHARKSSL_SSL_CLIENT_CODE
    U8 *hrrClientHello;  /* immutable ClientHello1, retained until ServerHello or ClientHello2 */
    U8 *hrrCookie;       /* complete cookie extension received in HelloRetryRequest */
-   U16 hrrClientHelloLen;
-   U16 hrrCookieLen;
    #endif
    #if SHARKSSL_SSL_SERVER_CODE
    U8 *hrrPSK;  /* ClientHello1 PSK extension body, retained until ClientHello2 */
-   U16 hrrPSKLen;
    #endif
    #endif
+
+   U32 flags;
    #if (SHARKSSL_TLS_1_3 && SHARKSSL_ENABLE_KEY_UPDATE)
    /* Number of KeyUpdate messages sent, represented as a 48-bit epoch. */
    U32 wTrafficEpochLo;
    U16 wTrafficEpochHi;
    #endif
+   #if (SHARKSSL_TLS_1_3 && SHARKSSL_ENABLE_HELLO_RETRY_REQUEST)
+   #if SHARKSSL_SSL_CLIENT_CODE
+   U16 hrrClientHelloLen;
+   U16 hrrCookieLen;
+   #endif
+   #if SHARKSSL_SSL_SERVER_CODE
+   U16 hrrPSKLen;
+   #endif
+   #endif
    U16 padLen;
    #if (SHARKSSL_TLS_1_3 && SHARKSSL_ENABLE_INFO_API)
    U16 negotiatedGroup;
+   #endif
+   #if SHARKSSL_ENABLE_ALPN_EXTENSION
+   U16 pALPNLen;  /* nonzero for a binary client list */
+   U8 rALPNLen;
+   #endif
+   #if (SHARKSSL_TLS_1_3 && SHARKSSL_ENABLE_POST_HANDSHAKE_AUTH)
+   U8 phaReqCounter;
+   #endif
+   #if (SHARKSSL_TLS_1_2 && SHARKSSL_PSA_CONSUMER)
+   U8 psaTLS12OwnMasterKey;  /* 0 after the session cache takes ownership */
+   #endif
+   #if (SHARKSSL_TLS_1_3 && SHARKSSL_PSA_CONSUMER_SECRET_HANDLES)
+   U8 psaTLS13HSKeysActive;
    #endif
    U8  state;
    #if SHARKSSL_ENABLE_PQC
@@ -50512,7 +50621,7 @@ static int _XzY0x1C(SharkSslCon *o, U8 *xy, U16 group)
    {
       family = PSA_ECC_FAMILY_MONTGOMERY;
       _XzY0x26F = SHARKSSL_CURVE448_POINTLEN;
-      psa_set_key_bits(&attributes, SHARKSSL_CURVE448_POINTLEN * 8u);
+      psa_set_key_bits(&attributes, SHARKSSL_CURVE448_POINTLEN * 8);
    }
    #endif
    #if SHARKSSL_ECC_USE_SECP384R1
@@ -50712,7 +50821,7 @@ static int _XzY0x205(SharkSslCon *o, const U8 *_XzY0x1E4, U16 group)
       status = psa_key_derivation_input_bytes(&operation, PSA_KEY_DERIVATION_INPUT_LABEL, label, sizeof(label) - 1);
    }
    psa_set_key_type(&attributes, PSA_KEY_TYPE_DERIVE);
-   psa_set_key_bits(&attributes, SHARKSSL_MASTER_SECRET_LEN * 8u);
+   psa_set_key_bits(&attributes, SHARKSSL_MASTER_SECRET_LEN * 8);
    psa_set_key_usage_flags(&attributes, PSA_KEY_USAGE_DERIVE);
    psa_set_key_algorithm(&attributes, prf);
    if (status == PSA_SUCCESS)
@@ -50872,7 +50981,7 @@ static U8 _XzY0x178(SharkSslCon *o, SharkSslCipherSuite *candidate, SharkSslCiph
 static U8 _XzY0xBA(const U8 *list, U16 length)
 {
    U16 offset = 0;
-   if (!list || !length || length > 65533U)
+   if (!list || !length || length > 65533)
    {
       return 0;
    }
@@ -50934,7 +51043,7 @@ const U8 *SharkSslCon_getALPNProtocolEx(SharkSslCon *o, U8 *protocolLen)
 }
 
 #if SHARKSSL_SSL_CLIENT_CODE
-#define SHARKSSL_MAX_ALPN_LIST_LEN  65532U
+#define SHARKSSL_MAX_ALPN_LIST_LEN  65532
 
 U8 SharkSslCon_setALPNProtocolsEx(SharkSslCon *o, const U8 *protList, U16 protListLen)
 {
@@ -50956,7 +51065,7 @@ static const char *accounthardirq(const char *list, const U8 *protocol, U16 prot
 {
    const char *p = list;
 
-   if ((0 == protocolLen) || (255U < protocolLen))
+   if ((0 == protocolLen) || (255 < protocolLen))
    {
       return NULL;
    }
@@ -50968,7 +51077,7 @@ static const char *accounthardirq(const char *list, const U8 *protocol, U16 prot
 
       while (*p && (*p != '\054'))
       {
-         baAssert(bootdatacpusp < 255U);
+         baAssert(bootdatacpusp < 255);
          bootdatacpusp++;
          p++;
       }
@@ -51315,6 +51424,9 @@ int SharkSslCertParam_validateCertChain(SharkSslCertParam *certParam, SharkSslSi
                               machinereboot(((SharkSslCertParam*)afterhandler)->certKey.expLen))
                            #endif
                            #if SHARKSSL_ENABLE_MLDSA_CERT
+                           #if SHARKSSL_ENABLE_MLDSA_COMPOSITE_CERT
+                           || SharkSslCertKey_compositeProfile(&((SharkSslCertParam*)afterhandler)->certKey, certParam->signature.signatureAlgo)
+                           #endif
                            || (((SHARKSSL_SIGNATUREALGORITHM_MLDSA44 == certParam->signature.signatureAlgo) ||
                                 (SHARKSSL_SIGNATUREALGORITHM_MLDSA65 == certParam->signature.signatureAlgo) ||
                                 (SHARKSSL_SIGNATUREALGORITHM_MLDSA87 == certParam->signature.signatureAlgo)) &&
@@ -51891,7 +52003,7 @@ static U16 _XzY0x82(SharkSslCon *o, U8 *_XzY0x1B4, U16 _XzY0x1B5)
    U8 *groups = hsParam(o)->prot.tls13.grpPtr;
    U8 *share;
    U16 group, groupLen, remaining, shareLen;
-   U16 _XzY0x92 = 0;
+   U16 fallback = 0;
 
    for (groupLen = hsParam(o)->prot.tls13.grpLen; groupLen; groupLen -= 2, groups += 2)
    {
@@ -51923,14 +52035,14 @@ static U16 _XzY0x82(SharkSslCon *o, U8 *_XzY0x1B4, U16 _XzY0x1B5)
          #if SHARKSSL_ENABLE_PQC
          if ((o->pqcPolicy == SHARKSSL_PQC_ALLOW_X25519) && (group == TLS_NAMEDGROUP_CURVE25519))
          {
-            _XzY0x92 = group;
+            fallback = group;
             continue;
          }
          #endif
          return group;
       }
    }
-   return _XzY0x92;
+   return fallback;
 }
 
 
@@ -52889,7 +53001,7 @@ static int writepmresr(SharkSslCon *o, U8 *inData, U16 len)
                   return -1;
             }
             #endif
-            #if (SHARKSSL_SSL_CLIENT_CODE && !SHARKSSL_PSA_CONSUMER)
+            #if (SHARKSSL_SSL_CLIENT_CODE && (!SHARKSSL_PSA_CONSUMER))
             #if SHARKSSL_SSL_SERVER_CODE
             if (SharkSsl_isClient(o->sharkSsl))
             #endif
@@ -54994,17 +55106,22 @@ static U32 allocblock(SharkSslCon *o)
 #if (SHARKSSL_TLS_1_3 && SHARKSSL_SSL_SERVER_CODE)
 static const U8 _XzY0xB9[] =
 {
-   #if (SHARKSSL_ENABLE_PQC && SHARKSSL_TLS13_HYBRID_GROUPS && SHARKSSL_ECC_USE_CURVE25519)
+   #if (SHARKSSL_ENABLE_PQC && SHARKSSL_HAS_X25519MLKEM768)
    (U8)(TLS_NAMEDGROUP_X25519MLKEM768 >> 8), (U8)(TLS_NAMEDGROUP_X25519MLKEM768 & 0xFF),
    #endif
-   #if (SHARKSSL_ENABLE_PQC && SHARKSSL_TLS13_HYBRID_GROUPS && SHARKSSL_ECC_USE_SECP256R1)
+   #if (SHARKSSL_ENABLE_PQC && SHARKSSL_HAS_SECP256R1MLKEM768)
    (U8)(TLS_NAMEDGROUP_SECP256R1MLKEM768 >> 8), (U8)(TLS_NAMEDGROUP_SECP256R1MLKEM768 & 0xFF),
    #endif
-   #if (SHARKSSL_ENABLE_PQC && SHARKSSL_TLS13_HYBRID_GROUPS && SHARKSSL_ECC_USE_SECP384R1)
+   #if (SHARKSSL_ENABLE_PQC && SHARKSSL_HAS_SECP384R1MLKEM1024)
    (U8)(TLS_NAMEDGROUP_SECP384R1MLKEM1024 >> 8), (U8)(TLS_NAMEDGROUP_SECP384R1MLKEM1024 & 0xFF),
    #endif
-   #if (SHARKSSL_ENABLE_PQC && SHARKSSL_ENABLE_MLKEM_STANDALONE)
+   #if (SHARKSSL_ENABLE_PQC && SHARKSSL_HAS_SECP256R1MLKEM512)
+   (U8)(TLS_NAMEDGROUP_SECP256R1MLKEM512 >> 8), (U8)(TLS_NAMEDGROUP_SECP256R1MLKEM512 & 0xFF),
+   #endif
+   #if (SHARKSSL_ENABLE_PQC && SHARKSSL_ENABLE_MLKEM_STANDALONE && SHARKSSL_USE_MLKEM768)
    (U8)(TLS_NAMEDGROUP_MLKEM768 >> 8), (U8)(TLS_NAMEDGROUP_MLKEM768 & 0xFF),
+   #endif
+   #if (SHARKSSL_ENABLE_PQC && SHARKSSL_ENABLE_MLKEM_STANDALONE && SHARKSSL_USE_MLKEM1024)
    (U8)(TLS_NAMEDGROUP_MLKEM1024 >> 8), (U8)(TLS_NAMEDGROUP_MLKEM1024 & 0xFF),
    #endif
    #if SHARKSSL_USE_ECC
@@ -55228,9 +55345,6 @@ static SharkSslCon_RetVal _XzY0x17F(SharkSslCon *o,
    #if SHARKSSL_TLS_1_3
    #if SHARKSSL_SSL_SERVER_CODE
    U8   _XzY0x1BB;
-   #if SHARKSSL_TLS_1_2
-   U8   _XzY0xA7;
-   #endif
    #if SHARKSSL_ENABLE_PQC
    const U8 *_XzY0x94;
    #endif
@@ -56494,11 +56608,6 @@ static SharkSslCon_RetVal _XzY0x17F(SharkSslCon *o,
          hsDataLen -= 2;
 
          baAssert(SHARKSSL_PROTOCOL_MAJOR(SHARKSSL_PROTOCOL_TLS_1_2) == SHARKSSL_PROTOCOL_MAJOR(SHARKSSL_PROTOCOL_TLS_1_3));
-         #if (SHARKSSL_TLS_1_2 && SHARKSSL_TLS_1_3)
-         
-         _XzY0xA7 = (o->flags & SHARKSSL_FLAG_FORCE_SERVER_PROTOCOL) &&
-                               (o->minor == SHARKSSL_PROTOCOL_MINOR(SHARKSSL_PROTOCOL_TLS_1_2));
-         #endif
          o->major = SHARKSSL_PROTOCOL_MAJOR(SHARKSSL_PROTOCOL_TLS_1_2);
          if (0 == o->minor)  
          {
@@ -58615,27 +58724,25 @@ static SharkSslCon_RetVal _XzY0x17F(SharkSslCon *o,
          *tp++ = o->major;
          *tp++ = o->minor;
 
-         now_ccLen = (U32)baGetUnixTime();
-         *tp++ = (U8)(now_ccLen >> 24);
-         *tp++ = (U8)(now_ccLen >> 16);
-         *tp++ = (U8)(now_ccLen >> 8);
-         *tp++ = (U8)(now_ccLen & 0xFF);
-
+         #if SHARKSSL_TLS_1_3
          
-         if (sharkssl_rng(tp, (SHARKSSL_RANDOM_LEN - 4)) < 0)
+         if (sharkssl_rng(tp, SHARKSSL_RANDOM_LEN) < 0)
+         #else
+         
+         now_ccLen = (U32)baGetUnixTime();
+         inputlevel(now_ccLen, tp, 0);
+         if (sharkssl_rng(tp + 4, SHARKSSL_RANDOM_LEN - 4) < 0)
+         #endif
          {
             SHARKDBG_PRINTF(("\045\163\072\040\045\144\012", __FILE__, __LINE__));
             resvdexits(o);
             return SharkSslCon_Error;
          }
-         tp += (SHARKSSL_RANDOM_LEN - 4);
+         tp += SHARKSSL_RANDOM_LEN;
 
          #if SHARKSSL_TLS_1_3
          
-         if (!_XzY0xA7)
-         {
-            memcpy(tp - SHARKSSL_DIM_ARR(codecreset), codecreset, SHARKSSL_DIM_ARR(codecreset));
-         }
+         memcpy(tp - SHARKSSL_DIM_ARR(codecreset), codecreset, SHARKSSL_DIM_ARR(codecreset));
          #endif
 
          
@@ -61532,6 +61639,12 @@ static SharkSslCon_RetVal _XzY0x17F(SharkSslCon *o,
             if (0 == ics)
             {
                ics++;
+               #if SHARKSSL_ENABLE_MLDSA_COMPOSITE_CERT
+               if (SHARKSSL_EXPLEN_KEYTYPE_MLDSA_COMPOSITE == allocatoralloc(certParam->certKey.expLen))
+               {
+                  return savedconfig(o, SHARKSSL_ALERT_UNSUPPORTED_CERTIFICATE);
+               }
+               #endif
                #if (SHARKSSL_ENABLE_MLDSA_CERT && SHARKSSL_TLS_1_2)
                if (SHARKSSL_EXPLEN_IS_KEYTYPE_MLDSA(certParam->certKey.expLen) &&
                    (o->minor == SHARKSSL_PROTOCOL_MINOR(SHARKSSL_PROTOCOL_TLS_1_2)))
@@ -61640,7 +61753,12 @@ static SharkSslCon_RetVal _XzY0x17F(SharkSslCon *o,
             
             if (o->certVerifyHook)
             {
-               int _XzY0x7D = o->certVerifyHook->verify(o->certVerifyHook->arg, &alignmentldrhstrh->certParam.certInfo, SharkSslCon_trustedCA(o));
+               int _XzY0x7D;
+               U8 trustedCA = 0;
+               #if SHARKSSL_ENABLE_CA_LIST
+               trustedCA = (o->flags & switcheractivation) ? 1 : 0;
+               #endif
+               _XzY0x7D = o->certVerifyHook->verify(o->certVerifyHook->arg, &alignmentldrhstrh->certParam.certInfo, trustedCA);
                if (o->controlFlags & SHARKSSL_CON_TERMINATE_PENDING)
                {
                   return SharkSslCon_Error;
@@ -63043,471 +63161,876 @@ SharkSslCon_RetVal configdword(SharkSslCon *o, U8 *inData, SharkSslBufLen atagsp
 #include "BaMimeTypes.h"
 #include "BaServerLib.h"
 
+
 typedef struct
 {
-   const char* ext;
-   const char* val;
+   U16 ext;
+   U16 value;
 } HttpMimeType;
 
-static const char _XzY0x3E[]={"\164\145\170\164\057\150\164\155\154\073\040\143\150\141\162\163\145\164\075\165\164\146\055\070"};
+static const char offsetfixmap[] =
+   "\000"
+   "\063\144\155\000"
+   "\170\055\167\157\162\154\144\057\170\055\063\144\155\146\000"
+   "\063\144\155\146\000"
+   "\141\141\142\000"
+   "\141\160\160\154\151\143\141\164\151\157\156\057\170\055\141\165\164\150\157\162\167\141\162\145\055\142\151\156\000"
+   "\141\141\155\000"
+   "\141\160\160\154\151\143\141\164\151\157\156\057\170\055\141\165\164\150\157\162\167\141\162\145\055\155\141\160\000"
+   "\141\141\163\000"
+   "\141\160\160\154\151\143\141\164\151\157\156\057\170\055\141\165\164\150\157\162\167\141\162\145\055\163\145\147\000"
+   "\141\142\143\000"
+   "\164\145\170\164\057\166\156\144\056\141\142\143\000"
+   "\141\146\154\000"
+   "\166\151\144\145\157\057\141\156\151\155\141\146\154\145\170\000"
+   "\141\151\000"
+   "\141\160\160\154\151\143\141\164\151\157\156\057\160\157\163\164\163\143\162\151\160\164\000"
+   "\141\151\146\000"
+   "\141\165\144\151\157\057\170\055\141\151\146\146\000"
+   "\141\151\146\143\000"
+   "\141\151\146\146\000"
+   "\141\151\155\000"
+   "\141\160\160\154\151\143\141\164\151\157\156\057\170\055\141\151\155\000"
+   "\141\151\160\000"
+   "\164\145\170\164\057\170\055\141\165\144\151\157\163\157\146\164\055\151\156\164\162\141\000"
+   "\141\156\151\000"
+   "\141\160\160\154\151\143\141\164\151\157\156\057\170\055\156\141\166\151\055\141\156\151\155\141\164\151\157\156\000"
+   "\141\157\163\000"
+   "\141\160\160\154\151\143\141\164\151\157\156\057\170\055\156\157\153\151\141\055\071\060\060\060\055\143\157\155\155\165\156\151\143\141\164\157\162\055\141\144\144\055\157\156\055\163\157\146\164\167\141\162\145\000"
+   "\141\160\160\154\151\143\141\164\151\157\156\000"
+   "\141\160\160\154\151\143\141\164\151\157\156\057\170\055\155\163\055\141\160\160\154\151\143\141\164\151\157\156\000"
+   "\141\160\163\000"
+   "\141\160\160\154\151\143\141\164\151\157\156\057\155\151\155\145\000"
+   "\141\162\164\000"
+   "\151\155\141\147\145\057\170\055\152\147\000"
+   "\141\163\146\000"
+   "\166\151\144\145\157\057\170\055\155\163\055\141\163\146\000"
+   "\141\163\155\000"
+   "\164\145\170\164\057\170\055\141\163\155\000"
+   "\141\163\160\000"
+   "\164\145\170\164\057\141\163\160\000"
+   "\141\163\170\000"
+   "\141\160\160\154\151\143\141\164\151\157\156\057\170\055\155\160\154\141\171\145\162\062\000"
+   "\141\165\000"
+   "\141\165\144\151\157\057\142\141\163\151\143\000"
+   "\141\166\151\000"
+   "\166\151\144\145\157\057\170\055\155\163\166\151\144\145\157\000"
+   "\142\143\160\151\157\000"
+   "\141\160\160\154\151\143\141\164\151\157\156\057\170\055\142\143\160\151\157\000"
+   "\142\155\000"
+   "\151\155\141\147\145\057\142\155\160\000"
+   "\142\155\160\000"
+   "\142\157\157\000"
+   "\141\160\160\154\151\143\141\164\151\157\156\057\142\157\157\153\000"
+   "\142\157\157\153\000"
+   "\142\157\172\000"
+   "\141\160\160\154\151\143\141\164\151\157\156\057\170\055\142\172\151\160\062\000"
+   "\142\163\150\000"
+   "\141\160\160\154\151\143\141\164\151\157\156\057\170\055\142\163\150\000"
+   "\142\172\000"
+   "\141\160\160\154\151\143\141\164\151\157\156\057\170\055\142\172\151\160\000"
+   "\142\172\062\000"
+   "\143\000"
+   "\164\145\170\164\057\160\154\141\151\156\000"
+   "\143\053\053\000"
+   "\143\141\164\000"
+   "\141\160\160\154\151\143\141\164\151\157\156\057\166\156\144\056\155\163\055\160\153\151\056\163\145\143\143\141\164\000"
+   "\143\143\000"
+   "\143\143\141\144\000"
+   "\141\160\160\154\151\143\141\164\151\157\156\057\143\154\141\162\151\163\143\141\144\000"
+   "\143\143\157\000"
+   "\141\160\160\154\151\143\141\164\151\157\156\057\170\055\143\157\143\157\141\000"
+   "\143\144\146\000"
+   "\141\160\160\154\151\143\141\164\151\157\156\057\170\055\156\145\164\143\144\146\000"
+   "\143\145\162\000"
+   "\141\160\160\154\151\143\141\164\151\157\156\057\170\055\170\065\060\071\055\143\141\055\143\145\162\164\000"
+   "\143\150\141\000"
+   "\141\160\160\154\151\143\141\164\151\157\156\057\170\055\143\150\141\164\000"
+   "\143\150\141\164\000"
+   "\143\154\141\163\163\000"
+   "\141\160\160\154\151\143\141\164\151\157\156\057\152\141\166\141\000"
+   "\143\157\156\146\000"
+   "\143\160\151\157\000"
+   "\141\160\160\154\151\143\141\164\151\157\156\057\170\055\143\160\151\157\000"
+   "\143\160\160\000"
+   "\164\145\170\164\057\170\055\143\000"
+   "\143\160\164\000"
+   "\141\160\160\154\151\143\141\164\151\157\156\057\170\055\143\160\164\000"
+   "\143\162\154\000"
+   "\141\160\160\154\151\143\141\164\151\157\156\057\160\153\151\170\055\143\162\154\000"
+   "\143\162\164\000"
+   "\141\160\160\154\151\143\141\164\151\157\156\057\170\055\170\065\060\071\055\165\163\145\162\055\143\145\162\164\000"
+   "\143\163\150\000"
+   "\164\145\170\164\057\170\055\163\143\162\151\160\164\056\143\163\150\000"
+   "\143\163\163\000"
+   "\164\145\170\164\057\143\163\163\000"
+   "\143\170\170\000"
+   "\144\143\162\000"
+   "\141\160\160\154\151\143\141\164\151\157\156\057\170\055\144\151\162\145\143\164\157\162\000"
+   "\144\145\145\160\166\000"
+   "\141\160\160\154\151\143\141\164\151\157\156\057\170\055\144\145\145\160\166\000"
+   "\144\145\146\000"
+   "\144\145\162\000"
+   "\144\151\146\000"
+   "\166\151\144\145\157\057\170\055\144\166\000"
+   "\144\151\162\000"
+   "\144\154\000"
+   "\166\151\144\145\157\057\144\154\000"
+   "\144\157\143\000"
+   "\141\160\160\154\151\143\141\164\151\157\156\057\155\163\167\157\162\144\000"
+   "\144\157\164\000"
+   "\144\160\000"
+   "\141\160\160\154\151\143\141\164\151\157\156\057\143\157\155\155\157\156\147\162\157\165\156\144\000"
+   "\144\162\167\000"
+   "\141\160\160\154\151\143\141\164\151\157\156\057\144\162\141\146\164\151\156\147\000"
+   "\144\166\000"
+   "\144\166\151\000"
+   "\141\160\160\154\151\143\141\164\151\157\156\057\170\055\144\166\151\000"
+   "\144\167\146\000"
+   "\155\157\144\145\154\057\166\156\144\056\144\167\146\000"
+   "\144\167\147\000"
+   "\141\160\160\154\151\143\141\164\151\157\156\057\141\143\141\144\000"
+   "\144\170\162\000"
+   "\145\154\000"
+   "\164\145\170\164\057\170\055\163\143\162\151\160\164\056\145\154\151\163\160\000"
+   "\145\154\143\000"
+   "\141\160\160\154\151\143\141\164\151\157\156\057\170\055\145\154\143\000"
+   "\145\156\166\000"
+   "\141\160\160\154\151\143\141\164\151\157\156\057\170\055\145\156\166\157\171\000"
+   "\145\160\163\000"
+   "\145\163\000"
+   "\141\160\160\154\151\143\141\164\151\157\156\057\170\055\145\163\162\145\150\142\145\162\000"
+   "\145\164\170\000"
+   "\164\145\170\164\057\170\055\163\145\164\145\170\164\000"
+   "\145\166\171\000"
+   "\146\000"
+   "\164\145\170\164\057\170\055\146\157\162\164\162\141\156\000"
+   "\146\067\067\000"
+   "\146\071\060\000"
+   "\146\144\146\000"
+   "\141\160\160\154\151\143\141\164\151\157\156\057\166\156\144\056\146\144\146\000"
+   "\146\151\146\000"
+   "\151\155\141\147\145\057\146\151\146\000"
+   "\146\154\151\000"
+   "\166\151\144\145\157\057\170\055\146\154\151\000"
+   "\146\154\157\000"
+   "\151\155\141\147\145\057\146\154\157\162\151\141\156\000"
+   "\146\154\170\000"
+   "\164\145\170\164\057\166\156\144\056\146\155\151\056\146\154\145\170\163\164\157\162\000"
+   "\146\155\146\000"
+   "\166\151\144\145\157\057\170\055\141\164\157\155\151\143\063\144\055\146\145\141\164\165\162\145\000"
+   "\146\157\162\000"
+   "\146\160\170\000"
+   "\151\155\141\147\145\057\166\156\144\056\156\145\164\055\146\160\170\000"
+   "\146\162\154\000"
+   "\141\160\160\154\151\143\141\164\151\157\156\057\146\162\145\145\154\157\141\144\145\162\000"
+   "\146\165\156\153\000"
+   "\141\165\144\151\157\057\155\141\153\145\000"
+   "\147\000"
+   "\147\063\000"
+   "\151\155\141\147\145\057\147\063\146\141\170\000"
+   "\147\151\146\000"
+   "\151\155\141\147\145\057\147\151\146\000"
+   "\147\154\000"
+   "\166\151\144\145\157\057\170\055\147\154\000"
+   "\147\163\144\000"
+   "\141\165\144\151\157\057\170\055\147\163\155\000"
+   "\147\163\155\000"
+   "\147\163\160\000"
+   "\141\160\160\154\151\143\141\164\151\157\156\057\170\055\147\163\160\000"
+   "\147\163\163\000"
+   "\141\160\160\154\151\143\141\164\151\157\156\057\170\055\147\163\163\000"
+   "\147\164\141\162\000"
+   "\141\160\160\154\151\143\141\164\151\157\156\057\170\055\147\164\141\162\000"
+   "\147\172\000"
+   "\141\160\160\154\151\143\141\164\151\157\156\057\170\055\147\172\151\160\000"
+   "\147\172\151\160\000"
+   "\150\000"
+   "\164\145\170\164\057\170\055\150\000"
+   "\150\144\146\000"
+   "\141\160\160\154\151\143\141\164\151\157\156\057\170\055\150\144\146\000"
+   "\150\145\154\160\000"
+   "\141\160\160\154\151\143\141\164\151\157\156\057\170\055\150\145\154\160\146\151\154\145\000"
+   "\150\147\154\000"
+   "\141\160\160\154\151\143\141\164\151\157\156\057\166\156\144\056\150\160\055\110\120\107\114\000"
+   "\150\150\000"
+   "\150\154\142\000"
+   "\164\145\170\164\057\170\055\163\143\162\151\160\164\000"
+   "\150\154\160\000"
+   "\141\160\160\154\151\143\141\164\151\157\156\057\170\055\167\151\156\150\145\154\160\000"
+   "\150\160\147\000"
+   "\150\160\147\154\000"
+   "\150\161\170\000"
+   "\141\160\160\154\151\143\141\164\151\157\156\057\142\151\156\150\145\170\000"
+   "\150\164\141\000"
+   "\141\160\160\154\151\143\141\164\151\157\156\057\150\164\141\000"
+   "\150\164\143\000"
+   "\164\145\170\164\057\170\055\143\157\155\160\157\156\145\156\164\000"
+   "\150\164\155\000"
+   "\164\145\170\164\057\150\164\155\154\073\040\143\150\141\162\163\145\164\075\165\164\146\055\070\000"
+   "\150\164\155\154\000"
+   "\150\164\155\154\163\000"
+   "\150\164\164\000"
+   "\164\145\170\164\057\167\145\142\166\151\145\167\150\164\155\154\000"
+   "\151\143\145\000"
+   "\170\055\143\157\156\146\145\162\145\156\143\145\057\170\055\143\157\157\154\164\141\154\153\000"
+   "\151\143\157\000"
+   "\151\155\141\147\145\057\170\055\151\143\157\156\000"
+   "\151\144\143\000"
+   "\151\145\146\000"
+   "\151\155\141\147\145\057\151\145\146\000"
+   "\151\145\146\163\000"
+   "\151\147\145\163\000"
+   "\141\160\160\154\151\143\141\164\151\157\156\057\151\147\145\163\000"
+   "\151\147\163\000"
+   "\151\155\141\000"
+   "\141\160\160\154\151\143\141\164\151\157\156\057\170\055\151\155\141\000"
+   "\151\155\141\160\000"
+   "\141\160\160\154\151\143\141\164\151\157\156\057\170\055\150\164\164\160\144\055\151\155\141\160\000"
+   "\151\156\146\000"
+   "\141\160\160\154\151\143\141\164\151\157\156\057\151\156\146\000"
+   "\151\156\163\000"
+   "\141\160\160\154\151\143\141\164\151\157\156\057\170\055\151\156\164\145\162\156\145\164\164\055\163\151\147\156\165\160\000"
+   "\151\160\000"
+   "\141\160\160\154\151\143\141\164\151\157\156\057\170\055\151\160\062\000"
+   "\151\163\165\000"
+   "\166\151\144\145\157\057\170\055\151\163\166\151\144\145\157\000"
+   "\151\164\000"
+   "\141\165\144\151\157\057\151\164\000"
+   "\151\166\000"
+   "\141\160\160\154\151\143\141\164\151\157\156\057\170\055\151\156\166\145\156\164\157\162\000"
+   "\151\166\162\000"
+   "\151\055\167\157\162\154\144\057\151\055\166\162\155\154\000"
+   "\151\166\171\000"
+   "\141\160\160\154\151\143\141\164\151\157\156\057\170\055\154\151\166\145\163\143\162\145\145\156\000"
+   "\152\141\155\000"
+   "\141\165\144\151\157\057\170\055\152\141\155\000"
+   "\152\141\162\000"
+   "\152\141\166\141\000"
+   "\164\145\170\164\057\170\055\152\141\166\141\055\163\157\165\162\143\145\000"
+   "\152\143\155\000"
+   "\141\160\160\154\151\143\141\164\151\157\156\057\170\055\152\141\166\141\055\143\157\155\155\145\162\143\145\000"
+   "\152\146\151\146\000"
+   "\151\155\141\147\145\057\152\160\145\147\000"
+   "\152\156\154\160\000"
+   "\141\160\160\154\151\143\141\164\151\157\156\057\170\055\152\141\166\141\055\152\156\154\160\055\146\151\154\145\000"
+   "\152\160\145\000"
+   "\152\160\145\147\000"
+   "\152\160\147\000"
+   "\152\160\163\000"
+   "\151\155\141\147\145\057\170\055\152\160\163\000"
+   "\152\163\000"
+   "\141\160\160\154\151\143\141\164\151\157\156\057\170\055\152\141\166\141\163\143\162\151\160\164\000"
+   "\152\165\164\000"
+   "\151\155\141\147\145\057\152\165\164\166\151\163\151\157\156\000"
+   "\153\141\162\000"
+   "\141\165\144\151\157\057\155\151\144\151\000"
+   "\153\163\150\000"
+   "\164\145\170\164\057\170\055\163\143\162\151\160\164\056\153\163\150\000"
+   "\154\141\000"
+   "\141\165\144\151\157\057\170\055\156\163\160\141\165\144\151\157\000"
+   "\154\141\155\000"
+   "\141\165\144\151\157\057\170\055\154\151\166\145\141\165\144\151\157\000"
+   "\154\141\164\145\170\000"
+   "\141\160\160\154\151\143\141\164\151\157\156\057\170\055\154\141\164\145\170\000"
+   "\154\150\141\000"
+   "\141\160\160\154\151\143\141\164\151\157\156\057\170\055\154\150\141\000"
+   "\154\151\163\164\000"
+   "\154\155\141\000"
+   "\154\157\147\000"
+   "\154\163\164\000"
+   "\154\163\170\000"
+   "\164\145\170\164\057\170\055\154\141\055\141\163\146\000"
+   "\154\164\170\000"
+   "\154\172\150\000"
+   "\141\160\160\154\151\143\141\164\151\157\156\057\170\055\154\172\150\000"
+   "\154\172\170\000"
+   "\141\160\160\154\151\143\141\164\151\157\156\057\170\055\154\172\170\000"
+   "\155\000"
+   "\164\145\170\164\057\170\055\155\000"
+   "\155\061\166\000"
+   "\166\151\144\145\157\057\155\160\145\147\000"
+   "\155\062\141\000"
+   "\141\165\144\151\157\057\155\160\145\147\000"
+   "\155\062\166\000"
+   "\155\063\165\000"
+   "\141\165\144\151\157\057\170\055\155\160\145\161\165\162\154\000"
+   "\155\141\156\000"
+   "\141\160\160\154\151\143\141\164\151\157\156\057\170\055\164\162\157\146\146\055\155\141\156\000"
+   "\155\141\156\151\146\145\163\164\000"
+   "\141\160\160\154\151\143\141\164\151\157\156\057\155\141\156\151\146\145\163\164\000"
+   "\155\141\160\000"
+   "\141\160\160\154\151\143\141\164\151\157\156\057\170\055\156\141\166\151\155\141\160\000"
+   "\155\141\162\000"
+   "\155\142\144\000"
+   "\141\160\160\154\151\143\141\164\151\157\156\057\155\142\145\144\154\145\164\000"
+   "\155\143\044\000"
+   "\141\160\160\154\151\143\141\164\151\157\156\057\170\055\155\141\147\151\143\055\143\141\160\055\160\141\143\153\141\147\145\055\061\056\060\000"
+   "\155\143\144\000"
+   "\141\160\160\154\151\143\141\164\151\157\156\057\170\055\155\141\164\150\143\141\144\000"
+   "\155\143\146\000"
+   "\151\155\141\147\145\057\166\141\163\141\000"
+   "\155\143\160\000"
+   "\141\160\160\154\151\143\141\164\151\157\156\057\156\145\164\155\143\000"
+   "\155\145\000"
+   "\141\160\160\154\151\143\141\164\151\157\156\057\170\055\164\162\157\146\146\055\155\145\000"
+   "\155\150\164\000"
+   "\155\145\163\163\141\147\145\057\162\146\143\070\062\062\000"
+   "\155\150\164\155\154\000"
+   "\155\151\144\000"
+   "\155\151\144\151\000"
+   "\155\151\155\145\000"
+   "\155\152\146\000"
+   "\141\165\144\151\157\057\170\055\166\156\144\056\101\165\144\151\157\105\170\160\154\157\163\151\157\156\056\115\152\165\151\143\145\115\145\144\151\141\106\151\154\145\000"
+   "\155\152\160\147\000"
+   "\166\151\144\145\157\057\170\055\155\157\164\151\157\156\055\152\160\145\147\000"
+   "\155\153\166\000"
+   "\166\151\144\145\157\057\170\055\155\141\164\162\157\163\153\141\000"
+   "\155\155\000"
+   "\141\160\160\154\151\143\141\164\151\157\156\057\142\141\163\145\066\064\000"
+   "\155\155\145\000"
+   "\155\157\144\000"
+   "\141\165\144\151\157\057\170\055\155\157\144\000"
+   "\155\157\157\166\000"
+   "\166\151\144\145\157\057\161\165\151\143\153\164\151\155\145\000"
+   "\155\157\166\000"
+   "\155\157\166\151\145\000"
+   "\166\151\144\145\157\057\170\055\163\147\151\055\155\157\166\151\145\000"
+   "\155\160\062\000"
+   "\155\160\063\000"
+   "\141\165\144\151\157\057\155\160\145\147\063\000"
+   "\155\160\064\000"
+   "\166\151\144\145\157\057\155\160\064\000"
+   "\155\160\141\000"
+   "\155\160\143\000"
+   "\141\160\160\154\151\143\141\164\151\157\156\057\170\055\160\162\157\152\145\143\164\000"
+   "\155\160\145\000"
+   "\155\160\145\147\000"
+   "\155\160\147\000"
+   "\155\160\147\141\000"
+   "\155\160\160\000"
+   "\141\160\160\154\151\143\141\164\151\157\156\057\166\156\144\056\155\163\055\160\162\157\152\145\143\164\000"
+   "\155\160\164\000"
+   "\155\160\166\000"
+   "\155\160\170\000"
+   "\155\162\143\000"
+   "\141\160\160\154\151\143\141\164\151\157\156\057\155\141\162\143\000"
+   "\155\163\000"
+   "\141\160\160\154\151\143\141\164\151\157\156\057\170\055\164\162\157\146\146\055\155\163\000"
+   "\155\166\000"
+   "\155\171\000"
+   "\155\172\172\000"
+   "\141\160\160\154\151\143\141\164\151\157\156\057\170\055\166\156\144\056\101\165\144\151\157\105\170\160\154\157\163\151\157\156\056\155\172\172\000"
+   "\156\141\160\000"
+   "\151\155\141\147\145\057\156\141\160\154\160\163\000"
+   "\156\141\160\154\160\163\000"
+   "\156\143\000"
+   "\156\143\155\000"
+   "\141\160\160\154\151\143\141\164\151\157\156\057\166\156\144\056\156\157\153\151\141\056\143\157\156\146\151\147\165\162\141\164\151\157\156\055\155\145\163\163\141\147\145\000"
+   "\156\151\146\000"
+   "\151\155\141\147\145\057\170\055\156\151\146\146\000"
+   "\156\151\146\146\000"
+   "\156\151\170\000"
+   "\141\160\160\154\151\143\141\164\151\157\156\057\170\055\155\151\170\055\164\162\141\156\163\146\145\162\000"
+   "\156\163\143\000"
+   "\141\160\160\154\151\143\141\164\151\157\156\057\170\055\143\157\156\146\145\162\145\156\143\145\000"
+   "\156\166\144\000"
+   "\141\160\160\154\151\143\141\164\151\157\156\057\170\055\156\141\166\151\144\157\143\000"
+   "\157\144\141\000"
+   "\141\160\160\154\151\143\141\164\151\157\156\057\157\144\141\000"
+   "\157\147\147\000"
+   "\166\151\144\145\157\057\157\147\147\000"
+   "\157\147\155\000"
+   "\157\155\143\000"
+   "\141\160\160\154\151\143\141\164\151\157\156\057\170\055\157\155\143\000"
+   "\157\155\143\144\000"
+   "\141\160\160\154\151\143\141\164\151\157\156\057\170\055\157\155\143\144\141\164\141\155\141\153\145\162\000"
+   "\157\155\143\162\000"
+   "\141\160\160\154\151\143\141\164\151\157\156\057\170\055\157\155\143\162\145\147\145\162\141\164\157\162\000"
+   "\160\000"
+   "\164\145\170\164\057\170\055\160\141\163\143\141\154\000"
+   "\160\141\163\000"
+   "\164\145\170\164\057\160\141\163\143\141\154\000"
+   "\160\142\155\000"
+   "\151\155\141\147\145\057\170\055\160\157\162\164\141\142\154\145\055\142\151\164\155\141\160\000"
+   "\160\143\154\000"
+   "\141\160\160\154\151\143\141\164\151\157\156\057\170\055\160\143\154\000"
+   "\160\143\164\000"
+   "\151\155\141\147\145\057\170\055\160\151\143\164\000"
+   "\160\143\170\000"
+   "\151\155\141\147\145\057\170\055\160\143\170\000"
+   "\160\144\142\000"
+   "\143\150\145\155\151\143\141\154\057\170\055\160\144\142\000"
+   "\160\144\146\000"
+   "\141\160\160\154\151\143\141\164\151\157\156\057\160\144\146\000"
+   "\160\146\165\156\153\000"
+   "\160\147\155\000"
+   "\151\155\141\147\145\057\170\055\160\157\162\164\141\142\154\145\055\147\162\141\171\155\141\160\000"
+   "\160\151\143\000"
+   "\151\155\141\147\145\057\160\151\143\164\000"
+   "\160\151\143\164\000"
+   "\160\153\147\000"
+   "\141\160\160\154\151\143\141\164\151\157\156\057\170\055\156\145\167\164\157\156\055\143\157\155\160\141\164\151\142\154\145\055\160\153\147\000"
+   "\160\153\157\000"
+   "\141\160\160\154\151\143\141\164\151\157\156\057\166\156\144\056\155\163\055\160\153\151\056\160\153\157\000"
+   "\160\154\170\000"
+   "\141\160\160\154\151\143\141\164\151\157\156\057\170\055\120\151\130\103\114\163\143\162\151\160\164\000"
+   "\160\155\064\000"
+   "\141\160\160\154\151\143\141\164\151\157\156\057\170\055\160\141\147\145\155\141\153\145\162\000"
+   "\160\155\065\000"
+   "\160\156\147\000"
+   "\151\155\141\147\145\057\160\156\147\000"
+   "\160\156\155\000"
+   "\151\155\141\147\145\057\170\055\160\157\162\164\141\142\154\145\055\141\156\171\155\141\160\000"
+   "\160\157\164\000"
+   "\141\160\160\154\151\143\141\164\151\157\156\057\155\163\160\157\167\145\162\160\157\151\156\164\000"
+   "\160\157\166\000"
+   "\155\157\144\145\154\057\170\055\160\157\166\000"
+   "\160\160\141\000"
+   "\141\160\160\154\151\143\141\164\151\157\156\057\166\156\144\056\155\163\055\160\157\167\145\162\160\157\151\156\164\000"
+   "\160\160\155\000"
+   "\151\155\141\147\145\057\170\055\160\157\162\164\141\142\154\145\055\160\151\170\155\141\160\000"
+   "\160\160\163\000"
+   "\160\160\164\000"
+   "\160\160\172\000"
+   "\160\162\145\000"
+   "\141\160\160\154\151\143\141\164\151\157\156\057\170\055\146\162\145\145\154\141\156\143\145\000"
+   "\160\162\164\000"
+   "\141\160\160\154\151\143\141\164\151\157\156\057\160\162\157\137\145\156\147\000"
+   "\160\163\000"
+   "\160\166\165\000"
+   "\160\141\154\145\157\166\165\057\170\055\160\166\000"
+   "\160\167\172\000"
+   "\160\171\000"
+   "\164\145\170\164\057\170\055\163\143\162\151\160\164\056\160\150\171\164\157\156\000"
+   "\160\171\143\000"
+   "\141\160\160\154\151\143\141\151\164\157\156\057\170\055\142\171\164\145\143\157\144\145\056\160\171\164\150\157\156\000"
+   "\161\143\160\000"
+   "\141\165\144\151\157\057\166\156\144\056\161\143\145\154\160\000"
+   "\161\144\063\000"
+   "\161\144\063\144\000"
+   "\161\151\146\000"
+   "\151\155\141\147\145\057\170\055\161\165\151\143\153\164\151\155\145\000"
+   "\161\164\000"
+   "\161\164\143\000"
+   "\166\151\144\145\157\057\170\055\161\164\143\000"
+   "\161\164\151\000"
+   "\161\164\151\146\000"
+   "\162\141\000"
+   "\141\165\144\151\157\057\170\055\162\145\141\154\141\165\144\151\157\000"
+   "\162\141\155\000"
+   "\141\165\144\151\157\057\170\055\160\156\055\162\145\141\154\141\165\144\151\157\000"
+   "\162\141\163\000"
+   "\151\155\141\147\145\057\170\055\143\155\165\055\162\141\163\164\145\162\000"
+   "\162\141\163\164\000"
+   "\151\155\141\147\145\057\143\155\165\055\162\141\163\164\145\162\000"
+   "\162\145\170\170\000"
+   "\164\145\170\164\057\170\055\163\143\162\151\160\164\056\162\145\170\170\000"
+   "\162\146\000"
+   "\151\155\141\147\145\057\166\156\144\056\162\156\055\162\145\141\154\146\154\141\163\150\000"
+   "\162\147\142\000"
+   "\151\155\141\147\145\057\170\055\162\147\142\000"
+   "\162\155\000"
+   "\162\155\151\000"
+   "\141\165\144\151\157\057\155\151\144\000"
+   "\162\155\155\000"
+   "\162\156\147\000"
+   "\141\160\160\154\151\143\141\164\151\157\156\057\162\151\156\147\151\156\147\055\164\157\156\145\163\000"
+   "\162\156\170\000"
+   "\141\160\160\154\151\143\141\164\151\157\156\057\166\156\144\056\162\156\055\162\145\141\154\160\154\141\171\145\162\000"
+   "\162\157\146\146\000"
+   "\141\160\160\154\151\143\141\164\151\157\156\057\170\055\164\162\157\146\146\000"
+   "\162\160\000"
+   "\151\155\141\147\145\057\166\156\144\056\162\156\055\162\145\141\154\160\151\170\000"
+   "\162\160\155\000"
+   "\141\165\144\151\157\057\170\055\160\156\055\162\145\141\154\141\165\144\151\157\055\160\154\165\147\151\156\000"
+   "\162\164\000"
+   "\164\145\170\164\057\162\151\143\150\164\145\170\164\000"
+   "\162\164\146\000"
+   "\162\164\170\000"
+   "\162\166\000"
+   "\166\151\144\145\157\057\166\156\144\056\162\156\055\162\145\141\154\166\151\144\145\157\000"
+   "\163\000"
+   "\163\063\155\000"
+   "\141\165\144\151\157\057\163\063\155\000"
+   "\163\142\153\000"
+   "\141\160\160\154\151\143\141\164\151\157\156\057\170\055\164\142\157\157\153\000"
+   "\163\144\155\154\000"
+   "\163\144\160\000"
+   "\141\160\160\154\151\143\141\164\151\157\156\057\170\055\163\144\160\000"
+   "\163\144\162\000"
+   "\141\160\160\154\151\143\141\164\151\157\156\057\163\157\165\156\144\145\162\000"
+   "\163\145\141\000"
+   "\141\160\160\154\151\143\141\164\151\157\156\057\170\055\163\145\141\000"
+   "\163\145\164\000"
+   "\141\160\160\154\151\143\141\164\151\157\156\057\163\145\164\000"
+   "\163\147\155\000"
+   "\164\145\170\164\057\170\055\163\147\155\154\000"
+   "\163\147\155\154\000"
+   "\163\150\000"
+   "\141\160\160\154\151\143\141\164\151\157\156\057\170\055\163\150\000"
+   "\163\150\141\162\000"
+   "\141\160\160\154\151\143\141\164\151\157\156\057\170\055\163\150\141\162\000"
+   "\163\150\164\155\154\000"
+   "\163\151\144\000"
+   "\141\165\144\151\157\057\170\055\160\163\151\144\000"
+   "\163\151\164\000"
+   "\141\160\160\154\151\143\141\164\151\157\156\057\170\055\163\164\165\146\146\151\164\000"
+   "\163\153\144\000"
+   "\141\160\160\154\151\143\141\164\151\157\156\057\170\055\153\157\141\156\000"
+   "\163\153\155\000"
+   "\163\153\160\000"
+   "\163\153\164\000"
+   "\163\154\000"
+   "\141\160\160\154\151\143\141\164\151\157\156\057\170\055\163\145\145\154\157\147\157\000"
+   "\163\155\151\000"
+   "\141\160\160\154\151\143\141\164\151\157\156\057\163\155\151\154\000"
+   "\163\155\151\154\000"
+   "\163\156\144\000"
+   "\163\157\154\000"
+   "\141\160\160\154\151\143\141\164\151\157\156\057\163\157\154\151\144\163\000"
+   "\163\160\154\000"
+   "\141\160\160\154\151\143\141\164\151\157\156\057\146\165\164\165\162\145\163\160\154\141\163\150\000"
+   "\163\160\162\000"
+   "\141\160\160\154\151\143\141\164\151\157\156\057\170\055\163\160\162\151\164\145\000"
+   "\163\160\162\151\164\145\000"
+   "\163\162\143\000"
+   "\141\160\160\154\151\143\141\164\151\157\156\057\170\055\167\141\151\163\055\163\157\165\162\143\145\000"
+   "\163\163\151\000"
+   "\164\145\170\164\057\170\055\163\145\162\166\145\162\055\160\141\162\163\145\144\055\150\164\155\154\000"
+   "\163\163\155\000"
+   "\141\160\160\154\151\143\141\164\151\157\156\057\163\164\162\145\141\155\151\156\147\155\145\144\151\141\000"
+   "\163\163\164\000"
+   "\141\160\160\154\151\143\141\164\151\157\156\057\166\156\144\056\155\163\055\160\153\151\056\143\145\162\164\163\164\157\162\145\000"
+   "\163\164\145\160\000"
+   "\141\160\160\154\151\143\141\164\151\157\156\057\163\164\145\160\000"
+   "\163\164\160\000"
+   "\163\166\064\143\160\151\157\000"
+   "\141\160\160\154\151\143\141\164\151\157\156\057\170\055\163\166\064\143\160\151\157\000"
+   "\163\166\064\143\162\143\000"
+   "\141\160\160\154\151\143\141\164\151\157\156\057\170\055\163\166\064\143\162\143\000"
+   "\163\166\147\000"
+   "\151\155\141\147\145\057\163\166\147\053\170\155\154\000"
+   "\163\166\162\000"
+   "\141\160\160\154\151\143\141\164\151\157\156\057\170\055\167\157\162\154\144\000"
+   "\163\167\146\000"
+   "\141\160\160\154\151\143\141\164\151\157\156\057\170\055\163\150\157\143\153\167\141\166\145\055\146\154\141\163\150\000"
+   "\164\000"
+   "\164\141\154\153\000"
+   "\164\145\170\164\057\170\055\163\160\145\145\143\150\000"
+   "\164\141\162\000"
+   "\141\160\160\154\151\143\141\164\151\157\156\057\170\055\164\141\162\000"
+   "\164\142\153\000"
+   "\141\160\160\154\151\143\141\164\151\157\156\057\164\157\157\154\142\157\157\153\000"
+   "\164\143\154\000"
+   "\164\145\170\164\057\170\055\163\143\162\151\160\164\056\164\143\154\000"
+   "\164\143\163\150\000"
+   "\164\145\170\164\057\170\055\163\143\162\151\160\164\056\164\143\163\150\000"
+   "\164\145\170\000"
+   "\141\160\160\154\151\143\141\164\151\157\156\057\170\055\164\145\170\000"
+   "\164\145\170\151\000"
+   "\141\160\160\154\151\143\141\164\151\157\156\057\170\055\164\145\170\151\156\146\157\000"
+   "\164\145\170\151\156\146\157\000"
+   "\164\145\170\164\000"
+   "\141\160\160\154\151\143\141\164\151\157\156\057\160\154\141\151\156\000"
+   "\164\147\172\000"
+   "\141\160\160\154\151\143\141\164\151\157\156\057\170\055\143\157\155\160\162\145\163\163\145\144\000"
+   "\164\151\146\000"
+   "\151\155\141\147\145\057\170\055\164\151\146\146\000"
+   "\164\151\146\146\000"
+   "\164\162\000"
+   "\164\163\151\000"
+   "\141\165\144\151\157\057\164\163\160\055\141\165\144\151\157\000"
+   "\164\163\160\000"
+   "\141\165\144\151\157\057\164\163\160\154\141\171\145\162\000"
+   "\164\163\166\000"
+   "\164\145\170\164\057\164\141\142\055\163\145\160\141\162\141\164\145\144\055\166\141\154\165\145\163\000"
+   "\164\165\162\142\157\164\000"
+   "\164\170\164\000"
+   "\165\151\154\000"
+   "\164\145\170\164\057\170\055\165\151\154\000"
+   "\165\156\151\000"
+   "\164\145\170\164\057\165\162\151\055\154\151\163\164\000"
+   "\165\156\151\163\000"
+   "\165\156\166\000"
+   "\141\160\160\154\151\143\141\164\151\157\156\057\151\055\144\145\141\163\000"
+   "\165\162\151\000"
+   "\165\162\151\163\000"
+   "\165\163\164\141\162\000"
+   "\155\165\154\164\151\160\141\162\164\057\170\055\165\163\164\141\162\000"
+   "\165\165\000"
+   "\164\145\170\164\057\170\055\165\165\145\156\143\157\144\145\000"
+   "\165\165\145\000"
+   "\166\143\144\000"
+   "\141\160\160\154\151\143\141\164\151\157\156\057\170\055\143\144\154\151\156\153\000"
+   "\166\143\163\000"
+   "\164\145\170\164\057\170\055\166\103\141\154\145\156\144\141\162\000"
+   "\166\144\141\000"
+   "\141\160\160\154\151\143\141\164\151\157\156\057\166\144\141\000"
+   "\166\144\157\000"
+   "\166\151\144\145\157\057\166\144\157\000"
+   "\166\145\167\000"
+   "\141\160\160\154\151\143\141\164\151\157\156\057\147\162\157\165\160\167\151\163\145\000"
+   "\166\151\166\000"
+   "\166\151\144\145\157\057\166\151\166\157\000"
+   "\166\151\166\157\000"
+   "\166\155\144\000"
+   "\141\160\160\154\151\143\141\164\151\157\156\057\166\157\143\141\154\164\145\143\055\155\145\144\151\141\055\144\145\163\143\000"
+   "\166\155\146\000"
+   "\141\160\160\154\151\143\141\164\151\157\156\057\166\157\143\141\154\164\145\143\055\155\145\144\151\141\055\146\151\154\145\000"
+   "\166\157\143\000"
+   "\141\165\144\151\157\057\170\055\166\157\143\000"
+   "\166\157\163\000"
+   "\166\151\144\145\157\057\166\157\163\141\151\143\000"
+   "\166\157\170\000"
+   "\141\165\144\151\157\057\166\157\170\167\141\162\145\000"
+   "\166\161\145\000"
+   "\141\165\144\151\157\057\170\055\164\167\151\156\166\161\055\160\154\165\147\151\156\000"
+   "\166\161\146\000"
+   "\141\165\144\151\157\057\170\055\164\167\151\156\166\161\000"
+   "\166\161\154\000"
+   "\166\162\155\154\000"
+   "\141\160\160\154\151\143\141\164\151\157\156\057\170\055\166\162\155\154\000"
+   "\166\162\164\000"
+   "\170\055\167\157\162\154\144\057\170\055\166\162\164\000"
+   "\166\163\144\000"
+   "\141\160\160\154\151\143\141\164\151\157\156\057\170\055\166\151\163\151\157\000"
+   "\166\163\164\000"
+   "\166\163\167\000"
+   "\167\066\060\000"
+   "\141\160\160\154\151\143\141\164\151\157\156\057\167\157\162\144\160\145\162\146\145\143\164\066\056\060\000"
+   "\167\066\061\000"
+   "\141\160\160\154\151\143\141\164\151\157\156\057\167\157\162\144\160\145\162\146\145\143\164\066\056\061\000"
+   "\167\066\167\000"
+   "\167\141\166\000"
+   "\141\165\144\151\157\057\167\141\166\000"
+   "\167\142\061\000"
+   "\141\160\160\154\151\143\141\164\151\157\156\057\170\055\161\160\162\157\000"
+   "\167\142\155\160\000"
+   "\151\155\141\147\145\057\166\156\144\056\167\141\160\056\167\142\155\160\000"
+   "\167\145\142\000"
+   "\141\160\160\154\151\143\141\164\151\157\156\057\166\156\144\056\170\141\162\141\000"
+   "\167\151\172\000"
+   "\167\153\061\000"
+   "\141\160\160\154\151\143\141\164\151\157\156\057\170\055\061\062\063\000"
+   "\167\155\146\000"
+   "\167\151\156\144\157\167\163\057\155\145\164\141\146\151\154\145\000"
+   "\167\155\154\000"
+   "\164\145\170\164\057\166\156\144\056\167\141\160\056\167\155\154\000"
+   "\167\155\154\143\000"
+   "\141\160\160\154\151\143\141\164\151\157\156\057\166\156\144\056\167\141\160\056\167\155\154\143\000"
+   "\167\155\154\163\000"
+   "\164\145\170\164\057\166\156\144\056\167\141\160\056\167\155\154\163\143\162\151\160\164\000"
+   "\167\155\154\163\143\000"
+   "\141\160\160\154\151\143\141\164\151\157\156\057\166\156\144\056\167\141\160\056\167\155\154\163\143\162\151\160\164\143\000"
+   "\167\157\162\144\000"
+   "\167\160\000"
+   "\141\160\160\154\151\143\141\164\151\157\156\057\167\157\162\144\160\145\162\146\145\143\164\000"
+   "\167\160\065\000"
+   "\167\160\066\000"
+   "\167\160\144\000"
+   "\167\161\061\000"
+   "\141\160\160\154\151\143\141\164\151\157\156\057\170\055\154\157\164\165\163\000"
+   "\167\162\151\000"
+   "\141\160\160\154\151\143\141\164\151\157\156\057\155\163\167\162\151\164\145\000"
+   "\167\162\154\000"
+   "\167\162\172\000"
+   "\170\055\167\157\162\154\144\057\170\055\166\162\155\154\000"
+   "\167\163\143\000"
+   "\164\145\170\164\057\163\143\162\151\160\154\145\164\000"
+   "\167\163\162\143\000"
+   "\167\164\153\000"
+   "\141\160\160\154\151\143\141\164\151\157\156\057\170\055\167\151\156\164\141\154\153\000"
+   "\170\055\160\156\147\000"
+   "\170\141\155\154\000"
+   "\141\160\160\154\151\143\141\164\151\157\156\057\170\141\155\154\053\170\155\154\000"
+   "\170\141\160\000"
+   "\141\160\160\154\151\143\141\164\151\157\156\057\170\055\163\151\154\166\145\162\154\151\147\150\164\055\141\160\160\000"
+   "\170\142\141\160\000"
+   "\141\160\160\154\151\143\141\164\151\157\156\057\170\055\155\163\055\170\142\141\160\000"
+   "\170\142\155\000"
+   "\151\155\141\147\145\057\170\055\170\142\151\164\155\141\160\000"
+   "\170\144\162\000"
+   "\166\151\144\145\157\057\170\055\141\155\164\055\144\145\155\157\162\165\156\000"
+   "\170\147\172\000"
+   "\170\147\154\057\144\162\141\167\151\156\147\000"
+   "\170\151\146\000"
+   "\151\155\141\147\145\057\166\156\144\056\170\151\146\146\000"
+   "\170\154\000"
+   "\141\160\160\154\151\143\141\164\151\157\156\057\145\170\143\145\154\000"
+   "\170\154\141\000"
+   "\170\154\142\000"
+   "\170\154\143\000"
+   "\170\154\144\000"
+   "\170\154\153\000"
+   "\170\154\154\000"
+   "\170\154\155\000"
+   "\170\154\163\000"
+   "\170\154\164\000"
+   "\170\154\166\000"
+   "\170\154\167\000"
+   "\170\155\000"
+   "\141\165\144\151\157\057\170\155\000"
+   "\170\155\154\000"
+   "\141\160\160\154\151\143\141\164\151\157\156\057\170\155\154\073\040\143\150\141\162\163\145\164\075\125\124\106\055\070\000"
+   "\170\155\172\000"
+   "\170\147\154\057\155\157\166\151\145\000"
+   "\170\160\151\170\000"
+   "\141\160\160\154\151\143\141\164\151\157\156\057\170\055\166\156\144\056\154\163\055\170\160\151\170\000"
+   "\170\160\155\000"
+   "\151\155\141\147\145\057\170\055\170\160\151\170\155\141\160\000"
+   "\170\160\163\000"
+   "\141\160\160\154\151\143\141\164\151\157\156\057\166\156\144\056\155\163\055\170\160\163\144\157\143\165\155\145\156\164\000"
+   "\170\163\162\000"
+   "\166\151\144\145\157\057\170\055\141\155\164\055\163\150\157\167\162\165\156\000"
+   "\170\167\144\000"
+   "\151\155\141\147\145\057\170\055\170\167\144\000"
+   "\170\171\172\000"
+   "\172\000"
+   "\172\151\160\000"
+   "\141\160\160\154\151\143\141\164\151\157\156\057\170\055\172\151\160\055\143\157\155\160\162\145\163\163\145\144\000"
+   "\172\163\150\000"
+   "\164\145\170\164\057\170\055\163\143\162\151\160\164\056\172\163\150\000";
 
-
-static const HttpMimeType mimeTypes[] = {
-   {"\063\144\155",         "\170\055\167\157\162\154\144\057\170\055\063\144\155\146"},
-   {"\063\144\155\146",        "\170\055\167\157\162\154\144\057\170\055\063\144\155\146"},
-   {"\141\141\142",         "\141\160\160\154\151\143\141\164\151\157\156\057\170\055\141\165\164\150\157\162\167\141\162\145\055\142\151\156"},
-   {"\141\141\155",         "\141\160\160\154\151\143\141\164\151\157\156\057\170\055\141\165\164\150\157\162\167\141\162\145\055\155\141\160"},
-   {"\141\141\163",         "\141\160\160\154\151\143\141\164\151\157\156\057\170\055\141\165\164\150\157\162\167\141\162\145\055\163\145\147"},
-   {"\141\142\143",         "\164\145\170\164\057\166\156\144\056\141\142\143"},
-   {"\141\146\154",         "\166\151\144\145\157\057\141\156\151\155\141\146\154\145\170"},
-   {"\141\151",          "\141\160\160\154\151\143\141\164\151\157\156\057\160\157\163\164\163\143\162\151\160\164"},
-   {"\141\151\146",         "\141\165\144\151\157\057\170\055\141\151\146\146"},
-   {"\141\151\146\143",        "\141\165\144\151\157\057\170\055\141\151\146\146"},
-   {"\141\151\146\146",        "\141\165\144\151\157\057\170\055\141\151\146\146"},
-   {"\141\151\155",         "\141\160\160\154\151\143\141\164\151\157\156\057\170\055\141\151\155"},
-   {"\141\151\160",         "\164\145\170\164\057\170\055\141\165\144\151\157\163\157\146\164\055\151\156\164\162\141"},
-   {"\141\156\151",         "\141\160\160\154\151\143\141\164\151\157\156\057\170\055\156\141\166\151\055\141\156\151\155\141\164\151\157\156"},
-   {"\141\157\163",         "\141\160\160\154\151\143\141\164\151\157\156\057\170\055\156\157\153\151\141\055\071\060\060\060\055\143\157\155\155\165\156\151\143\141\164\157\162\055\141\144\144\055\157\156\055\163\157\146\164\167\141\162\145"},
-   {"\141\160\160\154\151\143\141\164\151\157\156","\141\160\160\154\151\143\141\164\151\157\156\057\170\055\155\163\055\141\160\160\154\151\143\141\164\151\157\156"},
-   {"\141\160\163",         "\141\160\160\154\151\143\141\164\151\157\156\057\155\151\155\145"},
-   {"\141\162\164",         "\151\155\141\147\145\057\170\055\152\147"},
-   {"\141\163\146",         "\166\151\144\145\157\057\170\055\155\163\055\141\163\146"},
-   {"\141\163\155",         "\164\145\170\164\057\170\055\141\163\155"},
-   {"\141\163\160",         "\164\145\170\164\057\141\163\160"},
-   {"\141\163\170",         "\141\160\160\154\151\143\141\164\151\157\156\057\170\055\155\160\154\141\171\145\162\062"},
-   {"\141\165",          "\141\165\144\151\157\057\142\141\163\151\143"},
-   {"\141\166\151",         "\166\151\144\145\157\057\170\055\155\163\166\151\144\145\157"},
-   {"\142\143\160\151\157",       "\141\160\160\154\151\143\141\164\151\157\156\057\170\055\142\143\160\151\157"},
-   {"\142\155",          "\151\155\141\147\145\057\142\155\160"},
-   {"\142\155\160",         "\151\155\141\147\145\057\142\155\160"},
-   {"\142\157\157",         "\141\160\160\154\151\143\141\164\151\157\156\057\142\157\157\153"},
-   {"\142\157\157\153",        "\141\160\160\154\151\143\141\164\151\157\156\057\142\157\157\153"},
-   {"\142\157\172",         "\141\160\160\154\151\143\141\164\151\157\156\057\170\055\142\172\151\160\062"},
-   {"\142\163\150",         "\141\160\160\154\151\143\141\164\151\157\156\057\170\055\142\163\150"},
-   {"\142\172",          "\141\160\160\154\151\143\141\164\151\157\156\057\170\055\142\172\151\160"},
-   {"\142\172\062",         "\141\160\160\154\151\143\141\164\151\157\156\057\170\055\142\172\151\160\062"},
-   {"\143",           "\164\145\170\164\057\160\154\141\151\156"},
-   {"\143",           "\164\145\170\164\057\170\055\143"},
-   {"\143\053\053",         "\164\145\170\164\057\160\154\141\151\156"},
-   {"\143\141\164",         "\141\160\160\154\151\143\141\164\151\157\156\057\166\156\144\056\155\163\055\160\153\151\056\163\145\143\143\141\164"},
-   {"\143\143",          "\164\145\170\164\057\160\154\141\151\156"},
-   {"\143\143",          "\164\145\170\164\057\170\055\143"},
-   {"\143\143\141\144",        "\141\160\160\154\151\143\141\164\151\157\156\057\143\154\141\162\151\163\143\141\144"},
-   {"\143\143\157",         "\141\160\160\154\151\143\141\164\151\157\156\057\170\055\143\157\143\157\141"},
-   {"\143\144\146",         "\141\160\160\154\151\143\141\164\151\157\156\057\170\055\156\145\164\143\144\146"},
-   {"\143\145\162",         "\141\160\160\154\151\143\141\164\151\157\156\057\170\055\170\065\060\071\055\143\141\055\143\145\162\164"},
-   {"\143\150\141",         "\141\160\160\154\151\143\141\164\151\157\156\057\170\055\143\150\141\164"},
-   {"\143\150\141\164",        "\141\160\160\154\151\143\141\164\151\157\156\057\170\055\143\150\141\164"},
-   {"\143\154\141\163\163",       "\141\160\160\154\151\143\141\164\151\157\156\057\152\141\166\141"},
-   {"\143\157\156\146",        "\164\145\170\164\057\160\154\141\151\156"},
-   {"\143\160\151\157",        "\141\160\160\154\151\143\141\164\151\157\156\057\170\055\143\160\151\157"},
-   {"\143\160\160",         "\164\145\170\164\057\170\055\143"},
-   {"\143\160\164",         "\141\160\160\154\151\143\141\164\151\157\156\057\170\055\143\160\164"},
-   {"\143\162\154",         "\141\160\160\154\151\143\141\164\151\157\156\057\160\153\151\170\055\143\162\154"},
-   {"\143\162\164",         "\141\160\160\154\151\143\141\164\151\157\156\057\170\055\170\065\060\071\055\165\163\145\162\055\143\145\162\164"},
-   {"\143\163\150",         "\141\160\160\154\151\143\141\164\151\157\156\057\170\055\143\163\150"},
-   {"\143\163\150",         "\164\145\170\164\057\170\055\163\143\162\151\160\164\056\143\163\150"},
-   {"\143\163\163",         "\164\145\170\164\057\143\163\163"},
-   {"\143\170\170",         "\164\145\170\164\057\160\154\141\151\156"},
-   {"\144\143\162",         "\141\160\160\154\151\143\141\164\151\157\156\057\170\055\144\151\162\145\143\164\157\162"},
-   {"\144\145\145\160\166",       "\141\160\160\154\151\143\141\164\151\157\156\057\170\055\144\145\145\160\166"},
-   {"\144\145\146",         "\164\145\170\164\057\160\154\141\151\156"},
-   {"\144\145\162",         "\141\160\160\154\151\143\141\164\151\157\156\057\170\055\170\065\060\071\055\143\141\055\143\145\162\164"},
-   {"\144\151\146",         "\166\151\144\145\157\057\170\055\144\166"},
-   {"\144\151\162",         "\141\160\160\154\151\143\141\164\151\157\156\057\170\055\144\151\162\145\143\164\157\162"},
-   {"\144\154",          "\166\151\144\145\157\057\144\154"},
-   {"\144\154",          "\166\151\144\145\157\057\170\055\144\154"},
-   {"\144\157\143",         "\141\160\160\154\151\143\141\164\151\157\156\057\155\163\167\157\162\144"},
-   {"\144\157\164",         "\141\160\160\154\151\143\141\164\151\157\156\057\155\163\167\157\162\144"},
-   {"\144\160",          "\141\160\160\154\151\143\141\164\151\157\156\057\143\157\155\155\157\156\147\162\157\165\156\144"},
-   {"\144\162\167",         "\141\160\160\154\151\143\141\164\151\157\156\057\144\162\141\146\164\151\156\147"},
-   {"\144\166",          "\166\151\144\145\157\057\170\055\144\166"},
-   {"\144\166\151",         "\141\160\160\154\151\143\141\164\151\157\156\057\170\055\144\166\151"},
-   {"\144\167\146",         "\155\157\144\145\154\057\166\156\144\056\144\167\146"},
-   {"\144\167\147",         "\141\160\160\154\151\143\141\164\151\157\156\057\141\143\141\144"},
-   {"\144\167\147",         "\151\155\141\147\145\057\170\055\144\167\147"},
-   {"\144\170\162",         "\141\160\160\154\151\143\141\164\151\157\156\057\170\055\144\151\162\145\143\164\157\162"},
-   {"\145\154",          "\164\145\170\164\057\170\055\163\143\162\151\160\164\056\145\154\151\163\160"},
-   {"\145\154\143",         "\141\160\160\154\151\143\141\164\151\157\156\057\170\055\145\154\143"},
-   {"\145\156\166",         "\141\160\160\154\151\143\141\164\151\157\156\057\170\055\145\156\166\157\171"},
-   {"\145\160\163",         "\141\160\160\154\151\143\141\164\151\157\156\057\160\157\163\164\163\143\162\151\160\164"},
-   {"\145\163",          "\141\160\160\154\151\143\141\164\151\157\156\057\170\055\145\163\162\145\150\142\145\162"},
-   {"\145\164\170",         "\164\145\170\164\057\170\055\163\145\164\145\170\164"},
-   {"\145\166\171",         "\141\160\160\154\151\143\141\164\151\157\156\057\170\055\145\156\166\157\171"},
-   {"\146",           "\164\145\170\164\057\170\055\146\157\162\164\162\141\156"},
-   {"\146\067\067",         "\164\145\170\164\057\170\055\146\157\162\164\162\141\156"},
-   {"\146\071\060",         "\164\145\170\164\057\170\055\146\157\162\164\162\141\156"},
-   {"\146\144\146",         "\141\160\160\154\151\143\141\164\151\157\156\057\166\156\144\056\146\144\146"},
-   {"\146\151\146",         "\151\155\141\147\145\057\146\151\146"},
-   {"\146\154\151",         "\166\151\144\145\157\057\170\055\146\154\151"},
-   {"\146\154\157",         "\151\155\141\147\145\057\146\154\157\162\151\141\156"},
-   {"\146\154\170",         "\164\145\170\164\057\166\156\144\056\146\155\151\056\146\154\145\170\163\164\157\162"},
-   {"\146\155\146",         "\166\151\144\145\157\057\170\055\141\164\157\155\151\143\063\144\055\146\145\141\164\165\162\145"},
-   {"\146\157\162",         "\164\145\170\164\057\170\055\146\157\162\164\162\141\156"},
-   {"\146\160\170",         "\151\155\141\147\145\057\166\156\144\056\156\145\164\055\146\160\170"},
-   {"\146\162\154",         "\141\160\160\154\151\143\141\164\151\157\156\057\146\162\145\145\154\157\141\144\145\162"},
-   {"\146\165\156\153",        "\141\165\144\151\157\057\155\141\153\145"},
-   {"\147",           "\164\145\170\164\057\160\154\141\151\156"},
-   {"\147\063",          "\151\155\141\147\145\057\147\063\146\141\170"},
-   {"\147\151\146",         "\151\155\141\147\145\057\147\151\146"},
-   {"\147\154",          "\166\151\144\145\157\057\170\055\147\154"},
-   {"\147\163\144",         "\141\165\144\151\157\057\170\055\147\163\155"},
-   {"\147\163\155",         "\141\165\144\151\157\057\170\055\147\163\155"},
-   {"\147\163\160",         "\141\160\160\154\151\143\141\164\151\157\156\057\170\055\147\163\160"},
-   {"\147\163\163",         "\141\160\160\154\151\143\141\164\151\157\156\057\170\055\147\163\163"},
-   {"\147\164\141\162",        "\141\160\160\154\151\143\141\164\151\157\156\057\170\055\147\164\141\162"},
-   {"\147\172",          "\141\160\160\154\151\143\141\164\151\157\156\057\170\055\147\172\151\160"},
-   {"\147\172\151\160",        "\141\160\160\154\151\143\141\164\151\157\156\057\170\055\147\172\151\160"},
-   {"\150",           "\164\145\170\164\057\160\154\141\151\156"},
-   {"\150",           "\164\145\170\164\057\170\055\150"},
-   {"\150\144\146",         "\141\160\160\154\151\143\141\164\151\157\156\057\170\055\150\144\146"},
-   {"\150\145\154\160",        "\141\160\160\154\151\143\141\164\151\157\156\057\170\055\150\145\154\160\146\151\154\145"},
-   {"\150\147\154",         "\141\160\160\154\151\143\141\164\151\157\156\057\166\156\144\056\150\160\055\110\120\107\114"},
-   {"\150\150",          "\164\145\170\164\057\160\154\141\151\156"},
-   {"\150\154\142",         "\164\145\170\164\057\170\055\163\143\162\151\160\164"},
-   {"\150\154\160",         "\141\160\160\154\151\143\141\164\151\157\156\057\170\055\167\151\156\150\145\154\160"},
-   {"\150\160\147",         "\141\160\160\154\151\143\141\164\151\157\156\057\166\156\144\056\150\160\055\110\120\107\114"},
-   {"\150\160\147\154",        "\141\160\160\154\151\143\141\164\151\157\156\057\166\156\144\056\150\160\055\110\120\107\114"},
-   {"\150\161\170",         "\141\160\160\154\151\143\141\164\151\157\156\057\142\151\156\150\145\170"},
-   {"\150\164\141",         "\141\160\160\154\151\143\141\164\151\157\156\057\150\164\141"},
-   {"\150\164\143",         "\164\145\170\164\057\170\055\143\157\155\160\157\156\145\156\164"},
-   {"\150\164\155",         _XzY0x3E},
-   {"\150\164\155\154",        _XzY0x3E},
-   {"\150\164\155\154\163",       _XzY0x3E},
-   {"\150\164\164",         "\164\145\170\164\057\167\145\142\166\151\145\167\150\164\155\154"},
-   {"\151\143\145",         "\170\055\143\157\156\146\145\162\145\156\143\145\057\170\055\143\157\157\154\164\141\154\153"},
-   {"\151\143\157",         "\151\155\141\147\145\057\170\055\151\143\157\156"},
-   {"\151\144\143",         "\164\145\170\164\057\160\154\141\151\156"},
-   {"\151\145\146",         "\151\155\141\147\145\057\151\145\146"},
-   {"\151\145\146\163",        "\151\155\141\147\145\057\151\145\146"},
-   {"\151\147\145\163",        "\141\160\160\154\151\143\141\164\151\157\156\057\151\147\145\163"},
-   {"\151\147\163",         "\141\160\160\154\151\143\141\164\151\157\156\057\151\147\145\163"},
-   {"\151\155\141",         "\141\160\160\154\151\143\141\164\151\157\156\057\170\055\151\155\141"},
-   {"\151\155\141\160",        "\141\160\160\154\151\143\141\164\151\157\156\057\170\055\150\164\164\160\144\055\151\155\141\160"},
-   {"\151\156\146",         "\141\160\160\154\151\143\141\164\151\157\156\057\151\156\146"},
-   {"\151\156\163",         "\141\160\160\154\151\143\141\164\151\157\156\057\170\055\151\156\164\145\162\156\145\164\164\055\163\151\147\156\165\160"},
-   {"\151\160",          "\141\160\160\154\151\143\141\164\151\157\156\057\170\055\151\160\062"},
-   {"\151\163\165",         "\166\151\144\145\157\057\170\055\151\163\166\151\144\145\157"},
-   {"\151\164",          "\141\165\144\151\157\057\151\164"},
-   {"\151\166",          "\141\160\160\154\151\143\141\164\151\157\156\057\170\055\151\156\166\145\156\164\157\162"},
-   {"\151\166\162",         "\151\055\167\157\162\154\144\057\151\055\166\162\155\154"},
-   {"\151\166\171",         "\141\160\160\154\151\143\141\164\151\157\156\057\170\055\154\151\166\145\163\143\162\145\145\156"},
-   {"\152\141\155",         "\141\165\144\151\157\057\170\055\152\141\155"},
-   {"\152\141\162",         "\141\160\160\154\151\143\141\164\151\157\156\057\152\141\166\141"},
-   {"\152\141\166\141",        "\164\145\170\164\057\170\055\152\141\166\141\055\163\157\165\162\143\145"},
-   {"\152\143\155",         "\141\160\160\154\151\143\141\164\151\157\156\057\170\055\152\141\166\141\055\143\157\155\155\145\162\143\145"},
-   {"\152\146\151\146",        "\151\155\141\147\145\057\152\160\145\147"},
-   {"\152\156\154\160",        "\141\160\160\154\151\143\141\164\151\157\156\057\170\055\152\141\166\141\055\152\156\154\160\055\146\151\154\145"},
-   {"\152\160\145",         "\151\155\141\147\145\057\152\160\145\147"},
-   {"\152\160\145\147",        "\151\155\141\147\145\057\152\160\145\147"},
-   {"\152\160\147",         "\151\155\141\147\145\057\152\160\145\147"},
-   {"\152\160\163",         "\151\155\141\147\145\057\170\055\152\160\163"},
-   {"\152\163",          "\141\160\160\154\151\143\141\164\151\157\156\057\170\055\152\141\166\141\163\143\162\151\160\164"},
-   {"\152\165\164",         "\151\155\141\147\145\057\152\165\164\166\151\163\151\157\156"},
-   {"\153\141\162",         "\141\165\144\151\157\057\155\151\144\151"},
-   {"\153\163\150",         "\164\145\170\164\057\170\055\163\143\162\151\160\164\056\153\163\150"},
-   {"\154\141",          "\141\165\144\151\157\057\170\055\156\163\160\141\165\144\151\157"},
-   {"\154\141\155",         "\141\165\144\151\157\057\170\055\154\151\166\145\141\165\144\151\157"},
-   {"\154\141\164\145\170",       "\141\160\160\154\151\143\141\164\151\157\156\057\170\055\154\141\164\145\170"},
-   {"\154\150\141",         "\141\160\160\154\151\143\141\164\151\157\156\057\170\055\154\150\141"},
-   {"\154\151\163\164",        "\164\145\170\164\057\160\154\141\151\156"},
-   {"\154\155\141",         "\141\165\144\151\157\057\170\055\156\163\160\141\165\144\151\157"},
-   {"\154\157\147",         "\164\145\170\164\057\160\154\141\151\156"},
-   {"\154\163\164",         "\164\145\170\164\057\160\154\141\151\156"},
-   {"\154\163\170",         "\164\145\170\164\057\170\055\154\141\055\141\163\146"},
-   {"\154\164\170",         "\141\160\160\154\151\143\141\164\151\157\156\057\170\055\154\141\164\145\170"},
-   {"\154\172\150",         "\141\160\160\154\151\143\141\164\151\157\156\057\170\055\154\172\150"},
-   {"\154\172\170",         "\141\160\160\154\151\143\141\164\151\157\156\057\170\055\154\172\170"},
-   {"\155",           "\164\145\170\164\057\160\154\141\151\156"},
-   {"\155",           "\164\145\170\164\057\170\055\155"},
-   {"\155\061\166",         "\166\151\144\145\157\057\155\160\145\147"},
-   {"\155\062\141",         "\141\165\144\151\157\057\155\160\145\147"},
-   {"\155\062\166",         "\166\151\144\145\157\057\155\160\145\147"},
-   {"\155\063\165",         "\141\165\144\151\157\057\170\055\155\160\145\161\165\162\154"},
-   {"\155\141\156",         "\141\160\160\154\151\143\141\164\151\157\156\057\170\055\164\162\157\146\146\055\155\141\156"},
-   {"\155\141\156\151\146\145\163\164",   "\141\160\160\154\151\143\141\164\151\157\156\057\155\141\156\151\146\145\163\164"},
-   {"\155\141\160",         "\141\160\160\154\151\143\141\164\151\157\156\057\170\055\156\141\166\151\155\141\160"},
-   {"\155\141\162",         "\164\145\170\164\057\160\154\141\151\156"},
-   {"\155\142\144",         "\141\160\160\154\151\143\141\164\151\157\156\057\155\142\145\144\154\145\164"},
-   {"\155\143\044",         "\141\160\160\154\151\143\141\164\151\157\156\057\170\055\155\141\147\151\143\055\143\141\160\055\160\141\143\153\141\147\145\055\061\056\060"},
-   {"\155\143\144",         "\141\160\160\154\151\143\141\164\151\157\156\057\170\055\155\141\164\150\143\141\144"},
-   {"\155\143\146",         "\151\155\141\147\145\057\166\141\163\141"},
-   {"\155\143\160",         "\141\160\160\154\151\143\141\164\151\157\156\057\156\145\164\155\143"},
-   {"\155\145",          "\141\160\160\154\151\143\141\164\151\157\156\057\170\055\164\162\157\146\146\055\155\145"},
-   {"\155\150\164",         "\155\145\163\163\141\147\145\057\162\146\143\070\062\062"},
-   {"\155\150\164\155\154",       "\155\145\163\163\141\147\145\057\162\146\143\070\062\062"},
-   {"\155\151\144",         "\141\165\144\151\157\057\155\151\144\151"},
-   {"\155\151\144\151",        "\141\165\144\151\157\057\155\151\144\151"},
-   {"\155\151\155\145",        "\155\145\163\163\141\147\145\057\162\146\143\070\062\062"},
-   {"\155\152\146",         "\141\165\144\151\157\057\170\055\166\156\144\056\101\165\144\151\157\105\170\160\154\157\163\151\157\156\056\115\152\165\151\143\145\115\145\144\151\141\106\151\154\145"},
-   {"\155\152\160\147",        "\166\151\144\145\157\057\170\055\155\157\164\151\157\156\055\152\160\145\147"},
-   {"\155\153\166",         "\166\151\144\145\157\057\170\055\155\141\164\162\157\163\153\141"},
-   {"\155\155",          "\141\160\160\154\151\143\141\164\151\157\156\057\142\141\163\145\066\064"},
-   {"\155\155\145",         "\141\160\160\154\151\143\141\164\151\157\156\057\142\141\163\145\066\064"},
-   {"\155\157\144",         "\141\165\144\151\157\057\170\055\155\157\144"},
-   {"\155\157\157\166",        "\166\151\144\145\157\057\161\165\151\143\153\164\151\155\145"},
-   {"\155\157\166",         "\166\151\144\145\157\057\161\165\151\143\153\164\151\155\145"},
-   {"\155\157\166\151\145",       "\166\151\144\145\157\057\170\055\163\147\151\055\155\157\166\151\145"},
-   {"\155\160\062",         "\141\165\144\151\157\057\155\160\145\147"},
-   {"\155\160\063",         "\141\165\144\151\157\057\155\160\145\147\063"},
-   {"\155\160\064",         "\166\151\144\145\157\057\155\160\064"},
-   {"\155\160\141",         "\141\165\144\151\157\057\155\160\145\147"},
-   {"\155\160\141",         "\166\151\144\145\157\057\155\160\145\147"},
-   {"\155\160\143",         "\141\160\160\154\151\143\141\164\151\157\156\057\170\055\160\162\157\152\145\143\164"},
-   {"\155\160\145",         "\166\151\144\145\157\057\155\160\145\147"},
-   {"\155\160\145\147",        "\166\151\144\145\157\057\155\160\145\147"},
-   {"\155\160\147",         "\166\151\144\145\157\057\155\160\145\147"},
-   {"\155\160\147\141",        "\141\165\144\151\157\057\155\160\145\147"},
-   {"\155\160\160",         "\141\160\160\154\151\143\141\164\151\157\156\057\166\156\144\056\155\163\055\160\162\157\152\145\143\164"},
-   {"\155\160\164",         "\141\160\160\154\151\143\141\164\151\157\156\057\170\055\160\162\157\152\145\143\164"},
-   {"\155\160\166",         "\141\160\160\154\151\143\141\164\151\157\156\057\170\055\160\162\157\152\145\143\164"},
-   {"\155\160\170",         "\141\160\160\154\151\143\141\164\151\157\156\057\170\055\160\162\157\152\145\143\164"},
-   {"\155\162\143",         "\141\160\160\154\151\143\141\164\151\157\156\057\155\141\162\143"},
-   {"\155\163",          "\141\160\160\154\151\143\141\164\151\157\156\057\170\055\164\162\157\146\146\055\155\163"},
-   {"\155\166",          "\166\151\144\145\157\057\170\055\163\147\151\055\155\157\166\151\145"},
-   {"\155\171",          "\141\165\144\151\157\057\155\141\153\145"},
-   {"\155\172\172",         "\141\160\160\154\151\143\141\164\151\157\156\057\170\055\166\156\144\056\101\165\144\151\157\105\170\160\154\157\163\151\157\156\056\155\172\172"},
-   {"\156\141\160",         "\151\155\141\147\145\057\156\141\160\154\160\163"},
-   {"\156\141\160\154\160\163",      "\151\155\141\147\145\057\156\141\160\154\160\163"},
-   {"\156\143",          "\141\160\160\154\151\143\141\164\151\157\156\057\170\055\156\145\164\143\144\146"},
-   {"\156\143\155",         "\141\160\160\154\151\143\141\164\151\157\156\057\166\156\144\056\156\157\153\151\141\056\143\157\156\146\151\147\165\162\141\164\151\157\156\055\155\145\163\163\141\147\145"},
-   {"\156\151\146",         "\151\155\141\147\145\057\170\055\156\151\146\146"},
-   {"\156\151\146\146",        "\151\155\141\147\145\057\170\055\156\151\146\146"},
-   {"\156\151\170",         "\141\160\160\154\151\143\141\164\151\157\156\057\170\055\155\151\170\055\164\162\141\156\163\146\145\162"},
-   {"\156\163\143",         "\141\160\160\154\151\143\141\164\151\157\156\057\170\055\143\157\156\146\145\162\145\156\143\145"},
-   {"\156\166\144",         "\141\160\160\154\151\143\141\164\151\157\156\057\170\055\156\141\166\151\144\157\143"},
-   {"\157\144\141",         "\141\160\160\154\151\143\141\164\151\157\156\057\157\144\141"},
-   {"\157\147\147",         "\166\151\144\145\157\057\157\147\147"},
-   {"\157\147\155",         "\166\151\144\145\157\057\157\147\147"},
-   {"\157\155\143",         "\141\160\160\154\151\143\141\164\151\157\156\057\170\055\157\155\143"},
-   {"\157\155\143\144",        "\141\160\160\154\151\143\141\164\151\157\156\057\170\055\157\155\143\144\141\164\141\155\141\153\145\162"},
-   {"\157\155\143\162",        "\141\160\160\154\151\143\141\164\151\157\156\057\170\055\157\155\143\162\145\147\145\162\141\164\157\162"},
-   {"\160",           "\164\145\170\164\057\170\055\160\141\163\143\141\154"},
-   {"\160\141\163",         "\164\145\170\164\057\160\141\163\143\141\154"},
-   {"\160\142\155",         "\151\155\141\147\145\057\170\055\160\157\162\164\141\142\154\145\055\142\151\164\155\141\160"},
-   {"\160\143\154",         "\141\160\160\154\151\143\141\164\151\157\156\057\170\055\160\143\154"},
-   {"\160\143\164",         "\151\155\141\147\145\057\170\055\160\151\143\164"},
-   {"\160\143\170",         "\151\155\141\147\145\057\170\055\160\143\170"},
-   {"\160\144\142",         "\143\150\145\155\151\143\141\154\057\170\055\160\144\142"},
-   {"\160\144\146",         "\141\160\160\154\151\143\141\164\151\157\156\057\160\144\146"},
-   {"\160\146\165\156\153",       "\141\165\144\151\157\057\155\141\153\145"},
-   {"\160\147\155",         "\151\155\141\147\145\057\170\055\160\157\162\164\141\142\154\145\055\147\162\141\171\155\141\160"},
-   {"\160\151\143",         "\151\155\141\147\145\057\160\151\143\164"},
-   {"\160\151\143\164",        "\151\155\141\147\145\057\160\151\143\164"},
-   {"\160\153\147",         "\141\160\160\154\151\143\141\164\151\157\156\057\170\055\156\145\167\164\157\156\055\143\157\155\160\141\164\151\142\154\145\055\160\153\147"},
-   {"\160\153\157",         "\141\160\160\154\151\143\141\164\151\157\156\057\166\156\144\056\155\163\055\160\153\151\056\160\153\157"},
-   {"\160\154\170",         "\141\160\160\154\151\143\141\164\151\157\156\057\170\055\120\151\130\103\114\163\143\162\151\160\164"},
-   {"\160\155\064",         "\141\160\160\154\151\143\141\164\151\157\156\057\170\055\160\141\147\145\155\141\153\145\162"},
-   {"\160\155\065",         "\141\160\160\154\151\143\141\164\151\157\156\057\170\055\160\141\147\145\155\141\153\145\162"},
-   {"\160\156\147",         "\151\155\141\147\145\057\160\156\147"},
-   {"\160\156\155",         "\151\155\141\147\145\057\170\055\160\157\162\164\141\142\154\145\055\141\156\171\155\141\160"},
-   {"\160\157\164",         "\141\160\160\154\151\143\141\164\151\157\156\057\155\163\160\157\167\145\162\160\157\151\156\164"},
-   {"\160\157\166",         "\155\157\144\145\154\057\170\055\160\157\166"},
-   {"\160\160\141",         "\141\160\160\154\151\143\141\164\151\157\156\057\166\156\144\056\155\163\055\160\157\167\145\162\160\157\151\156\164"},
-   {"\160\160\155",         "\151\155\141\147\145\057\170\055\160\157\162\164\141\142\154\145\055\160\151\170\155\141\160"},
-   {"\160\160\163",         "\141\160\160\154\151\143\141\164\151\157\156\057\155\163\160\157\167\145\162\160\157\151\156\164"},
-   {"\160\160\164",         "\141\160\160\154\151\143\141\164\151\157\156\057\155\163\160\157\167\145\162\160\157\151\156\164"},
-   {"\160\160\172",         "\141\160\160\154\151\143\141\164\151\157\156\057\155\163\160\157\167\145\162\160\157\151\156\164"},
-   {"\160\162\145",         "\141\160\160\154\151\143\141\164\151\157\156\057\170\055\146\162\145\145\154\141\156\143\145"},
-   {"\160\162\164",         "\141\160\160\154\151\143\141\164\151\157\156\057\160\162\157\137\145\156\147"},
-   {"\160\163",          "\141\160\160\154\151\143\141\164\151\157\156\057\160\157\163\164\163\143\162\151\160\164"},
-   {"\160\166\165",         "\160\141\154\145\157\166\165\057\170\055\160\166"},
-   {"\160\167\172",         "\141\160\160\154\151\143\141\164\151\157\156\057\166\156\144\056\155\163\055\160\157\167\145\162\160\157\151\156\164"},
-   {"\160\171",          "\164\145\170\164\057\170\055\163\143\162\151\160\164\056\160\150\171\164\157\156"},
-   {"\160\171\143",         "\141\160\160\154\151\143\141\151\164\157\156\057\170\055\142\171\164\145\143\157\144\145\056\160\171\164\150\157\156"},
-   {"\161\143\160",         "\141\165\144\151\157\057\166\156\144\056\161\143\145\154\160"},
-   {"\161\144\063",         "\170\055\167\157\162\154\144\057\170\055\063\144\155\146"},
-   {"\161\144\063\144",        "\170\055\167\157\162\154\144\057\170\055\063\144\155\146"},
-   {"\161\151\146",         "\151\155\141\147\145\057\170\055\161\165\151\143\153\164\151\155\145"},
-   {"\161\164",          "\166\151\144\145\157\057\161\165\151\143\153\164\151\155\145"},
-   {"\161\164\143",         "\166\151\144\145\157\057\170\055\161\164\143"},
-   {"\161\164\151",         "\151\155\141\147\145\057\170\055\161\165\151\143\153\164\151\155\145"},
-   {"\161\164\151\146",        "\151\155\141\147\145\057\170\055\161\165\151\143\153\164\151\155\145"},
-   {"\162\141",          "\141\165\144\151\157\057\170\055\162\145\141\154\141\165\144\151\157"},
-   {"\162\141\155",         "\141\165\144\151\157\057\170\055\160\156\055\162\145\141\154\141\165\144\151\157"},
-   {"\162\141\163",         "\151\155\141\147\145\057\170\055\143\155\165\055\162\141\163\164\145\162"},
-   {"\162\141\163\164",        "\151\155\141\147\145\057\143\155\165\055\162\141\163\164\145\162"},
-   {"\162\145\170\170",        "\164\145\170\164\057\170\055\163\143\162\151\160\164\056\162\145\170\170"},
-   {"\162\146",          "\151\155\141\147\145\057\166\156\144\056\162\156\055\162\145\141\154\146\154\141\163\150"},
-   {"\162\147\142",         "\151\155\141\147\145\057\170\055\162\147\142"},
-   {"\162\155",          "\141\165\144\151\157\057\170\055\160\156\055\162\145\141\154\141\165\144\151\157"},
-   {"\162\155\151",         "\141\165\144\151\157\057\155\151\144"},
-   {"\162\155\155",         "\141\165\144\151\157\057\170\055\160\156\055\162\145\141\154\141\165\144\151\157"},
-   {"\162\156\147",         "\141\160\160\154\151\143\141\164\151\157\156\057\162\151\156\147\151\156\147\055\164\157\156\145\163"},
-   {"\162\156\170",         "\141\160\160\154\151\143\141\164\151\157\156\057\166\156\144\056\162\156\055\162\145\141\154\160\154\141\171\145\162"},
-   {"\162\157\146\146",        "\141\160\160\154\151\143\141\164\151\157\156\057\170\055\164\162\157\146\146"},
-   {"\162\160",          "\151\155\141\147\145\057\166\156\144\056\162\156\055\162\145\141\154\160\151\170"},
-   {"\162\160\155",         "\141\165\144\151\157\057\170\055\160\156\055\162\145\141\154\141\165\144\151\157\055\160\154\165\147\151\156"},
-   {"\162\164",          "\164\145\170\164\057\162\151\143\150\164\145\170\164"},
-   {"\162\164\146",         "\164\145\170\164\057\162\151\143\150\164\145\170\164"},
-   {"\162\164\170",         "\164\145\170\164\057\162\151\143\150\164\145\170\164"},
-   {"\162\166",          "\166\151\144\145\157\057\166\156\144\056\162\156\055\162\145\141\154\166\151\144\145\157"},
-   {"\163",           "\164\145\170\164\057\170\055\141\163\155"},
-   {"\163\063\155",         "\141\165\144\151\157\057\163\063\155"},
-   {"\163\142\153",         "\141\160\160\154\151\143\141\164\151\157\156\057\170\055\164\142\157\157\153"},
-   {"\163\144\155\154",        "\164\145\170\164\057\160\154\141\151\156"},
-   {"\163\144\160",         "\141\160\160\154\151\143\141\164\151\157\156\057\170\055\163\144\160"},
-   {"\163\144\162",         "\141\160\160\154\151\143\141\164\151\157\156\057\163\157\165\156\144\145\162"},
-   {"\163\145\141",         "\141\160\160\154\151\143\141\164\151\157\156\057\170\055\163\145\141"},
-   {"\163\145\164",         "\141\160\160\154\151\143\141\164\151\157\156\057\163\145\164"},
-   {"\163\147\155",         "\164\145\170\164\057\170\055\163\147\155\154"},
-   {"\163\147\155\154",        "\164\145\170\164\057\170\055\163\147\155\154"},
-   {"\163\150",          "\141\160\160\154\151\143\141\164\151\157\156\057\170\055\163\150"},
-   {"\163\150\141\162",        "\141\160\160\154\151\143\141\164\151\157\156\057\170\055\163\150\141\162"},
-   {"\163\150\164\155\154",       _XzY0x3E},
-   {"\163\151\144",         "\141\165\144\151\157\057\170\055\160\163\151\144"},
-   {"\163\151\164",         "\141\160\160\154\151\143\141\164\151\157\156\057\170\055\163\164\165\146\146\151\164"},
-   {"\163\153\144",         "\141\160\160\154\151\143\141\164\151\157\156\057\170\055\153\157\141\156"},
-   {"\163\153\155",         "\141\160\160\154\151\143\141\164\151\157\156\057\170\055\153\157\141\156"},
-   {"\163\153\160",         "\141\160\160\154\151\143\141\164\151\157\156\057\170\055\153\157\141\156"},
-   {"\163\153\164",         "\141\160\160\154\151\143\141\164\151\157\156\057\170\055\153\157\141\156"},
-   {"\163\154",          "\141\160\160\154\151\143\141\164\151\157\156\057\170\055\163\145\145\154\157\147\157"},
-   {"\163\155\151",         "\141\160\160\154\151\143\141\164\151\157\156\057\163\155\151\154"},
-   {"\163\155\151\154",        "\141\160\160\154\151\143\141\164\151\157\156\057\163\155\151\154"},
-   {"\163\156\144",         "\141\165\144\151\157\057\142\141\163\151\143"},
-   {"\163\157\154",         "\141\160\160\154\151\143\141\164\151\157\156\057\163\157\154\151\144\163"},
-   {"\163\160\154",         "\141\160\160\154\151\143\141\164\151\157\156\057\146\165\164\165\162\145\163\160\154\141\163\150"},
-   {"\163\160\162",         "\141\160\160\154\151\143\141\164\151\157\156\057\170\055\163\160\162\151\164\145"},
-   {"\163\160\162\151\164\145",      "\141\160\160\154\151\143\141\164\151\157\156\057\170\055\163\160\162\151\164\145"},
-   {"\163\162\143",         "\141\160\160\154\151\143\141\164\151\157\156\057\170\055\167\141\151\163\055\163\157\165\162\143\145"},
-   {"\163\163\151",         "\164\145\170\164\057\170\055\163\145\162\166\145\162\055\160\141\162\163\145\144\055\150\164\155\154"},
-   {"\163\163\155",         "\141\160\160\154\151\143\141\164\151\157\156\057\163\164\162\145\141\155\151\156\147\155\145\144\151\141"},
-   {"\163\163\164",         "\141\160\160\154\151\143\141\164\151\157\156\057\166\156\144\056\155\163\055\160\153\151\056\143\145\162\164\163\164\157\162\145"},
-   {"\163\164\145\160",        "\141\160\160\154\151\143\141\164\151\157\156\057\163\164\145\160"},
-   {"\163\164\160",         "\141\160\160\154\151\143\141\164\151\157\156\057\163\164\145\160"},
-   {"\163\166\064\143\160\151\157",     "\141\160\160\154\151\143\141\164\151\157\156\057\170\055\163\166\064\143\160\151\157"},
-   {"\163\166\064\143\162\143",      "\141\160\160\154\151\143\141\164\151\157\156\057\170\055\163\166\064\143\162\143"},
-   {"\163\166\147",         "\151\155\141\147\145\057\163\166\147\053\170\155\154"},
-   {"\163\166\162",         "\141\160\160\154\151\143\141\164\151\157\156\057\170\055\167\157\162\154\144"},
-   {"\163\167\146",         "\141\160\160\154\151\143\141\164\151\157\156\057\170\055\163\150\157\143\153\167\141\166\145\055\146\154\141\163\150"},
-   {"\164",           "\141\160\160\154\151\143\141\164\151\157\156\057\170\055\164\162\157\146\146"},
-   {"\164\141\154\153",        "\164\145\170\164\057\170\055\163\160\145\145\143\150"},
-   {"\164\141\162",         "\141\160\160\154\151\143\141\164\151\157\156\057\170\055\164\141\162"},
-   {"\164\142\153",         "\141\160\160\154\151\143\141\164\151\157\156\057\164\157\157\154\142\157\157\153"},
-   {"\164\143\154",         "\164\145\170\164\057\170\055\163\143\162\151\160\164\056\164\143\154"},
-   {"\164\143\163\150",        "\164\145\170\164\057\170\055\163\143\162\151\160\164\056\164\143\163\150"},
-   {"\164\145\170",         "\141\160\160\154\151\143\141\164\151\157\156\057\170\055\164\145\170"},
-   {"\164\145\170\151",        "\141\160\160\154\151\143\141\164\151\157\156\057\170\055\164\145\170\151\156\146\157"},
-   {"\164\145\170\151\156\146\157",     "\141\160\160\154\151\143\141\164\151\157\156\057\170\055\164\145\170\151\156\146\157"},
-   {"\164\145\170\164",        "\141\160\160\154\151\143\141\164\151\157\156\057\160\154\141\151\156"},
-   {"\164\145\170\164",        "\164\145\170\164\057\160\154\141\151\156"},
-   {"\164\147\172",         "\141\160\160\154\151\143\141\164\151\157\156\057\170\055\143\157\155\160\162\145\163\163\145\144"},
-   {"\164\151\146",         "\151\155\141\147\145\057\170\055\164\151\146\146"},
-   {"\164\151\146\146",        "\151\155\141\147\145\057\170\055\164\151\146\146"},
-   {"\164\162",          "\141\160\160\154\151\143\141\164\151\157\156\057\170\055\164\162\157\146\146"},
-   {"\164\163\151",         "\141\165\144\151\157\057\164\163\160\055\141\165\144\151\157"},
-   {"\164\163\160",         "\141\165\144\151\157\057\164\163\160\154\141\171\145\162"},
-   {"\164\163\166",         "\164\145\170\164\057\164\141\142\055\163\145\160\141\162\141\164\145\144\055\166\141\154\165\145\163"},
-   {"\164\165\162\142\157\164",      "\151\155\141\147\145\057\146\154\157\162\151\141\156"},
-   {"\164\170\164",         "\164\145\170\164\057\160\154\141\151\156"},
-   {"\165\151\154",         "\164\145\170\164\057\170\055\165\151\154"},
-   {"\165\156\151",         "\164\145\170\164\057\165\162\151\055\154\151\163\164"},
-   {"\165\156\151\163",        "\164\145\170\164\057\165\162\151\055\154\151\163\164"},
-   {"\165\156\166",         "\141\160\160\154\151\143\141\164\151\157\156\057\151\055\144\145\141\163"},
-   {"\165\162\151",         "\164\145\170\164\057\165\162\151\055\154\151\163\164"},
-   {"\165\162\151\163",        "\164\145\170\164\057\165\162\151\055\154\151\163\164"},
-   {"\165\163\164\141\162",       "\141\160\160\154\151\143\141\164\151\157\156\057\170\055\165\163\164\141\162"},
-   {"\165\163\164\141\162",       "\155\165\154\164\151\160\141\162\164\057\170\055\165\163\164\141\162"},
-   {"\165\165",          "\164\145\170\164\057\170\055\165\165\145\156\143\157\144\145"},
-   {"\165\165\145",         "\164\145\170\164\057\170\055\165\165\145\156\143\157\144\145"},
-   {"\166\143\144",         "\141\160\160\154\151\143\141\164\151\157\156\057\170\055\143\144\154\151\156\153"},
-   {"\166\143\163",         "\164\145\170\164\057\170\055\166\103\141\154\145\156\144\141\162"},
-   {"\166\144\141",         "\141\160\160\154\151\143\141\164\151\157\156\057\166\144\141"},
-   {"\166\144\157",         "\166\151\144\145\157\057\166\144\157"},
-   {"\166\145\167",         "\141\160\160\154\151\143\141\164\151\157\156\057\147\162\157\165\160\167\151\163\145"},
-   {"\166\151\166",         "\166\151\144\145\157\057\166\151\166\157"},
-   {"\166\151\166\157",        "\166\151\144\145\157\057\166\151\166\157"},
-   {"\166\155\144",         "\141\160\160\154\151\143\141\164\151\157\156\057\166\157\143\141\154\164\145\143\055\155\145\144\151\141\055\144\145\163\143"},
-   {"\166\155\146",         "\141\160\160\154\151\143\141\164\151\157\156\057\166\157\143\141\154\164\145\143\055\155\145\144\151\141\055\146\151\154\145"},
-   {"\166\157\143",         "\141\165\144\151\157\057\170\055\166\157\143"},
-   {"\166\157\163",         "\166\151\144\145\157\057\166\157\163\141\151\143"},
-   {"\166\157\170",         "\141\165\144\151\157\057\166\157\170\167\141\162\145"},
-   {"\166\161\145",         "\141\165\144\151\157\057\170\055\164\167\151\156\166\161\055\160\154\165\147\151\156"},
-   {"\166\161\146",         "\141\165\144\151\157\057\170\055\164\167\151\156\166\161"},
-   {"\166\161\154",         "\141\165\144\151\157\057\170\055\164\167\151\156\166\161\055\160\154\165\147\151\156"},
-   {"\166\162\155\154",        "\141\160\160\154\151\143\141\164\151\157\156\057\170\055\166\162\155\154"},
-   {"\166\162\164",         "\170\055\167\157\162\154\144\057\170\055\166\162\164"},
-   {"\166\163\144",         "\141\160\160\154\151\143\141\164\151\157\156\057\170\055\166\151\163\151\157"},
-   {"\166\163\164",         "\141\160\160\154\151\143\141\164\151\157\156\057\170\055\166\151\163\151\157"},
-   {"\166\163\167",         "\141\160\160\154\151\143\141\164\151\157\156\057\170\055\166\151\163\151\157"},
-   {"\167\066\060",         "\141\160\160\154\151\143\141\164\151\157\156\057\167\157\162\144\160\145\162\146\145\143\164\066\056\060"},
-   {"\167\066\061",         "\141\160\160\154\151\143\141\164\151\157\156\057\167\157\162\144\160\145\162\146\145\143\164\066\056\061"},
-   {"\167\066\167",         "\141\160\160\154\151\143\141\164\151\157\156\057\155\163\167\157\162\144"},
-   {"\167\141\166",         "\141\165\144\151\157\057\167\141\166"},
-   {"\167\142\061",         "\141\160\160\154\151\143\141\164\151\157\156\057\170\055\161\160\162\157"},
-   {"\167\142\155\160",        "\151\155\141\147\145\057\166\156\144\056\167\141\160\056\167\142\155\160"},
-   {"\167\145\142",         "\141\160\160\154\151\143\141\164\151\157\156\057\166\156\144\056\170\141\162\141"},
-   {"\167\151\172",         "\141\160\160\154\151\143\141\164\151\157\156\057\155\163\167\157\162\144"},
-   {"\167\153\061",         "\141\160\160\154\151\143\141\164\151\157\156\057\170\055\061\062\063"},
-   {"\167\155\146",         "\167\151\156\144\157\167\163\057\155\145\164\141\146\151\154\145"},
-   {"\167\155\154",         "\164\145\170\164\057\166\156\144\056\167\141\160\056\167\155\154"},
-   {"\167\155\154\143",        "\141\160\160\154\151\143\141\164\151\157\156\057\166\156\144\056\167\141\160\056\167\155\154\143"},
-   {"\167\155\154\163",        "\164\145\170\164\057\166\156\144\056\167\141\160\056\167\155\154\163\143\162\151\160\164"},
-   {"\167\155\154\163\143",       "\141\160\160\154\151\143\141\164\151\157\156\057\166\156\144\056\167\141\160\056\167\155\154\163\143\162\151\160\164\143"},
-   {"\167\157\162\144",        "\141\160\160\154\151\143\141\164\151\157\156\057\155\163\167\157\162\144"},
-   {"\167\160",          "\141\160\160\154\151\143\141\164\151\157\156\057\167\157\162\144\160\145\162\146\145\143\164"},
-   {"\167\160\065",         "\141\160\160\154\151\143\141\164\151\157\156\057\167\157\162\144\160\145\162\146\145\143\164"},
-   {"\167\160\066",         "\141\160\160\154\151\143\141\164\151\157\156\057\167\157\162\144\160\145\162\146\145\143\164"},
-   {"\167\160\144",         "\141\160\160\154\151\143\141\164\151\157\156\057\167\157\162\144\160\145\162\146\145\143\164"},
-   {"\167\161\061",         "\141\160\160\154\151\143\141\164\151\157\156\057\170\055\154\157\164\165\163"},
-   {"\167\162\151",         "\141\160\160\154\151\143\141\164\151\157\156\057\155\163\167\162\151\164\145"},
-   {"\167\162\154",         "\141\160\160\154\151\143\141\164\151\157\156\057\170\055\167\157\162\154\144"},
-   {"\167\162\172",         "\155\157\144\145\154\057\166\162\155\154"},
-   {"\167\162\172",         "\170\055\167\157\162\154\144\057\170\055\166\162\155\154"},
-   {"\167\163\143",         "\164\145\170\164\057\163\143\162\151\160\154\145\164"},
-   {"\167\163\162\143",        "\141\160\160\154\151\143\141\164\151\157\156\057\170\055\167\141\151\163\055\163\157\165\162\143\145"},
-   {"\167\164\153",         "\141\160\160\154\151\143\141\164\151\157\156\057\170\055\167\151\156\164\141\154\153"},
-   {"\170\055\160\156\147",       "\151\155\141\147\145\057\160\156\147"},
-   {"\170\141\155\154",        "\141\160\160\154\151\143\141\164\151\157\156\057\170\141\155\154\053\170\155\154"},
-   {"\170\141\160",         "\141\160\160\154\151\143\141\164\151\157\156\057\170\055\163\151\154\166\145\162\154\151\147\150\164\055\141\160\160"},
-   {"\170\142\141\160",        "\141\160\160\154\151\143\141\164\151\157\156\057\170\055\155\163\055\170\142\141\160"},
-   {"\170\142\155",         "\151\155\141\147\145\057\170\055\170\142\151\164\155\141\160"},
-   {"\170\144\162",         "\166\151\144\145\157\057\170\055\141\155\164\055\144\145\155\157\162\165\156"},
-   {"\170\147\172",         "\170\147\154\057\144\162\141\167\151\156\147"},
-   {"\170\151\146",         "\151\155\141\147\145\057\166\156\144\056\170\151\146\146"},
-   {"\170\154",          "\141\160\160\154\151\143\141\164\151\157\156\057\145\170\143\145\154"},
-   {"\170\154\141",         "\141\160\160\154\151\143\141\164\151\157\156\057\145\170\143\145\154"},
-   {"\170\154\142",         "\141\160\160\154\151\143\141\164\151\157\156\057\145\170\143\145\154"},
-   {"\170\154\143",         "\141\160\160\154\151\143\141\164\151\157\156\057\145\170\143\145\154"},
-   {"\170\154\144",         "\141\160\160\154\151\143\141\164\151\157\156\057\145\170\143\145\154"},
-   {"\170\154\153",         "\141\160\160\154\151\143\141\164\151\157\156\057\145\170\143\145\154"},
-   {"\170\154\154",         "\141\160\160\154\151\143\141\164\151\157\156\057\145\170\143\145\154"},
-   {"\170\154\155",         "\141\160\160\154\151\143\141\164\151\157\156\057\145\170\143\145\154"},
-   {"\170\154\163",         "\141\160\160\154\151\143\141\164\151\157\156\057\145\170\143\145\154"},
-   {"\170\154\164",         "\141\160\160\154\151\143\141\164\151\157\156\057\145\170\143\145\154"},
-   {"\170\154\166",         "\141\160\160\154\151\143\141\164\151\157\156\057\145\170\143\145\154"},
-   {"\170\154\167",         "\141\160\160\154\151\143\141\164\151\157\156\057\145\170\143\145\154"},
-   {"\170\155",          "\141\165\144\151\157\057\170\155"},
-   {"\170\155\154",         "\141\160\160\154\151\143\141\164\151\157\156\057\170\155\154\073\040\143\150\141\162\163\145\164\075\125\124\106\055\070"},
-   {"\170\155\172",         "\170\147\154\057\155\157\166\151\145"},
-   {"\170\160\151\170",        "\141\160\160\154\151\143\141\164\151\157\156\057\170\055\166\156\144\056\154\163\055\170\160\151\170"},
-   {"\170\160\155",         "\151\155\141\147\145\057\170\055\170\160\151\170\155\141\160"},
-   {"\170\160\155",         "\151\155\141\147\145\057\170\160\155"},
-   {"\170\160\163",         "\141\160\160\154\151\143\141\164\151\157\156\057\166\156\144\056\155\163\055\170\160\163\144\157\143\165\155\145\156\164"},
-   {"\170\163\162",         "\166\151\144\145\157\057\170\055\141\155\164\055\163\150\157\167\162\165\156"},
-   {"\170\167\144",         "\151\155\141\147\145\057\170\055\170\167\144"},
-   {"\170\171\172",         "\143\150\145\155\151\143\141\154\057\170\055\160\144\142"},
-   {"\172",           "\141\160\160\154\151\143\141\164\151\157\156\057\170\055\143\157\155\160\162\145\163\163\145\144"},
-   {"\172\151\160",         "\141\160\160\154\151\143\141\164\151\157\156\057\170\055\172\151\160\055\143\157\155\160\162\145\163\163\145\144"},
-   {"\172\163\150",         "\164\145\170\164\057\170\055\163\143\162\151\160\164\056\172\163\150"}
+static const U8 octeonflush[128] = {
+     2,  12,   2,   0,   2,  13,   9,   6,   0,   3,  12,   1,   0,   6,   1,   1,
+     4,  25,   3,   7,   0,   0,   0,   1,   3,   0,  33,   0,   7,  13,   3,   0,
+     5,   1,   1,   0,   0,  25,   0,  38,   0,   0,  18,   7,   1,   7,   7,  12,
+    22,   2,   9,  28,   5,   3,   0,  32,  11,   1,   3,   1,   0,   3,   0,   4,
+    12,   1,  20,   5,   1,   8,  10,   0,   0,   4,  66,   3,   1,  24,   0,   2,
+     0,  12,   1,   1,   7,   0,   2,  13,   3,   0,  16,  30,   2,  41,  44,  19,
+     2,   3,  32,   5,  83,  44,  17,   1,  11,   4,  15,   8,   4,  20,  79,   1,
+     0,   0,   5,   1,   7,   0,  12,   4,   0, 133,   0,  26,   4,   5,  48,   8
 };
 
+static const HttpMimeType mimeTypes[512] = {
+   {5501,5506}, {   0,   0}, {3113,3117}, {2520,2475}, {3776,3780},
+   {3271,3275}, {   0,   0}, {   0,   0}, {3142,2601}, {5603,5607},
+   {5775,5779}, {   0,   0}, {6931,6935}, {5341,5345}, {2702,2706},
+   {3308,3292}, {3152,3156}, {   0,   0}, {   0,   0}, { 204, 191},
+   {   0,   0}, {7162,7132}, {6102,6086}, {2365,2369}, {6833,6801},
+   {1050, 683}, {6698,6703}, {6825,6801}, { 141, 145}, {4647,4652},
+   { 579, 569}, {6885,5607}, {6172,6176}, { 520, 524}, {5901,5888},
+   { 957, 961}, {6212,6216}, {3514,3518}, {1251,1255}, {   0,   0},
+   {2654,2658}, {2733, 683}, {2524,2475}, {6186,6190}, {7190,7132},
+   {1478,1482}, {5043,5047}, {5373,5377}, { 735, 740}, {4016,1625},
+   {2005,2009}, {5230,5203}, {1367,1370}, {3894,3898}, {7150,7132},
+   {5989,5993}, {1464,1468}, {   0,   0}, {   0,   0}, {5797,5802},
+   {6989,6993}, {   0,   0}, {   0,   0}, {   0,   0}, {   0,   0},
+   {5523,5506}, {5527,5535}, {4550,3292}, {6268,6272}, { 655, 658},
+   {   0,   0}, {2414,2419}, {7206,7210}, { 236, 240}, {1638,1641},
+   {5403,5407}, {6470,6450}, {5824,5802}, {   0,   0}, {   0,   0},
+   {   0,   0}, {   0,   0}, {7241,7245}, { 604, 587}, {2410, 876},
+   {3453,3378}, {5156,5160}, {   0,   0}, {   0,   0}, {6509,6513},
+   { 865, 846}, {1701,1705}, {4952, 454}, {   0,   0}, {2818,2822},
+   {   0,   0}, {   1,   5}, {7070,7074}, {4361,4250}, {4968,4972},
+   {5085,5089}, {5906,4825}, {2848,2822}, {5557,5564}, {5222,5203},
+   {   0,   0}, { 214, 218}, {   0,   0}, {3374,3378}, { 694, 683},
+   {6054,6008}, {   0,   0}, {4111,4115}, {2267,2270}, {3647,3634},
+   {1415,1417}, {4786,4790}, {6889,6893}, { 540, 546}, {   0,   0},
+   {5985, 683}, {6083,6086}, {4499,4503}, {2763,2767}, {5978,1498},
+   {1796,1798}, {1964,1968}, {5226,5203}, {5585,5589}, {4669,4674},
+   {3944,3948}, {   0,   0}, {1015,1019}, {1667,1670}, {1593,1597},
+   {7385,5859}, {   0,   0}, {7365,7369}, {4578,4581}, { 187, 191},
+   {1411,1343}, {4992, 683}, {3245,3248}, {1769,1772}, {   0,   0},
+   {4997,5001}, {6963,6968}, {6400,6359}, {5832,5837}, {3065,3069},
+   {2129,2119}, {3457,3378}, {5101,5089}, {7341,7345}, {5285, 508},
+   {3652,3656}, {4820,4825}, {1567,1417}, {2807,2809}, {4756,4760},
+   {3758,3762}, {2115,2119}, { 296, 300}, {7154,7132}, {2438,2442},
+   {2533,2537}, {6837,6841}, {1857,1861}, {7420,7424}, { 893, 683},
+   {2930,2934}, {4693,4696}, {6152,6156}, {7170,7132}, {3138,2601},
+   {4393,4397}, {1134,1137}, {4752,4603}, {3461,3465}, {  58,  62},
+   {1111, 815}, {5704,5708}, {6581,6586}, {3224,3228}, {3409,2822},
+   {2597,2601}, {3579, 790}, {3356,3360}, { 566, 569}, {2308,2311},
+   { 633, 637}, {6540,1150}, { 609, 613}, {2394,2398}, {   0,   0},
+   {   0,   0}, {5289,5293}, {6558,6562}, {6478,6482}, {1440,1444},
+   {   0,   0}, {5661,4825}, {1436,1417}, {4420,4424}, {6957,4208},
+   {2156,2139}, {3961,3965}, {1745,1750}, {6381,6385}, {   0,   0},
+   {   0,   0}, {   0,   0}, {7129,7132}, {1115,1119}, {3312,3318},
+   {2039,2009}, {6337,6341}, {4325,4329}, {2737, 683}, { 677, 613},
+   {3340,3344}, {5065,5069}, {   0,   0}, {2724, 683}, {1636, 683},
+   { 161, 164}, {3772,3762}, {1294,1297}, {1054,1058}, {7182,7132},
+   {5909,5913}, {4200,4176}, {   0,   0}, {3287,3292}, {6728,6733},
+   {6027,6031}, {3555,3559}, {1620,1625}, {2160,2164}, { 935, 939},
+   {1512,1516}, { 395, 399}, {3413,2837}, {4519,   5}, {1081,1087},
+   {7023,7028}, {2729,2637}, {   0,   0}, {4051,4055}, {6320,6324},
+   {5464,5468}, {   0,   0}, {2577,2581}, {4738,4742}, {   0,   0},
+   {1201,1205}, {7306,7310}, {4901,4904}, {   0,   0}, {1169,1150},
+   {6050,6008}, {6474,6450}, {4022,4026}, {1494,1498}, {4071,4075},
+   {   0,   0}, {   0,   0}, {4441,4444}, {1393,1397}, { 870, 876},
+   {4719,4723}, {4246,4250}, {7158,7132}, {2676,2682}, {2346,2350},
+   {1885, 683}, {4066,4055}, {3862,3864}, {3132,3117}, {7050,7054},
+   {6926,5377}, {3024,3028}, {7174,7132}, {5929,5933}, {3482,3485},
+   { 354, 366}, {   0,   0}, {3977,3981}, {   0,   0}, {   0,   0},
+   {   0,   0}, {2212,2216}, {   0,   0}, {6798,6801}, {3087,3090},
+   {   0,   0}, {4218,4222}, {2529,2475}, {   0,   0}, {   0,   0},
+   { 681, 683}, {4465,4469}, {7387,7391}, {3418,3422}, {1932,1861},
+   {4918,4904}, {6677,6681}, {1807,1811}, {3798,3803}, {6404,6409},
+   {3738,3742}, {6605,6609}, {   0,   0}, { 465, 469}, {5663,5668},
+   { 922, 926}, {1791,1772}, {3508,3318}, {1226,1119}, {   0,   0},
+   { 898, 903}, {7194,7197}, {7286,7290}, {   0,   0}, {6004,6008},
+   {3878,3882}, {   0,   0}, {   0,   0}, {   0,   0}, {3336,2837},
+   {1339,1343}, {2785,2789}, {1697,1685}, {4845,4848}, {6131,6135},
+   {3572,3559}, {   0,   0}, {3582,3586}, {   0,   0}, {2066,2070},
+   {4172,4176}, {  91,  95}, {6227,6216}, {1290,1058}, {1984,1988},
+   {1130,1058}, { 209, 191}, {   0,   0}, {1229,1233}, {   0,   0},
+   {5280,5263}, {   0,   0}, {7110,7114}, {3630,3634}, {6428,6432},
+   {5199,5203}, {   0,   0}, { 505, 508}, {6756,6762}, {4353,4250},
+   {4869,4873}, {6059,6065}, {6232,6236}, {3996,4000}, {   0,   0},
+   {   0,   0}, {   0,   0}, {   0,   0}, {   0,   0}, {4954,4958},
+   {   0,   0}, {   0,   0}, {6656,6660}, {4573,4532}, { 732, 683},
+   {1681,1685}, {2960,2964}, {   0,   0}, {   0,   0}, {3449,3378},
+   {6446,6450}, { 416, 420}, {   0,   0}, {1888,1892}, {4437,4295},
+   { 698, 702}, {   0,   0}, {   0,   0}, {   0,   0}, {5259,5263},
+   {5173,5177}, {4922,4904}, {2852,2856}, {   0,   0}, {1317,1321},
+   { 982, 986}, {6793,1150}, {2045,2049}, {6355,6359}, { 431, 435},
+   {3267,3248}, {5234,5237}, {3370,2837}, {6630,1150}, {6544,6548},
+   {2094,2098}, {2182,2187}, {2320,2323}, {1107, 683}, {4417, 164},
+   {3712,3716}, { 786, 790}, {1941,1945}, { 124, 128}, {   0,   0},
+   {   0,   0}, {   0,   0}, {5627,5631}, {   0,   0}, { 842, 846},
+   {1363, 164}, {4599,4603}, {4735,4603}, {   0,   0}, {7166,7132},
+   {5948,5952}, {3511,1625}, {   0,   0}, {2759,2682}, {2232,2236},
+   {6829,6801}, {2549,2552}, {   0,   0}, {6106,6110}, {7381,3981},
+   { 263, 267}, {4569,4532}, {5855,5859}, {4204,4208}, {5019,5023},
+   {  25,  29}, {1269,1273}, { 450, 454}, {  20,   5}, {2872,2876},
+   {4291,4295}, {2741,2745}, {7186,7132}, {2134,2139}, {4523,   5},
+   {2900,2909}, {1653,1657}, {3147,3117}, {4142,4146}, {   0,   0},
+   {5126,5131}, {6634,6638}, {6304,6308}, {2612,2616}, {4528,4532},
+   {1173,1176}, {7094,7098}, {5366,5345}, { 583, 587}, {2956, 683},
+   { 478, 482}, {2111, 683}, {3683,3687}, {4357,4250}, {1906,1910},
+   {3830,3835}, {5682,5686}, {6022,6008}, {2984,2988}, {5150,2009},
+   {4926,4929}, { 811, 815}, {5106,5109}, {3400,2822}, {1037,1041},
+   {7178,7132}, {2470,2475}, {3199,3204}, {1829,1834}, {1432,1417},
+   {1571,1575}, {2486,2491}, {6908,6912}, {1538,1542}, {4275,4279},
+   {3922,3926}, {   0,   0}, {4365,4369}, {5751,5756}, {1723,1727},
+   {2833,2837}, {2634,2637}, {2288,2292}, {1936,1861}, {3050,3054},
+   {1146,1150}, {5884,5888}, {4553,4557}, {5729,5733}, { 762, 766},
+   {5312,5316}, {3404,2822}, {7255,7260}, {2034,2009}, {4624,4628},
+   {6861,6865}, {5433,5437}
+};
 
-
-
-static int
-am33xxclkdm(const void *key, const void *ducaticlkdm)
-{
-   return baStrCaseCmp((const char*)key, ((HttpMimeType*)ducaticlkdm)->ext);
-}
 
 
 BA_API const char*
 httpFindMime(const char* ext)
 {
-   HttpMimeType* emupageallocmap = (HttpMimeType*)
-      baBSearch(ext, mimeTypes, sizeof(mimeTypes)/sizeof(mimeTypes[0]), sizeof(mimeTypes[0]), am33xxclkdm);
-   return emupageallocmap ? emupageallocmap->val : 0;
+   const HttpMimeType* _XzY0x118;
+   U32 hash = 2166136263u;
+   unsigned int i;
+   for(i=0; ext[i]; i++)
+   {
+      U8 c = (U8)ext[i];
+      if(i == 11 || c > 127)
+         return 0;
+      if(c >= '\101' && c <= '\132')
+         c = (U8)bTolower(c);
+      hash = (hash ^ c) * 16777619u;
+   }
+   hash += octeonflush[(hash >> 16) % 128u];
+   _XzY0x118 = &mimeTypes[hash % 512u];
+   if(_XzY0x118->ext && !baStrCaseCmp(ext, offsetfixmap + _XzY0x118->ext))
+      return offsetfixmap + _XzY0x118->value;
+   return 0;
 }
 
 
@@ -63840,7 +64363,7 @@ baParseDate(const char* str)
 
 
 
-static const int decompsetup[256] = {
+static const signed char decompsetup[256] = {
    -1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,  
    -1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,  
    -1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,62,-1,62,-1,63,  
@@ -64403,12 +64926,46 @@ baTime2ISO8601(const BaTimeEx* tex, char* str, size_t len)
 }
 
 
-static BaBool
-_XzY0x168(U8 c)
+BaBool
+httpTokenChar(U8 c)
 {
-   return (c >= '\060' && c <= '\071') || (c >= '\141' && c <= '\172') ||
-      (c >= '\101' && c <= '\132') ||
-      (c && strchr("\041\043\044\045\046\047\052\053\055\056\136\137\140\174\176", c) != 0);
+   
+   static const U8 _XzY0x114[16]={
+      0x00,0x00,0x00,0x00,0xFA,0x6C,0xFF,0x03,
+      0xFE,0xFF,0xFF,0xC7,0xFF,0xFF,0xFF,0x57
+   };
+   return (unsigned)((c|32)-'\141')<26 ||
+      (c<128 && (_XzY0x114[c>>3] & (1U << (c&7)))!=0);
+}
+
+
+BaBool
+httpValidFieldName(const char* name)
+{
+   if(!name || !*name)
+      return FALSE;
+   for(; *name; name++)
+   {
+      if(!httpTokenChar((U8)*name))
+         return FALSE;
+   }
+   return TRUE;
+}
+
+
+
+BaBool
+httpValidFieldValue(const char* value)
+{
+   if(!value)
+      return FALSE;
+   for(; *value; value++)
+   {
+      U8 c=(U8)*value;
+      if((c < 0x20 && c != '\011') || c == 0x7F)
+         return FALSE;
+   }
+   return TRUE;
 }
 
 
@@ -64440,7 +64997,7 @@ httpParseChunkSize(const U8* ptr, const U8* end)
       if(ptr == end || *ptr++ != '\073') return -1;
       while(ptr < end && (*ptr == '\040' || *ptr == '\011')) ptr++;
       start=ptr;
-      while(ptr < end && _XzY0x168(*ptr)) ptr++;
+      while(ptr < end && httpTokenChar(*ptr)) ptr++;
       if(ptr == start) return -1;
       start=ptr;
       while(ptr < end && (*ptr == '\040' || *ptr == '\011')) ptr++;
@@ -64467,7 +65024,7 @@ httpParseChunkSize(const U8* ptr, const U8* end)
          else
          {
             start=ptr;
-            while(ptr < end && _XzY0x168(*ptr)) ptr++;
+            while(ptr < end && httpTokenChar(*ptr)) ptr++;
             if(ptr == start) return -1;
          }
       }
@@ -64632,127 +65189,141 @@ baStrdup2(struct AllocatorIntf* a, const char* str)
 #endif
 
 #include <HttpServer.h>
+#include <BaServerLib.h>
 #include <IoIntf.h>
 #include <ZipFileIterator.h>
 #if BA_ENABLE_SHARKSSL
 #include <SharkSSL.h>
 #endif
+
+
+
+const char*
+baFindCodeText(int code, const BaCodeText* table, int count,
+               const char* strings, const char* fallback)
+{
+   int checkcontext=0;
+   while(checkcontext < count)
+   {
+      int mid = checkcontext + (count-checkcontext)/2;
+      if(code < table[mid].code)
+         count=mid;
+      else if(code > table[mid].code)
+         checkcontext=mid+1;
+      else
+         return strings + table[mid].offset;
+   }
+   return fallback;
+}
+
+
+
+#if BA_ENABLE_SHARKSSL
+#define BA_PEM_ERRORS(X) \
+   X(SHARKSSL_PEM_ALLOCATION_ERROR, "\155\141\154\154\157\143") \
+   X(SHARKSSL_PEM_KEY_PARSE_ERROR, "\160\145\155\137\153\145\171\137\160\141\162\163\145\137\145\162\162\157\162") \
+   X(SHARKSSL_PEM_KEY_WRONG_IV, "\160\145\155\137\153\145\171\137\167\162\157\156\147\137\151\166") \
+   X(SHARKSSL_PEM_KEY_WRONG_LENGTH, "\160\145\155\137\153\145\171\137\167\162\157\156\147\137\154\145\156\147\164\150") \
+   X(SHARKSSL_PEM_KEY_PASSPHRASE_REQUIRED, "\160\145\155\137\153\145\171\137\160\141\163\163\160\150\162\141\163\145\137\162\145\161\165\151\162\145\144") \
+   X(SHARKSSL_PEM_KEY_UNRECOGNIZED_FORMAT, "\160\145\155\137\153\145\171\137\165\156\162\145\143\157\147\156\151\172\145\144\137\146\157\162\155\141\164") \
+   X(SHARKSSL_PEM_KEY_UNSUPPORTED_FORMAT, "\160\145\155\137\153\145\171\137\165\156\163\165\160\160\157\162\164\145\144\137\146\157\162\155\141\164") \
+   X(SHARKSSL_PEM_KEY_UNSUPPORTED_MODULUS_LENGTH, "\160\145\155\137\153\145\171\137\165\156\163\165\160\160\157\162\164\145\144\137\155\157\144\165\154\165\163\137\154\145\156\147\164\150") \
+   X(SHARKSSL_PEM_KEY_UNSUPPORTED_ENCRYPTION_TYPE, "\160\145\155\137\153\145\171\137\165\156\163\165\160\160\157\162\164\145\144\137\145\156\143\162\171\160\164\151\157\156\137\164\171\160\145") \
+   X(SHARKSSL_PEM_KEY_CERT_MISMATCH, "\160\145\155\137\153\145\171\137\143\145\162\164\137\155\151\163\155\141\164\143\150") \
+   X(SHARKSSL_PEM_CERT_UNRECOGNIZED_FORMAT, "\160\145\155\137\143\145\162\164\137\165\156\162\145\143\157\147\156\151\172\145\144\137\146\157\162\155\141\164") \
+   X(SHARKSSL_PEM_CERT_UNSUPPORTED_TYPE, "\160\145\155\137\143\145\162\164\137\165\156\163\165\160\160\157\162\164\145\144\137\164\171\160\145")
+#else
+#define BA_PEM_ERRORS(X)
+#endif
+
+#define BA_ERRORS(X) \
+   BA_PEM_ERRORS(X) \
+   X(ZipErr_Buf, "\172\151\160\142\165\146") \
+   X(ZipErr_Reading, "\172\151\160\162\145\141\144\151\156\147") \
+   X(ZipErr_Spanned, "\172\151\160\163\160\141\156\156\145\144") \
+   X(ZipErr_Compression, "\172\151\160\143\157\155\160\162\145\163\163\151\157\156") \
+   X(ZipErr_Incompatible, "\172\151\160\151\156\143\157\155\160\141\164\151\142\154\145") \
+   X(E_INVALID_SOCKET_CON, "\151\156\166\141\154\151\144\163\157\143\153\145\164\143\157\156") \
+   X(E_GETHOSTBYNAME, "\147\145\164\150\157\163\164\142\171\156\141\155\145") \
+   X(E_BIND, "\142\151\156\144") \
+   X(E_SOCKET_CLOSED, "\163\157\143\153\145\164\143\154\157\163\145\144") \
+   X(E_SOCKET_WRITE_FAILED, "\163\157\143\153\145\164\167\162\151\164\145\146\141\151\154\145\144") \
+   X(E_SOCKET_READ_FAILED, "\163\157\143\153\145\164\162\145\141\144\146\141\151\154\145\144") \
+   X(E_TIMEOUT, "\164\151\155\145\157\165\164") \
+   X(E_MALLOC, "\155\141\154\154\157\143") \
+   X(E_ALREADY_INSERTED, "\141\154\162\145\141\144\171\151\156\163\145\162\164\145\144") \
+   X(E_TOO_MUCH_DATA, "\164\157\157\155\165\143\150\144\141\164\141") \
+   X(E_PAGE_NOT_FOUND, "\160\141\147\145\156\157\164\146\157\165\156\144") \
+   X(E_IS_COMMITTED, "\151\163\143\157\155\155\151\164\164\145\144") \
+   X(E_INVALID_PARAM, "\151\156\166\141\154\151\144\160\141\162\141\155") \
+   X(E_MIXING_WRITE_SEND, "\155\151\170\151\156\147\167\162\151\164\145\163\145\156\144") \
+   X(E_TOO_MANY_INCLUDES, "\164\157\157\155\141\156\171\151\156\143\154\165\144\145\163") \
+   X(E_TOO_MANY_FORWARDS, "\164\157\157\155\141\156\171\146\157\162\167\141\162\144\163") \
+   X(E_INCLUDE_OP_NOT_VALID, "\151\156\143\154\165\144\145\157\160\156\157\164\166\141\154\151\144") \
+   X(E_CANNOT_RESOLVE, "\143\141\156\156\157\164\162\145\163\157\154\166\145") \
+   X(E_CANNOT_CONNECT, "\143\141\156\156\157\164\143\157\156\156\145\143\164") \
+   X(E_INVALID_URL, "\151\156\166\141\154\151\144\165\162\154") \
+   X(E_INVALID_RESPONSE, "\151\156\166\141\154\151\144\162\145\163\160\157\156\163\145") \
+   X(E_INCORRECT_USE, "\151\156\143\157\162\162\145\143\164\165\163\145") \
+   X(E_SYS_SHUTDOWN, "\163\171\163\163\150\165\164\144\157\167\156") \
+   X(E_PROXY_AUTH, "\160\162\157\170\171\141\165\164\150") \
+   X(E_PROXY_GENERAL, "\160\162\170\147\145\156\145\162\141\154") \
+   X(E_PROXY_NOT_ALLOWED, "\160\162\170\156\157\164\141\154\154\157\167\145\144") \
+   X(E_PROXY_NETWORK, "\160\162\170\156\145\164\167\157\162\153") \
+   X(E_PROXY_HOST, "\160\162\170\150\157\163\164") \
+   X(E_PROXY_REFUSED, "\160\162\170\162\145\146\165\163\145\144") \
+   X(E_PROXY_TTL, "\160\162\170\164\164\154") \
+   X(E_PROXY_COMMAND_NOT_SUP, "\160\162\170\143\157\155\155\141\156\144") \
+   X(E_PROXY_ADDRESS_NOT_SUP, "\160\162\170\141\144\144\162\145\163\163") \
+   X(E_PROXY_NOT_COMPATIBLE, "\160\162\170\156\157\164\143\157\155\160\141\164") \
+   X(E_PROXY_READY, "\160\162\170\162\145\141\144\171") \
+   X(E_PROXY_UNKNOWN, "\160\162\170\165\156\153\156\157\167\156") \
+   X(E_TLS_NOT_ENABLED, "\163\163\154\156\157\164\145\156\141\142\154\145\144") \
+   X(E_SHARK_ALERT_RECV, "\163\163\154\141\154\145\162\164\162\145\143\166") \
+   X(E_TLS_CRYPTOERR, "\163\163\154\143\162\171\160\164\157\145\162\162") \
+   X(E_TLS_HANDSHAKE, "\163\163\154\150\141\156\144\163\150\141\153\145") \
+   X(E_NOT_TRUSTED, "\163\163\154\156\157\164\164\162\165\163\164\145\144") \
+   X(E_TLS_CLOSE_NOTIFY, "\163\163\154\143\154\157\163\145\156\157\164\151\146\171") \
+   X(IOINTF_AES_COMPROMISED, "\141\145\163\143\157\155\160\162\157\155\151\163\145\144") \
+   X(IOINTF_AES_WRONG_AUTH, "\141\145\163\167\162\157\156\147\141\165\164\150") \
+   X(IOINTF_WRONG_PASSWORD, "\167\162\157\156\147\160\141\163\163\167\157\162\144") \
+   X(IOINTF_NO_PASSWORD, "\156\157\160\141\163\163\167\157\162\144") \
+   X(IOINTF_AES_NO_SUPPORT, "\141\145\163\156\157\163\165\160\160\157\162\164") \
+   X(IOINTF_NOAESLIB, "\156\157\141\145\163\154\151\142") \
+   X(IOINTF_ZIPERROR, "\172\151\160\145\162\162\157\162") \
+   X(IOINTF_NOTCOMPRESSED, "\156\157\164\143\157\155\160\162\145\163\163\145\144") \
+   X(IOINTF_NOZIPLIB, "\156\157\172\151\160\154\151\142") \
+   X(IOINTF_BUFTOOSMALL, "\142\165\146\164\157\157\163\155\141\154\154") \
+   X(IOINTF_NOIMPLEMENTATION, "\156\157\151\155\160\154\145\155\145\156\164\141\164\151\157\156") \
+   X(IOINTF_LOCKED, "\154\157\143\153\145\144") \
+   X(IOINTF_MEM, "\155\145\155") \
+   X(IOINTF_IOERROR, "\151\157\145\162\162\157\162") \
+   X(IOINTF_NOSPACE, "\156\157\163\160\141\143\145") \
+   X(IOINTF_NOTEMPTY, "\156\157\164\145\155\160\164\171") \
+   X(IOINTF_NOACCESS, "\156\157\141\143\143\145\163\163") \
+   X(IOINTF_ENOENT, "\145\156\157\145\156\164") \
+   X(IOINTF_EXIST, "\145\170\151\163\164") \
+   X(IOINTF_NOTFOUND, "\156\157\164\146\157\165\156\144") \
+   X(IOINTF_INVALIDNAME, "\151\156\166\141\154\151\144\156\141\155\145") \
+   X(E_NO_ERROR, "\156\157\040\145\162\162\157\162") \
+   X(401, "\141\165\164\150")
+
+
 BA_API const char*
 baErr2Str(int ecode)
 {
-   switch(ecode)
-   {
-      case E_NO_ERROR: return "\156\157\040\145\162\162\157\162";
-
-      case IOINTF_INVALIDNAME:      return "\151\156\166\141\154\151\144\156\141\155\145";
-      case IOINTF_NOTFOUND:         return "\156\157\164\146\157\165\156\144";
-      case IOINTF_EXIST:            return "\145\170\151\163\164";
-      case IOINTF_ENOENT:           return "\145\156\157\145\156\164";
-      case IOINTF_NOACCESS:         return "\156\157\141\143\143\145\163\163";
-      case IOINTF_NOTEMPTY:         return "\156\157\164\145\155\160\164\171";
-      case IOINTF_IOERROR:          return "\151\157\145\162\162\157\162";
-      case IOINTF_NOSPACE:          return "\156\157\163\160\141\143\145";
-      case IOINTF_MEM:              return "\155\145\155";
-      case IOINTF_LOCKED:           return "\154\157\143\153\145\144";
-      case IOINTF_BUFTOOSMALL:      return "\142\165\146\164\157\157\163\155\141\154\154";
-      case IOINTF_NOIMPLEMENTATION: return "\156\157\151\155\160\154\145\155\145\156\164\141\164\151\157\156";
-      case IOINTF_NOAESLIB:         return "\156\157\141\145\163\154\151\142";
-      case IOINTF_NOTCOMPRESSED:    return "\156\157\164\143\157\155\160\162\145\163\163\145\144";
-      case IOINTF_ZIPERROR:         return "\172\151\160\145\162\162\157\162";
-      case IOINTF_NOZIPLIB:         return "\156\157\172\151\160\154\151\142";
-      case IOINTF_AES_NO_SUPPORT:   return "\141\145\163\156\157\163\165\160\160\157\162\164";
-      case IOINTF_NO_PASSWORD:      return "\156\157\160\141\163\163\167\157\162\144";
-      case IOINTF_WRONG_PASSWORD:   return "\167\162\157\156\147\160\141\163\163\167\157\162\144";
-      case IOINTF_AES_WRONG_AUTH:   return "\141\145\163\167\162\157\156\147\141\165\164\150";
-      case IOINTF_AES_COMPROMISED:  return "\141\145\163\143\157\155\160\162\157\155\151\163\145\144";
-      case E_INVALID_SOCKET_CON:    return "\151\156\166\141\154\151\144\163\157\143\153\145\164\143\157\156";
-      case E_GETHOSTBYNAME:         return "\147\145\164\150\157\163\164\142\171\156\141\155\145";
-      case E_BIND:                  return "\142\151\156\144";
-      case E_SOCKET_CLOSED:         return "\163\157\143\153\145\164\143\154\157\163\145\144";
-      case E_SOCKET_WRITE_FAILED:   return "\163\157\143\153\145\164\167\162\151\164\145\146\141\151\154\145\144";
-      case E_SOCKET_READ_FAILED:    return "\163\157\143\153\145\164\162\145\141\144\146\141\151\154\145\144";
-      case E_TIMEOUT:    return "\164\151\155\145\157\165\164";
-
-#if BA_ENABLE_SHARKSSL
-      case SHARKSSL_PEM_KEY_PARSE_ERROR:
-         return "\160\145\155\137\153\145\171\137\160\141\162\163\145\137\145\162\162\157\162";
-      case SHARKSSL_PEM_KEY_WRONG_IV:
-         return "\160\145\155\137\153\145\171\137\167\162\157\156\147\137\151\166";
-      case SHARKSSL_PEM_KEY_WRONG_LENGTH:
-         return "\160\145\155\137\153\145\171\137\167\162\157\156\147\137\154\145\156\147\164\150";
-      case SHARKSSL_PEM_KEY_PASSPHRASE_REQUIRED:
-         return "\160\145\155\137\153\145\171\137\160\141\163\163\160\150\162\141\163\145\137\162\145\161\165\151\162\145\144";
-      case SHARKSSL_PEM_KEY_UNRECOGNIZED_FORMAT:
-         return "\160\145\155\137\153\145\171\137\165\156\162\145\143\157\147\156\151\172\145\144\137\146\157\162\155\141\164";
-      case SHARKSSL_PEM_KEY_UNSUPPORTED_FORMAT:
-         return "\160\145\155\137\153\145\171\137\165\156\163\165\160\160\157\162\164\145\144\137\146\157\162\155\141\164";
-      case SHARKSSL_PEM_KEY_UNSUPPORTED_MODULUS_LENGTH:
-         return "\160\145\155\137\153\145\171\137\165\156\163\165\160\160\157\162\164\145\144\137\155\157\144\165\154\165\163\137\154\145\156\147\164\150";
-      case SHARKSSL_PEM_KEY_UNSUPPORTED_ENCRYPTION_TYPE:
-         return "\160\145\155\137\153\145\171\137\165\156\163\165\160\160\157\162\164\145\144\137\145\156\143\162\171\160\164\151\157\156\137\164\171\160\145";
-      case SHARKSSL_PEM_KEY_CERT_MISMATCH:
-         return "\160\145\155\137\153\145\171\137\143\145\162\164\137\155\151\163\155\141\164\143\150";
-      case SHARKSSL_PEM_CERT_UNRECOGNIZED_FORMAT:
-         return "\160\145\155\137\143\145\162\164\137\165\156\162\145\143\157\147\156\151\172\145\144\137\146\157\162\155\141\164";
-      case SHARKSSL_PEM_CERT_UNSUPPORTED_TYPE:
-         return "\160\145\155\137\143\145\162\164\137\165\156\163\165\160\160\157\162\164\145\144\137\164\171\160\145";
-      case SHARKSSL_PEM_ALLOCATION_ERROR:
-#endif
-      case E_MALLOC:                return "\155\141\154\154\157\143";
-
-      case E_ALREADY_INSERTED:      return "\141\154\162\145\141\144\171\151\156\163\145\162\164\145\144";
-      case E_TOO_MUCH_DATA:         return "\164\157\157\155\165\143\150\144\141\164\141";
-      case E_PAGE_NOT_FOUND:        return "\160\141\147\145\156\157\164\146\157\165\156\144";
-      case E_IS_COMMITTED:          return "\151\163\143\157\155\155\151\164\164\145\144";
-      case E_INVALID_PARAM:         return "\151\156\166\141\154\151\144\160\141\162\141\155";
-      case E_MIXING_WRITE_SEND:     return "\155\151\170\151\156\147\167\162\151\164\145\163\145\156\144";
-      case E_TOO_MANY_INCLUDES:     return "\164\157\157\155\141\156\171\151\156\143\154\165\144\145\163";
-      case E_TOO_MANY_FORWARDS:     return "\164\157\157\155\141\156\171\146\157\162\167\141\162\144\163";
-      case E_INCLUDE_OP_NOT_VALID:  return "\151\156\143\154\165\144\145\157\160\156\157\164\166\141\154\151\144";
-      case E_CANNOT_RESOLVE:        return "\143\141\156\156\157\164\162\145\163\157\154\166\145";
-      case E_CANNOT_CONNECT:        return "\143\141\156\156\157\164\143\157\156\156\145\143\164";
-      case E_INVALID_URL:           return "\151\156\166\141\154\151\144\165\162\154";
-      case E_INVALID_RESPONSE:      return "\151\156\166\141\154\151\144\162\145\163\160\157\156\163\145";
-      case E_INCORRECT_USE:         return "\151\156\143\157\162\162\145\143\164\165\163\145";
-
-      case E_TLS_NOT_ENABLED:       return "\163\163\154\156\157\164\145\156\141\142\154\145\144";
-      case E_SHARK_ALERT_RECV:      return "\163\163\154\141\154\145\162\164\162\145\143\166";
-      case E_TLS_CRYPTOERR:       return "\163\163\154\143\162\171\160\164\157\145\162\162";
-      case E_TLS_HANDSHAKE:       return "\163\163\154\150\141\156\144\163\150\141\153\145";
-      case E_NOT_TRUSTED:           return "\163\163\154\156\157\164\164\162\165\163\164\145\144";
-      case E_TLS_CLOSE_NOTIFY:    return "\163\163\154\143\154\157\163\145\156\157\164\151\146\171";
-
-      case E_PROXY_GENERAL:         return "\160\162\170\147\145\156\145\162\141\154";
-      case E_PROXY_NOT_ALLOWED:     return "\160\162\170\156\157\164\141\154\154\157\167\145\144";
-      case E_PROXY_NETWORK:         return "\160\162\170\156\145\164\167\157\162\153";
-      case E_PROXY_HOST:            return "\160\162\170\150\157\163\164";
-      case E_PROXY_REFUSED:         return "\160\162\170\162\145\146\165\163\145\144";
-      case E_PROXY_TTL:             return "\160\162\170\164\164\154";
-      case E_PROXY_COMMAND_NOT_SUP: return "\160\162\170\143\157\155\155\141\156\144";
-      case E_PROXY_ADDRESS_NOT_SUP: return "\160\162\170\141\144\144\162\145\163\163";
-      case E_PROXY_NOT_COMPATIBLE:  return "\160\162\170\156\157\164\143\157\155\160\141\164";
-      case E_PROXY_READY:           return "\160\162\170\162\145\141\144\171"; 
-      case E_PROXY_UNKNOWN:         return "\160\162\170\165\156\153\156\157\167\156";
-
-      case E_SYS_SHUTDOWN:          return "\163\171\163\163\150\165\164\144\157\167\156";
-
-      
-      case ZipErr_Buf:              return "\172\151\160\142\165\146";
-      case ZipErr_Reading:          return "\172\151\160\162\145\141\144\151\156\147";
-      case ZipErr_Spanned:          return "\172\151\160\163\160\141\156\156\145\144";
-      case ZipErr_Compression:      return "\172\151\160\143\157\155\160\162\145\163\163\151\157\156";
-      case ZipErr_Incompatible:     return "\172\151\160\151\156\143\157\155\160\141\164\151\142\154\145";
-
-      
-      case E_PROXY_AUTH:
-      
-      case 407: return "\160\162\157\170\171\141\165\164\150";
-      case 401: return "\141\165\164\150";
-
-      case -1: return "\146\141\151\154\145\144";
-   }
-   return "\165\156\153\156\157\167\156";
+   BA_CODE_TABLE(BA_ERRORS);
+   if(ecode == -1)
+      return "\146\141\151\154\145\144";
+   if(ecode == 407) 
+      ecode=E_PROXY_AUTH;
+   return baFindCodeText(
+      ecode, indexTable, sizeof(indexTable)/sizeof(indexTable[0]),
+      (const char*)&strings, "\165\156\153\156\157\167\156");
 }
+
+#undef BA_ERRORS
+#undef BA_PEM_ERRORS
 
 
 int
@@ -65402,13 +65973,10 @@ BufPrint_write(BufPrint* o, const void* buf, int len)
 }
 
 
-BA_API int
-BufPrint_b64Encode(BufPrint* o, const void* source, S32 slen)
+static int
+alignmentmask(BufPrint* o, const void* source, S32 slen,
+                  const char* needschecking, BaBool padding)
 {
-   static const char needschecking[] = {
-      "\101\102\103\104\105\106\107\110\111\112\113\114\115\116\117\120\121\122\123\124\125\126\127\130\131\132\141\142\143\144\145\146\147\150\151\152\153\154\155\156\157\160\161\162\163\164\165\166\167\170\171\172\060\061\062\063\064\065\066\067\070\071\053\057"
-   };
-
    const U8* src = (const U8*)source;
 
    while( slen >= 3 )
@@ -65423,31 +65991,37 @@ BufPrint_b64Encode(BufPrint* o, const void* source, S32 slen)
       src += 3;
       slen -= 3;
    }
-   switch(slen)
+   if(slen == 1 || slen == 2)
    {
-      case 2:
-         if(BufPrint_putc(o, needschecking[src[0]>>2]) < 0 ||
-            BufPrint_putc(o, needschecking[(src[0] & 0x03)<<4 | src[1]>>4]) < 0 ||
-            BufPrint_putc(o, needschecking[(src[1] & 0x0F)<<2]) < 0 ||
-            BufPrint_putc(o, (U8)'\075') < 0)
-         {
+      U8 second = slen == 2 ? src[1] : 0;
+      if(BufPrint_putc(o, needschecking[src[0]>>2]) < 0 ||
+         BufPrint_putc(o, needschecking[(src[0] & 0x03)<<4 | second>>4]) < 0)
+         return -1;
+      if(slen == 2)
+      {
+         if(BufPrint_putc(o, needschecking[(second & 0x0F)<<2]) < 0 ||
+            (padding && BufPrint_putc(o, (U8)'\075') < 0))
             return -1;
-         }
-         break;
-
-      case 1:
-         if(BufPrint_putc(o, needschecking[src[0]>>2]) < 0 ||
-            BufPrint_putc(o, needschecking[(src[0] & 0x03)<<4]) < 0 ||
-            BufPrint_write(o,"\075\075",2) < 0)
-         {
-            return -1;
-         }
-         break;
-
-      default:
-         baAssert(slen == 0);
+      }
+      else if(padding && BufPrint_write(o,"\075\075",2) < 0)
+         return -1;
+   }
+   else
+   {
+      baAssert(slen == 0);
    }
    return 0;
+}
+
+
+BA_API int
+BufPrint_b64Encode(BufPrint* o, const void* source, S32 slen)
+{
+   static const char needschecking[] = {
+      "\101\102\103\104\105\106\107\110\111\112\113\114\115\116\117\120\121\122\123\124\125\126\127\130\131\132\141\142\143\144\145\146\147\150\151\152\153\154\155\156\157\160\161\162\163\164\165\166\167\170\171\172\060\061\062\063\064\065\066\067\070\071\053\057"
+   };
+
+   return alignmentmask(o, source, slen, needschecking, TRUE);
 }
 
 
@@ -65458,45 +66032,7 @@ BufPrint_b64urlEncode(BufPrint* o, const void* source, S32 slen, BaBool padding)
       "\101\102\103\104\105\106\107\110\111\112\113\114\115\116\117\120\121\122\123\124\125\126\127\130\131\132\141\142\143\144\145\146\147\150\151\152\153\154\155\156\157\160\161\162\163\164\165\166\167\170\171\172\060\061\062\063\064\065\066\067\070\071\055\137"
    };
 
-   const U8* src = (const U8*)source;
-
-   while( slen >= 3 )
-   {
-      if(BufPrint_putc(o,needschecking[*src>>2]) < 0 ||
-         BufPrint_putc(o,needschecking[(*src&0x03)<<4 | src[1]>>4])  < 0 ||
-         BufPrint_putc(o,needschecking[(src[1]&0x0F)<<2 | src[2]>>6])  < 0 ||
-         BufPrint_putc(o, needschecking[src[2] & 0x3F])  < 0)
-      {
-         return -1;
-      }
-      src += 3;
-      slen -= 3;
-   }
-   switch(slen)
-   {
-      case 2:
-         if(BufPrint_putc(o, needschecking[src[0]>>2]) < 0 ||
-            BufPrint_putc(o, needschecking[(src[0] & 0x03)<<4 | src[1]>>4]) < 0 ||
-            BufPrint_putc(o, needschecking[(src[1] & 0x0F)<<2]) < 0 ||
-            (padding ? BufPrint_putc(o, (U8)'\075') : 0) < 0)
-         {
-            return -1;
-         }
-         break;
-
-      case 1:
-         if(BufPrint_putc(o, needschecking[src[0]>>2]) < 0 ||
-            BufPrint_putc(o, needschecking[(src[0] & 0x03)<<4]) < 0 ||
-            (padding ? BufPrint_write(o,"\075\075",2) : 0) < 0)
-         {
-            return -1;
-         }
-         break;
-
-      default:
-         baAssert(slen == 0);
-   }
-   return 0;
+   return alignmentmask(o, source, slen, needschecking, padding);
 }
 
 
@@ -67684,35 +68220,7 @@ netdevnotifier(BufPrint* print, int sizeRequired)
    if(len)
    {
       print->cursor = 0; 
-      if(o->mutex)
-      {
-         
-         if(o->responseState == RESPONSESTATE_WRITEMODE_CHUNK)
-         {
-            
-            char* end = print->buf + len;
-            char* ptr = print->buf;
-            U8 processsubpacket = (U8)(len >> 8);
-            *--ptr = '\012';
-            *--ptr = '\015';
-            ptr -= 2;
-            baConvBin2Hex(ptr, (U8)len);
-            if(processsubpacket)
-            {
-               ptr -= 2;
-               baConvBin2Hex(ptr, processsubpacket);
-            }
-            if(*ptr == '\060')
-            {
-               ptr++;
-            }
-            *end++='\015';
-            *end='\012';
-            return SoDispCon_sendData(
-               (SoDispCon*)o->con, ptr, len + (int)(print->buf - ptr) + 2);
-         }
-         return SoDispCon_sendData((SoDispCon*)o->con, print->buf, len);
-      }
+      
       return o->responseState == RESPONSESTATE_WRITEMODE_CHUNK ?
          HttpConnection_sendChunkData6bOffs(o->con,print->buf,len):
          HttpConnection_sendData(o->con, print->buf, len);
@@ -67954,6 +68462,8 @@ HttpAsynchResp_setStatus(HttpAsynchResp* o,
    int retVal=0;
    if( ! protocol )
       protocol = "\061\056\061";
+   else if(!httpValidFieldValue(protocol))
+      return E_INVALID_PARAM;
 
    if( ! o->bufPrint.buf )
    {
@@ -67991,6 +68501,8 @@ BA_API int
 HttpAsynchResp_setHeader(HttpAsynchResp* o,const char *name,const char *value)
 {
    int retVal=0;
+   if(!httpValidFieldName(name) || !httpValidFieldValue(value))
+      return E_INVALID_PARAM;
    if(o->headerSent)
    {
       TRPR( ("\110\164\164\160\101\163\171\156\143\150\122\145\163\160\072\072\163\145\164\110\145\141\144\145\162\040\110\145\141\144\145\162\040\163\145\156\164\012") );
@@ -69804,6 +70316,21 @@ HttpResRdr_installFilter(HttpResRdr* o, HttpRdFilter* detectchange)
 
 
 #if BA_ENABLE_SERVER
+
+int
+HttpServCon_discardPending(SoDispCon* listener)
+{
+   int status;
+   SoDispCon con;
+   memset(&con, 0, sizeof(SoDispCon));
+   SoDispCon_constructor(&con,0,0);
+   HttpSocket_accept(&listener->httpSocket, &con.httpSocket, &status);
+   SoDispCon_destructor(&con);
+   TRPR(("\123\145\162\166\145\162\040\143\157\156\156\145\143\164\151\157\156\163\040\145\170\150\141\165\163\164\145\144\012"));
+   return status;
+}
+
+
 static void
 stackcritical(SoDispCon* super)
 {
@@ -69832,13 +70359,8 @@ stackcritical(SoDispCon* super)
       HttpServer_returnFreeCon(server, (HttpConnection*)newCon);
    }
    else
-   {  
-      SoDispCon con;
-      memset(&con, 0, sizeof(SoDispCon));
-      SoDispCon_constructor(&con,0,0);
-      HttpSocket_accept(&super->httpSocket, &con.httpSocket, &status);
-      SoDispCon_destructor(&con);
-      TRPR(("\123\145\162\166\145\162\040\143\157\156\156\145\143\164\151\157\156\163\040\145\170\150\141\165\163\164\145\144\012"));
+   {
+      status = HttpServCon_discardPending(super);
    }
    TRPR(("\110\164\164\160\123\145\162\166\103\157\156\072\072\167\145\142\123\145\162\166\145\162\101\143\143\145\160\164\105\166\040\146\141\151\154\145\144\072\045\163\040\045\144\012",
          newCon?"":"\040\163\145\162\166\145\162\040\143\157\156\040\145\170\150\141\165\163\164\145\144",status));
@@ -70807,19 +71329,6 @@ _XzY0x107(const char* value, const char* allocsimple)
 
 
 static BaBool
-_XzY0x10B(U8 c)
-{
-   
-   static const U8 _XzY0x114[16]={
-      0x00,0x00,0x00,0x00,0xFA,0x6C,0xFF,0x03,
-      0xFE,0xFF,0xFF,0xC7,0xFF,0xFF,0xFF,0x57
-   };
-   return (unsigned)((c|32)-'\141')<26 ||
-      (c<128 && (_XzY0x114[c>>3] & (1U << (c&7)))!=0);
-}
-
-
-static BaBool
 _XzY0x10A(const char* p, const char* end)
 {
    int groups=0;
@@ -71048,7 +71557,7 @@ driverprobe(HttpInData* o)
          {
             
             for(ptr=line;ptr<ref;ptr++)
-               if(!_XzY0x10B((U8)*ptr))
+               if(!httpTokenChar((U8)*ptr))
                   return serial1platform(req);
             HttpRequest_sendDefaultMethodsAllowed(req);
             return -1;
@@ -71140,7 +71649,7 @@ driverprobe(HttpInData* o)
       {
          line = patchimm60;
          patchimm60 = HttpInData_extractLine(o, line);
-         for(ref=line;_XzY0x10B((U8)*ref);ref++);
+         for(ref=line;httpTokenChar((U8)*ref);ref++);
          if(ref==line || *ref!='\072') return serial1platform(req);
          *ref++=0;
          httpEatWhiteSpace(ref);
@@ -72211,7 +72720,7 @@ HttpRequest_hasWsProtocol(const char* value, const char* protocol)
       size_t len;
       httpEatWhiteSpace(value);
       start=value;
-      while(_XzY0x10B((U8)*value))
+      while(httpTokenChar((U8)*value))
       {
          value++;
       }
@@ -72853,6 +73362,19 @@ cacheprobe(HttpResponse* o)
    char ktextsource[40];
    if(o->headerSent) return 0;
 
+   
+   retVal = valueformula(o);
+   if(retVal)
+      return retVal;
+   n = NameValMM_getFirstNode(&o->nameValMM);
+   while(n)
+   {
+      if(!NameValMMNode_isEmpty(n) &&
+         !httpValidFieldValue(NameValMMNode_getValue(n)))
+         return E_INVALID_PARAM;
+      n = NameValMM_getNextNode(&o->nameValMM, n);
+   }
+
    devicecamif(
       o,
       "\113\145\145\160\055\101\154\151\166\145",
@@ -72873,7 +73395,6 @@ cacheprobe(HttpResponse* o)
       ktextsource);
 
    if(retVal < 0) return retVal;
-   valueformula(o);
    o->headerSent = TRUE;
    
    n = NameValMM_getFirstNode(&o->nameValMM);
@@ -73662,6 +74183,9 @@ BA_API int
 HttpResponse_sendRedirectI(HttpResponse* o, const char* url, int status)
 {
    int retVal;
+   
+   if(!httpValidFieldValue(url))
+      return E_INVALID_PARAM;
    if( vectorslot2addr(url) ||
        (url = HttpResponse_encodeRedirectURL(o, url)) )
    {
@@ -73815,6 +74339,8 @@ devicecamif(
 {
    size_t valueLen;
    char* valPtr;
+   if(!httpValidFieldName(name) || (value && !httpValidFieldValue(value)))
+      return E_INVALID_PARAM;
    valueLen = value ? strlen(value) : 0;
    valPtr = NameValMM_set(&o->nameValMM, name, valueLen, replace);
    if(valPtr)
@@ -73858,6 +74384,8 @@ HttpResponse_setHeader(
          
          return HttpResponse_printAndWriteInit(o);
       }
+      if(!httpValidFieldValue(value))
+         return E_INVALID_PARAM;
       return HttpResponse_setContentLength(o,U32_atoi(value));
    }
    return devicecamif(o, name, value, replace);
@@ -73868,7 +74396,7 @@ BA_API char*
 HttpResponse_fmtHeader(
    HttpResponse* o, const char* name, int valueLen, BaBool replace)
 {
-   if(name==0 || *name==0)
+   if(!httpValidFieldName(name))
       return 0;
    if(o->includeCounter) 
       return 0;
@@ -74993,58 +75521,66 @@ HttpServer_insertRootDir(HttpServer* o, HttpDir* dir)
 }
 
 
+
+#define HTTP_STATUS_TEXT(X) \
+   X(100, "\061\060\060\040\103\157\156\164\151\156\165\145") \
+   X(101, "\061\060\061\040\123\167\151\164\143\150\151\156\147\040\120\162\157\164\157\143\157\154\163") \
+   X(200, "\062\060\060\040\117\113") \
+   X(201, "\062\060\061\040\103\162\145\141\164\145\144") \
+   X(202, "\062\060\062\040\101\143\143\145\160\164\145\144") \
+   X(203, "\062\060\063\040\116\157\156\055\101\165\164\150\157\162\151\164\141\164\151\166\145\040\111\156\146\157\162\155\141\164\151\157\156") \
+   X(204, "\062\060\064\040\116\157\040\103\157\156\164\145\156\164") \
+   X(205, "\062\060\065\040\122\145\163\145\164\040\103\157\156\164\145\156\164") \
+   X(206, "\062\060\066\040\120\141\162\164\151\141\154\040\103\157\156\164\145\156\164") \
+   X(207, "\062\060\067\040\115\165\154\164\151\055\123\164\141\164\165\163") \
+   X(300, "\063\060\060\040\115\165\154\164\151\160\154\145\040\103\150\157\151\143\145\163") \
+   X(301, "\063\060\061\040\115\157\166\145\144\040\120\145\162\155\141\156\145\156\164\154\171") \
+   X(302, "\063\060\062\040\115\157\166\145\144\040\124\145\155\160\157\162\141\162\151\154\171") \
+   X(303, "\063\060\063\040\123\145\145\040\117\164\150\145\162") \
+   X(304, "\063\060\064\040\116\157\164\040\115\157\144\151\146\151\145\144") \
+   X(305, "\063\060\065\040\125\163\145\040\120\162\157\170\171") \
+   X(400, "\064\060\060\040\102\141\144\040\122\145\161\165\145\163\164") \
+   X(401, "\064\060\061\040\125\156\141\165\164\150\157\162\151\172\145\144") \
+   X(402, "\064\060\062\040\120\141\171\155\145\156\164\040\122\145\161\165\151\162\145\144") \
+   X(403, "\064\060\063\040\106\157\162\142\151\144\144\145\156") \
+   X(404, "\064\060\064\040\116\157\164\040\106\157\165\156\144") \
+   X(405, "\064\060\065\040\115\145\164\150\157\144\040\116\157\164\040\101\154\154\157\167\145\144") \
+   X(406, "\064\060\066\040\116\157\164\040\101\143\143\145\160\164\141\142\154\145") \
+   X(407, "\064\060\067\040\120\162\157\170\171\040\101\165\164\150\145\156\164\151\143\141\164\151\157\156\040\122\145\161\165\151\162\145\144") \
+   X(408, "\064\060\070\040\122\145\161\165\145\163\164\040\124\151\155\145\157\165\164") \
+   X(409, "\064\060\071\040\103\157\156\146\154\151\143\164") \
+   X(410, "\064\061\060\040\107\157\156\145") \
+   X(411, "\064\061\061\040\114\145\156\147\164\150\040\122\145\161\165\151\162\145\144") \
+   X(412, "\064\061\062\040\120\162\145\143\157\156\144\151\164\151\157\156\040\106\141\151\154\145\144") \
+   X(413, "\064\061\063\040\122\145\161\165\145\163\164\040\105\156\164\151\164\171\040\124\157\157\040\114\141\162\147\145") \
+   X(414, "\064\061\064\040\122\145\161\165\145\163\164\055\125\122\111\040\124\157\157\040\114\157\156\147") \
+   X(415, "\064\061\065\040\125\156\163\165\160\160\157\162\164\145\144\040\115\145\144\151\141\040\124\171\160\145") \
+   X(417, "\064\061\067\040\105\170\160\145\143\164\141\164\151\157\156\040\106\141\151\154\145\144") \
+   X(422, "\064\062\062\040\125\156\160\162\157\143\145\163\163\141\142\154\145\040\103\157\156\164\145\156\164") \
+   X(423, "\064\062\063\040\114\157\143\153\145\144") \
+   X(426, "\064\062\066\040\125\160\147\162\141\144\145\040\122\145\161\165\151\162\145\144") \
+   X(429, "\064\062\071\040\124\157\157\040\115\141\156\171\040\122\145\161\165\145\163\164\163") \
+   X(500, "\065\060\060\040\123\145\162\166\145\162\040\105\162\162\157\162") \
+   X(501, "\065\060\061\040\116\157\164\040\111\155\160\154\145\155\145\156\164\145\144") \
+   X(502, "\065\060\062\040\102\141\144\040\107\141\164\145\167\141\171") \
+   X(503, "\065\060\063\040\123\145\162\166\151\143\145\040\125\156\141\166\141\151\154\141\142\154\145") \
+   X(504, "\065\060\064\040\107\141\164\145\167\141\171\040\124\151\155\145\157\165\164") \
+   X(505, "\065\060\065\040\110\124\124\120\040\126\145\162\163\151\157\156\040\116\157\164\040\123\165\160\160\157\162\164\145\144") \
+   X(507, "\065\060\067\040\111\156\163\165\146\146\151\143\151\145\156\164\040\163\164\157\162\141\147\145")
+
+
 BA_API const char*
 HttpServer_getStatusCode(int code)
 {
-   switch(code)
-   {
-      case 100: return "\061\060\060\040\103\157\156\164\151\156\165\145";
-      case 101: return "\061\060\061\040\123\167\151\164\143\150\151\156\147\040\120\162\157\164\157\143\157\154\163";
-      case 200: return "\062\060\060\040\117\113";
-      case 201: return "\062\060\061\040\103\162\145\141\164\145\144";
-      case 202: return "\062\060\062\040\101\143\143\145\160\164\145\144";
-      case 203: return "\062\060\063\040\116\157\156\055\101\165\164\150\157\162\151\164\141\164\151\166\145\040\111\156\146\157\162\155\141\164\151\157\156";
-      case 204: return "\062\060\064\040\116\157\040\103\157\156\164\145\156\164";
-      case 205: return "\062\060\065\040\122\145\163\145\164\040\103\157\156\164\145\156\164";
-      case 206: return "\062\060\066\040\120\141\162\164\151\141\154\040\103\157\156\164\145\156\164";
-      case 207: return "\062\060\067\040\115\165\154\164\151\055\123\164\141\164\165\163";
-      case 300: return "\063\060\060\040\115\165\154\164\151\160\154\145\040\103\150\157\151\143\145\163";
-      case 301: return "\063\060\061\040\115\157\166\145\144\040\120\145\162\155\141\156\145\156\164\154\171";
-      case 302: return "\063\060\062\040\115\157\166\145\144\040\124\145\155\160\157\162\141\162\151\154\171";
-      case 303: return "\063\060\063\040\123\145\145\040\117\164\150\145\162";
-      case 304: return "\063\060\064\040\116\157\164\040\115\157\144\151\146\151\145\144";
-      case 305: return "\063\060\065\040\125\163\145\040\120\162\157\170\171";
-      case 400: return "\064\060\060\040\102\141\144\040\122\145\161\165\145\163\164";
-      case 401: return "\064\060\061\040\125\156\141\165\164\150\157\162\151\172\145\144";
-      case 402: return "\064\060\062\040\120\141\171\155\145\156\164\040\122\145\161\165\151\162\145\144";
-      case 403: return "\064\060\063\040\106\157\162\142\151\144\144\145\156";
-      case 404: return "\064\060\064\040\116\157\164\040\106\157\165\156\144";
-      case 405: return "\064\060\065\040\115\145\164\150\157\144\040\116\157\164\040\101\154\154\157\167\145\144";
-      case 406: return "\064\060\066\040\116\157\164\040\101\143\143\145\160\164\141\142\154\145";
-      case 407: return "\064\060\067\040\120\162\157\170\171\040\101\165\164\150\145\156\164\151\143\141\164\151\157\156\040\122\145\161\165\151\162\145\144";
-      case 408: return "\064\060\070\040\122\145\161\165\145\163\164\040\124\151\155\145\157\165\164";
-      case 409: return "\064\060\071\040\103\157\156\146\154\151\143\164";
-      case 410: return "\064\061\060\040\107\157\156\145";
-      case 411: return "\064\061\061\040\114\145\156\147\164\150\040\122\145\161\165\151\162\145\144";
-      case 412: return "\064\061\062\040\120\162\145\143\157\156\144\151\164\151\157\156\040\106\141\151\154\145\144";
-      case 413: return "\064\061\063\040\122\145\161\165\145\163\164\040\105\156\164\151\164\171\040\124\157\157\040\114\141\162\147\145";
-      case 414: return "\064\061\064\040\122\145\161\165\145\163\164\055\125\122\111\040\124\157\157\040\114\157\156\147";
-      case 415: return "\064\061\065\040\125\156\163\165\160\160\157\162\164\145\144\040\115\145\144\151\141\040\124\171\160\145";
-      case 417: return "\064\061\067\040\105\170\160\145\143\164\141\164\151\157\156\040\106\141\151\154\145\144";
-      case 426: return "\064\062\066\040\125\160\147\162\141\144\145\040\122\145\161\165\151\162\145\144";
-      case 429: return "\064\062\071\040\124\157\157\040\115\141\156\171\040\122\145\161\165\145\163\164\163";
-      case 422: return "\064\062\062\040\125\156\160\162\157\143\145\163\163\141\142\154\145\040\103\157\156\164\145\156\164";
-      case 423: return "\064\062\063\040\114\157\143\153\145\144";
-      case 501: return "\065\060\061\040\116\157\164\040\111\155\160\154\145\155\145\156\164\145\144";
-      case 502: return "\065\060\062\040\102\141\144\040\107\141\164\145\167\141\171";
-      case 503: return "\065\060\063\040\123\145\162\166\151\143\145\040\125\156\141\166\141\151\154\141\142\154\145";
-      case 504: return "\065\060\064\040\107\141\164\145\167\141\171\040\124\151\155\145\157\165\164";
-      case 505: return "\065\060\065\040\110\124\124\120\040\126\145\162\163\151\157\156\040\116\157\164\040\123\165\160\160\157\162\164\145\144";
-      case 507: return "\065\060\067\040\111\156\163\165\146\146\151\143\151\145\156\164\040\163\164\157\162\141\147\145";
-      case 500: return "\065\060\060\040\123\145\162\166\145\162\040\105\162\162\157\162";
-   }
-   return "\077\077\077\040\123\145\162\166\145\162\040\105\162\162\157\162";
+   BA_CODE_TABLE(HTTP_STATUS_TEXT);
+   if(code == 200) 
+      return strings.text200;
+   return baFindCodeText(
+      code, indexTable, sizeof(indexTable)/sizeof(indexTable[0]),
+      (const char*)&strings, "\077\077\077\040\123\145\162\166\145\162\040\105\162\162\157\162");
 }
+
+#undef HTTP_STATUS_TEXT
 
 
 BA_API int
@@ -76222,14 +76758,14 @@ SHARKSSL_API void SharkSslMd5Ctx_append(SharkSslMd5Ctx *ctx, const U8 *in, U32 l
 SHARKSSL_API void SharkSslMd5Ctx_finish(SharkSslMd5Ctx *ctx, U8 digest[SHARKSSL_MD5_HASH_LEN])
 {
    U32 last, dummywrites;
-   U32 timer0start, checkcontext;
+   U32 high, checkcontext;
    U8  usbgadgetresource[8];
 
-   timer0start = (ctx->total[0] >> 29) | (ctx->total[1] <<  3);
+   high = (ctx->total[0] >> 29) | (ctx->total[1] <<  3);
    checkcontext  = (ctx->total[0] <<  3);
 
    hsotgpdata(checkcontext,  usbgadgetresource, 0);
-   hsotgpdata(timer0start, usbgadgetresource, 4);
+   hsotgpdata(high, usbgadgetresource, 4);
 
    last = ctx->total[0] & 0x3F;
    dummywrites = (last < 56) ? (56 - last) : (120 - last);
@@ -76547,13 +77083,13 @@ SHARKSSL_API void SharkSslSha1Ctx_append(SharkSslSha1Ctx *ctx, const U8 *in, U32
 SHARKSSL_API void SharkSslSha1Ctx_finish(SharkSslSha1Ctx *ctx, U8 digest[SHARKSSL_SHA1_HASH_LEN])
 {
    U32 last, dummywrites;
-   U32 timer0start, checkcontext;
+   U32 high, checkcontext;
    U8  usbgadgetresource[8];
 
-   timer0start = (ctx->total[0] >> 29) | (ctx->total[1] <<  3);
+   high = (ctx->total[0] >> 29) | (ctx->total[1] <<  3);
    checkcontext  = (ctx->total[0] <<  3);
 
-   inputlevel(timer0start, usbgadgetresource, 0);
+   inputlevel(high, usbgadgetresource, 0);
    inputlevel(checkcontext,  usbgadgetresource, 4);
 
    last = ctx->total[0] & 0x3F;
@@ -83082,6 +83618,38 @@ ZipIo_open(ZipIo* o, const char* name, int* status, const char** ecode)
 }
 
 
+#if BA_ENABLE_SHARKSSL
+
+static ZipResDecrypt*
+ZipIo_openEncrypted(ZipIo* o, ZipFileNode* zfn, BaBool gzip,
+                    int* status, const char** ecode)
+{
+   size_t size = sizeof(ZipResDecrypt);
+   ZipResDecrypt* zrd;
+   if(!o->password)
+   {
+      setError(IOINTF_NO_PASSWORD, 0, status, ecode);
+      return 0;
+   }
+   zrd = (ZipResDecrypt*)AllocatorIntf_malloc(o->alloc, &size);
+   if(!zrd)
+   {
+      setError(IOINTF_MEM, 0, status, ecode);
+      return 0;
+   }
+   setupmenet(
+      zrd, &zfn->zfi, (CspReader*)o->zc.reader, o->alloc);
+   if(ZipResDecrypt_start(zrd, gzip, o->password, o->passwordLen,
+                          o->passwordBin, status, ecode))
+   {
+      memblockremove((ResIntfPtr)zrd);
+      return 0;
+   }
+   return zrd;
+}
+#endif
+
+
 static ResIntfPtr
 ZipIo_openRes(IoIntfPtr super, const char* name, U32 mode,
               int* status, const char** ecode)
@@ -83095,32 +83663,7 @@ ZipIo_openRes(IoIntfPtr super, const char* name, U32 mode,
          if(zfn->zfi.comprMethod == ZipComprMethod_AES)
          {
 #if BA_ENABLE_SHARKSSL
-            size_t size;
-            ZipResDecrypt *zrd;
-            if( ! o->password )
-            {
-               setError(IOINTF_NO_PASSWORD,0, status, ecode);
-               return 0;
-            }
-
-            size = sizeof(ZipResDecrypt);
-            zrd = (ZipResDecrypt*)AllocatorIntf_malloc(o->alloc, &size);
-            if(zrd)
-            {
-               setupmenet(
-                  zrd, &zfn->zfi, (CspReader*)o->zc.reader, o->alloc);
-               if(ZipResDecrypt_start(zrd, FALSE, o->password,
-                                      o->passwordLen, o->passwordBin,
-                                      status, ecode))
-               {
-                  memblockremove((ResIntfPtr)zrd);
-                  return 0;
-               }
-               else
-                  return (ResIntfPtr)zrd;
-            }
-            else
-               setError(IOINTF_MEM, 0, status, ecode);
+            return (ResIntfPtr)ZipIo_openEncrypted(o, zfn, FALSE, status, ecode);
 #else
             setError(IOINTF_NOAESLIB, 0, status, ecode);
 #endif               
@@ -83186,38 +83729,13 @@ ZipIo_openResGzip(IoIntfPtr super, const char* name, ThreadMutex* m,
       if(zfn->zfi.comprMethod == ZipComprMethod_AES)
       {
 #if BA_ENABLE_SHARKSSL
-         ZipResDecrypt *zrd;
-         size_t s;
-         if( ! o->password )
-         {
-            setError(IOINTF_NO_PASSWORD,0, status, ecode);
-            return 0;
-         }
-
-         s = sizeof(ZipResDecrypt);
-         zrd = (ZipResDecrypt*)AllocatorIntf_malloc(o->alloc, &s);
+         ZipResDecrypt* zrd = ZipIo_openEncrypted(o, zfn, TRUE, status, ecode);
          if(zrd)
          {
-            setupmenet(
-               zrd, &zfn->zfi, (CspReader*)o->zc.reader, o->alloc);
-            if(ZipResDecrypt_start(zrd, TRUE, o->password, o->passwordLen,
-                                   o->passwordBin, status, ecode))
-            {
-               memblockremove((ResIntfPtr)zrd);
-               return 0; 
-            }
-            else
-            {
-               
-               *size = (BaFileSize)zrd->left + 18; 
-               return (ResIntfPtr)zrd;
-            }   
+            
+            *size = (BaFileSize)zrd->left + 18;
          }
-         else
-         {
-            setError(IOINTF_MEM, 0, status, ecode);
-            return 0;
-         }   
+         return (ResIntfPtr)zrd;
 #else
          setError(IOINTF_NOAESLIB, 0, status, ecode);
 #endif
@@ -86153,7 +86671,7 @@ static int _XzY0xF2(const SharkSslCertNames *o, SharkSslCertDER *_XzY0xFE, Shark
 
 static int _XzY0xF3(const SharkSslCertParam *child, SharkSslCertParam *parent)
 {
-   SharkSslSignParam sign = {0};
+   SharkSslSignParam powerdownprepare = {0};
 
    switch (child->signature.hashAlgo)
    {
@@ -86170,8 +86688,8 @@ static int _XzY0xF3(const SharkSslCertParam *child, SharkSslCertParam *parent)
       default:
          return -1;
    }
-   sign.pCertKey = &parent->certKey;
-   return SharkSslSignParam_verifyCertSignature(&sign, &child->signature, 1);
+   powerdownprepare.pCertKey = &parent->certKey;
+   return SharkSslSignParam_verifyCertSignature(&powerdownprepare, &child->signature, 1);
 }
 
 
@@ -88721,7 +89239,7 @@ SharkSslSCMgr_save(SharkSslSCMgr* o, SharkSslCon* scon, const char* host, U16 po
    }
    if(ss)
    {
-      associatedevent=(U8*)baMalloc(pcmciapdata(SHARKSSL_SCMGR_NODE_SIZE+(size_t)hostLen+1U));
+      associatedevent=(U8*)baMalloc(pcmciapdata(SHARKSSL_SCMGR_NODE_SIZE+(size_t)hostLen+1));
       if(associatedevent)
       {
          n=(SharkSslSCMgrNode*)selectaudio(associatedevent);
@@ -89725,7 +90243,7 @@ JUserCont_destructor(JUserCont* o)
 #include <string.h>
 
 
-#if (((SHARKSSL_SSL_CLIENT_CODE || SHARKSSL_SSL_SERVER_CODE) && SHARKSSL_HAS_X509) ||  \
+#if (SHARKSSL_ENABLE_MLDSA_COMPOSITE_CERT || ((SHARKSSL_SSL_CLIENT_CODE || SHARKSSL_SSL_SERVER_CODE) && SHARKSSL_HAS_X509) || \
      (SHARKSSL_ENABLE_CERTSTORE_API) || (SHARKSSL_ENABLE_PEM_API) || \
      (SHARKSSL_ENABLE_CSR_CREATION) || (SHARKSSL_ENABLE_CSR_SIGNING) || SHARKSSL_ENABLE_SIGNER_CHAIN || \
      (SHARKSSL_USE_ECC && SHARKSSL_ENABLE_ECDSA && SHARKSSL_ENABLE_ECDSA_API))
@@ -89991,6 +90509,12 @@ int SharkSslParseASN1_parseCertSignatureAlgorithm(SharkSslParseASN1 *o)
       return -1;
    }
    id = SharkSslParseASN1_getAlgoID(&algorithm);
+   #if SHARKSSL_ENABLE_MLDSA_COMPOSITE_CERT
+   if (SHARKSSL_ASN1_IS_MLDSA_COMPOSITE(id) && (algorithm.ptr != (algorithm.dataptr + algorithm.datalen)))
+   {
+      return -1;  
+   }
+   #endif
    #if SHARKSSL_ENABLE_MLDSA_CERT
    
    if (((SHARKSSL_ASN1_ALGO_ID_MLDSA44 == id) || (SHARKSSL_ASN1_ALGO_ID_MLDSA65 == id) || (SHARKSSL_ASN1_ALGO_ID_MLDSA87 == id)) &&
@@ -90126,6 +90650,77 @@ const U8 sharkssl_oid_ecdsaWithSHA384[8]         = {0x2A, 0x86, 0x48, 0xCE, 0x3D
 #if SHARKSSL_USE_SHA_512
 const U8 sharkssl_oid_ecdsaWithSHA512[8]         = {0x2A, 0x86, 0x48, 0xCE, 0x3D, 0x04, 0x03, 0x04};
 #endif
+#endif
+
+#if (SHARKSSL_HAS_MLDSA_RSA2048_CERT && SHARKSSL_ENABLE_RSASSA_PSS)
+
+const U8 sharkssl_oid_mldsa44Rsa2048PssSha256[8] = {0x2B, 0x06, 0x01, 0x05, 0x05, 0x07, 0x06, 0x25};
+#endif
+#if (SHARKSSL_HAS_MLDSA_RSA2048_CERT && SHARKSSL_ENABLE_RSA_PKCS1)
+
+const U8 sharkssl_oid_mldsa44Rsa2048Pkcs15Sha256[8] = {0x2B, 0x06, 0x01, 0x05, 0x05, 0x07, 0x06, 0x26};
+#endif
+#if (SHARKSSL_HAS_MLDSA_RSA3072_CERT && SHARKSSL_ENABLE_RSASSA_PSS)
+
+const U8 sharkssl_oid_mldsa65Rsa3072PssSha512[8] = {0x2B, 0x06, 0x01, 0x05, 0x05, 0x07, 0x06, 0x29};
+#endif
+#if (SHARKSSL_HAS_MLDSA_RSA3072_CERT && SHARKSSL_ENABLE_RSA_PKCS1)
+
+const U8 sharkssl_oid_mldsa65Rsa3072Pkcs15Sha512[8] = {0x2B, 0x06, 0x01, 0x05, 0x05, 0x07, 0x06, 0x2A};
+#endif
+#if (SHARKSSL_HAS_MLDSA_RSA4096_CERT && SHARKSSL_ENABLE_RSASSA_PSS)
+
+const U8 sharkssl_oid_mldsa65Rsa4096PssSha512[8] = {0x2B, 0x06, 0x01, 0x05, 0x05, 0x07, 0x06, 0x2B};
+#endif
+#if (SHARKSSL_HAS_MLDSA_RSA4096_CERT && SHARKSSL_ENABLE_RSA_PKCS1)
+
+const U8 sharkssl_oid_mldsa65Rsa4096Pkcs15Sha512[8] = {0x2B, 0x06, 0x01, 0x05, 0x05, 0x07, 0x06, 0x2C};
+#endif
+#if (SHARKSSL_HAS_MLDSA_RSA3072_CERT && SHARKSSL_ENABLE_RSASSA_PSS)
+
+const U8 sharkssl_oid_mldsa87Rsa3072PssSha512[8] = {0x2B, 0x06, 0x01, 0x05, 0x05, 0x07, 0x06, 0x34};
+#endif
+#if (SHARKSSL_HAS_MLDSA_RSA4096_CERT && SHARKSSL_ENABLE_RSASSA_PSS)
+
+const U8 sharkssl_oid_mldsa87Rsa4096PssSha512[8] = {0x2B, 0x06, 0x01, 0x05, 0x05, 0x07, 0x06, 0x35};
+#endif
+#if SHARKSSL_HAS_MLDSA_P256_CERT
+
+const U8 sharkssl_oid_mldsa44EcdsaP256Sha256[8]  = {0x2B, 0x06, 0x01, 0x05, 0x05, 0x07, 0x06, 0x28};
+#if SHARKSSL_USE_SHA_512
+
+const U8 sharkssl_oid_mldsa65EcdsaP256Sha512[8]  = {0x2B, 0x06, 0x01, 0x05, 0x05, 0x07, 0x06, 0x2D};
+#endif
+#endif
+#if SHARKSSL_HAS_MLDSA_P384_CERT
+
+const U8 sharkssl_oid_mldsa65EcdsaP384Sha512[8]  = {0x2B, 0x06, 0x01, 0x05, 0x05, 0x07, 0x06, 0x2E};
+
+const U8 sharkssl_oid_mldsa87EcdsaP384Sha512[8]  = {0x2B, 0x06, 0x01, 0x05, 0x05, 0x07, 0x06, 0x31};
+#endif
+#if SHARKSSL_HAS_MLDSA_BP256_CERT
+
+const U8 sharkssl_oid_mldsa65EcdsaBp256Sha512[8] = {0x2B, 0x06, 0x01, 0x05, 0x05, 0x07, 0x06, 0x2F};
+#endif
+#if SHARKSSL_HAS_MLDSA_BP384_CERT
+
+const U8 sharkssl_oid_mldsa87EcdsaBp384Sha512[8] = {0x2B, 0x06, 0x01, 0x05, 0x05, 0x07, 0x06, 0x32};
+#endif
+#if SHARKSSL_HAS_MLDSA_P521_CERT
+
+const U8 sharkssl_oid_mldsa87EcdsaP521Sha512[8]  = {0x2B, 0x06, 0x01, 0x05, 0x05, 0x07, 0x06, 0x36};
+#endif
+#if SHARKSSL_HAS_MLDSA_ED25519_CERT
+
+const U8 sharkssl_oid_mldsa44Ed25519Sha512[8]    = {0x2B, 0x06, 0x01, 0x05, 0x05, 0x07, 0x06, 0x27};
+#endif
+#if SHARKSSL_HAS_MLDSA_ED25519_CERT
+
+const U8 sharkssl_oid_mldsa65Ed25519Sha512[8]    = {0x2B, 0x06, 0x01, 0x05, 0x05, 0x07, 0x06, 0x30};
+#endif
+#if SHARKSSL_HAS_MLDSA_ED448_CERT
+
+const U8 sharkssl_oid_mldsa87Ed448Shake256[8]    = {0x2B, 0x06, 0x01, 0x05, 0x05, 0x07, 0x06, 0x33};
 #endif
 
 #if SHARKSSL_ENABLE_ENCRYPTED_PKCS8_SUPPORT
@@ -90828,14 +91423,14 @@ static int _XzY0x2FA(const SharkSslCertKey *ck, U8 *stackchecker)
       if (SharkSslBigInt_modulo(&x, &N))
       {
          ret = (int)SharkSslCon_AllocationError;
-         goto RSA_cleanup;
+         goto rsa_pct_cleanup;
       }
       _XzY0x2F9(&r2n, &x);
 
       if ((sharkssl_rng((U8*)rb.beg, len) < 0) || (sharkssl_rng((U8*)tb.beg, len) < 0))
       {
          ret = (int)SharkSslCon_Error;
-         goto RSA_cleanup;
+         goto rsa_pct_cleanup;
       }
       nz = 0;
       for (i = 0; i < writepmresrn; i++)
@@ -90845,7 +91440,7 @@ static int _XzY0x2FA(const SharkSslCertKey *ck, U8 *stackchecker)
       if (0 == nz)
       {
          ret = (int)SharkSslCon_Error;
-         goto RSA_cleanup;
+         goto rsa_pct_cleanup;
       }
 
       
@@ -90877,7 +91472,7 @@ static int _XzY0x2FA(const SharkSslCertKey *ck, U8 *stackchecker)
       if (!afterreset)
       {
          ret = (int)SharkSslCon_Error;
-         goto RSA_cleanup;
+         goto rsa_pct_cleanup;
       }
       
       SharkSslBigInt_monpro(pa, &c, pb, &N, mu);
@@ -90890,7 +91485,7 @@ static int _XzY0x2FA(const SharkSslCertKey *ck, U8 *stackchecker)
       if (ret)
       {
          ret = (ret > 0) ? (int)SharkSslCon_AllocationError : (int)SharkSslCon_Error;
-         goto RSA_cleanup;
+         goto rsa_pct_cleanup;
       }
       _XzY0x2F9(&m, &rb);
       SharkSslBigInt_monpro(&m, &r2n, &x, &N, mu);
@@ -90907,7 +91502,7 @@ static int _XzY0x2FA(const SharkSslCertKey *ck, U8 *stackchecker)
        (SharkSslBigInt_expmodCT(&c, &dq, &q, &r2q, &m2)))
    {
       ret = (int)SharkSslCon_AllocationError;
-      goto RSA_cleanup;
+      goto rsa_pct_cleanup;
    }
 
    
@@ -90932,7 +91527,7 @@ static int _XzY0x2FA(const SharkSslCertKey *ck, U8 *stackchecker)
       memmove_endianness(stackchecker, (U8*)m.beg, len);
    }
 
-RSA_cleanup:
+   rsa_pct_cleanup:
    sharkssl_clear(afterhandler, size);
    baFree(afterhandler);
    return ret;
@@ -91020,8 +91615,7 @@ int async3clksrc(const SharkSslCertKey *ck, U8 op, U8 *stackchecker)
    ckmod = ck->mod;
    ckexp = ck->exp;
 
-   #if (SHARKSSL_ENABLE_DHE_RSA || SHARKSSL_SSL_SERVER_CODE || SHARKSSL_ENABLE_RSA_API || \
-        (SHARKSSL_SSL_CLIENT_CODE && SHARKSSL_ENABLE_CLIENT_AUTH))
+   #if SHARKSSL_RSA_PRIVATE_CT
    baAssert((op == sleepstore) || (op == hsmmcplatform));
    if (op == hsmmcplatform)
    #else
@@ -91077,8 +91671,7 @@ int async3clksrc(const SharkSslCertKey *ck, U8 op, U8 *stackchecker)
       baFree(afterhandler);
    }
 
-   #if (SHARKSSL_ENABLE_DHE_RSA || SHARKSSL_SSL_SERVER_CODE || SHARKSSL_ENABLE_RSA_API || \
-        (SHARKSSL_SSL_CLIENT_CODE && SHARKSSL_ENABLE_CLIENT_AUTH))
+   #if SHARKSSL_RSA_PRIVATE_CT
    else  
    {
       return _XzY0x2FA(ck, stackchecker);
@@ -91296,7 +91889,7 @@ int SharkSslECDHParam_ECDH(const SharkSslECDHParam *configvdcdc2, U8 op, U8 *out
 {
    SharkSslBigInt secret;
    SharkSslECCurve curve;
-   SharkSslECPoint point, keypoint;
+   SharkSslECPoint physicalpackage, keypoint;
    U8 *afterhandler, *temporaryentry, *xy, *k;
    U32 dm9k1resource;
    int decodeparity;
@@ -91489,8 +92082,8 @@ int SharkSslECDHParam_ECDH(const SharkSslECDHParam *configvdcdc2, U8 op, U8 *out
 
       temporaryentry += x_lenk;
       baAssert(pcmciaplatform(temporaryentry));
-      updatefrequency(&point, x_lenr * 8, temporaryentry, temporaryentry + x_lenr);
-      if (unregisterskciphers(&curve, &secret, &point))
+      updatefrequency(&physicalpackage, x_lenr * 8, temporaryentry, temporaryentry + x_lenr);
+      if (unregisterskciphers(&curve, &secret, &physicalpackage))
       {
          goto _sharkssl_ecdh_cleanup;
       }
@@ -91498,9 +92091,9 @@ int SharkSslECDHParam_ECDH(const SharkSslECDHParam *configvdcdc2, U8 op, U8 *out
       if (x_len != x_lenr)
       {
          temporaryentry += (U16)(x_lenr * 2);
-         memmove_endianness(temporaryentry, (U8*)SharkSslBigInt_getDataPtr(&(point.x)), x_lenr);
+         memmove_endianness(temporaryentry, (U8*)SharkSslBigInt_getDataPtr(&(physicalpackage.x)), x_lenr);
          temporaryentry += x_lenr;
-         memmove_endianness(temporaryentry, (U8*)SharkSslBigInt_getDataPtr(&(point.y)), x_lenr);
+         memmove_endianness(temporaryentry, (U8*)SharkSslBigInt_getDataPtr(&(physicalpackage.y)), x_lenr);
          memcpy(out, temporaryentry - x_len, x_len);
          out  += x_len;
          temporaryentry += x_lenr;
@@ -91511,7 +92104,7 @@ int SharkSslECDHParam_ECDH(const SharkSslECDHParam *configvdcdc2, U8 op, U8 *out
       else
       #endif
       {
-         memmove_endianness(out, (U8*)SharkSslBigInt_getDataPtr(&(point.x)), x_len);
+         memmove_endianness(out, (U8*)SharkSslBigInt_getDataPtr(&(physicalpackage.x)), x_len);
          #if SHARKSSL_ECC_USE_EDWARDS
          if ((SHARKSSL_EC_CURVE_ID_CURVE25519 == configvdcdc2->curveType) || (SHARKSSL_EC_CURVE_ID_CURVE448 == configvdcdc2->curveType))
          {
@@ -91523,7 +92116,7 @@ int SharkSslECDHParam_ECDH(const SharkSslECDHParam *configvdcdc2, U8 op, U8 *out
          if ((SHARKSSL_EC_CURVE_ID_CURVE25519 != configvdcdc2->curveType) && (SHARKSSL_EC_CURVE_ID_CURVE448 != configvdcdc2->curveType))
          #endif
          {
-            memmove_endianness(out, (U8*)SharkSslBigInt_getDataPtr(&(point.y)), x_len);
+            memmove_endianness(out, (U8*)SharkSslBigInt_getDataPtr(&(physicalpackage.y)), x_len);
             out += x_len;
          }
       }
@@ -91585,15 +92178,15 @@ int SharkSslECDHParam_ECDH(const SharkSslECDHParam *configvdcdc2, U8 op, U8 *out
             memmove_endianness(temporaryentry, xy, x_len * 2);
          }
       }
-      updatefrequency(&point, x_lenr * 8, temporaryentry, temporaryentry + x_lenr);
+      updatefrequency(&physicalpackage, x_lenr * 8, temporaryentry, temporaryentry + x_lenr);
       #if SHARKSSL_ECC_USE_CURVE25519
       if (SHARKSSL_EC_CURVE_ID_CURVE25519 == configvdcdc2->curveType)
       {
          
-         *(SharkSslBigInt_getDataPtr(&point.x)) &= *(SharkSslBigInt_getDataPtr(&curve.prime));
+         *(SharkSslBigInt_getDataPtr(&physicalpackage.x)) &= *(SharkSslBigInt_getDataPtr(&curve.prime));
       }
       #endif
-      decodeparity = initialdomain(&curve, &point);
+      decodeparity = initialdomain(&curve, &physicalpackage);
       if (decodeparity)
       {
          status = (decodeparity == SHARKSSL_EC_SETPOINT_ALLOCATION_ERROR) ? (int)SharkSslCon_AllocationError : SHARKSSL_ECDH_INVALID_KEY;
@@ -91910,7 +92503,7 @@ static int _XzY0x3CF(const SharkSslECDSAParam *audioshutdown, void *_XzY0x218,
    SharkSslBigInt K, dA, B;
    #endif
    SharkSslECCurve G, T;
-   SharkSslECPoint point, Qa;
+   SharkSslECPoint physicalpackage, Qa;
    U8 *afterhandler, *temporaryentry, *r, *s, *h, *k;
    #if (!SHARKSSL_ECDSA_ONLY_VERIFY)
    U8 *_XzY0x1C5 = NULL;
@@ -91999,7 +92592,7 @@ static int _XzY0x3CF(const SharkSslECDSAParam *audioshutdown, void *_XzY0x218,
    temporaryentry += (U16)(k_lenr << 1);
    SharkSslBigInt_constructor(&u2, (k_lenr * 2 * 8), temporaryentry);
    temporaryentry += (U16)(k_lenr << 1);
-   updatefrequency(&point, (k_lenr * 8), temporaryentry, temporaryentry + k_lenr);
+   updatefrequency(&physicalpackage, (k_lenr * 8), temporaryentry, temporaryentry + k_lenr);
    temporaryentry += (U16)(k_lenr << 1);
 
    memmove_endianness(temporaryentry, h, h_len);
@@ -92030,7 +92623,7 @@ static int _XzY0x3CF(const SharkSslECDSAParam *audioshutdown, void *_XzY0x218,
          memset(temporaryentry, 0, k_lenk);
          if (_XzY0x217(_XzY0x218, temporaryentry + k_lenk - k_len, k_len) < 0)
          {
-            goto _SharkSslECDSAParam_ECDSA_end;
+            goto ecdsa_step_end;
          }
          memmove_endianness((U8*)u1.mem, temporaryentry, k_lenr);
          memcpy(temporaryentry, u1.mem, k_lenr);
@@ -92041,7 +92634,7 @@ static int _XzY0x3CF(const SharkSslECDSAParam *audioshutdown, void *_XzY0x218,
          _XzY0x43 = SharkSslBigInt_randomScalarCT(&K, &G.order, pool, (U8*)u1.mem, _XzY0x3D6);
          if (_XzY0x43 < 0)
          {
-            goto _SharkSslECDSAParam_ECDSA_end;
+            goto ecdsa_step_end;
          }
          *valid = (U8)(_XzY0x43 ^ 1);
       }
@@ -92054,19 +92647,19 @@ static int _XzY0x3CF(const SharkSslECDSAParam *audioshutdown, void *_XzY0x218,
       K.beg[K.len - 1] |= (SharkSslBigIntWord)(*valid ^ 1);
       temporaryentry += k_lenk;
 
-      _XzY0x43 = unregisterskciphers(&G, &K, &point);
+      _XzY0x43 = unregisterskciphers(&G, &K, &physicalpackage);
       if (_XzY0x43 & SHARKSSL_EC_MULTIPLY_ALLOCATION_ERROR)  
       {
          offsetarray = (int)SharkSslCon_AllocationError;
-         goto _SharkSslECDSAParam_ECDSA_end;
+         goto ecdsa_step_end;
       }
 
-      if (SharkSslBigInt_moduloECDSASign(&point.x, &G.order, audioshutdown->curveType))
+      if (SharkSslBigInt_moduloECDSASign(&physicalpackage.x, &G.order, audioshutdown->curveType))
       {
          offsetarray = (int)SharkSslCon_AllocationError;
-         goto _SharkSslECDSAParam_ECDSA_end;
+         goto ecdsa_step_end;
       }
-      *valid &= (U8)(SharkSslBigInt_notInScalarRange(&point.x, &G.order) ^ 1);
+      *valid &= (U8)(SharkSslBigInt_notInScalarRange(&physicalpackage.x, &G.order) ^ 1);
 
       
       #if SHARKSSL_ECC_USE_SECP521R1
@@ -92084,13 +92677,14 @@ static int _XzY0x3CF(const SharkSslECDSAParam *audioshutdown, void *_XzY0x218,
          memmove_endianness(temporaryentry, k, k_lenr);
       }
       SharkSslBigInt_constructor(&dA, (k_lenr * 8), temporaryentry);
+      *valid &= (U8)(SharkSslBigInt_notInScalarRange(&dA, &G.order) ^ 1);
       temporaryentry += k_lenr;
       _XzY0x1C5 = temporaryentry;
       SharkSslBigInt_constructor(&B, (k_lenr * 8), _XzY0x1C5);
       _XzY0x43 = SharkSslBigInt_randomScalarCT(&B, &G.order, pool, (U8*)u2.mem, _XzY0x3D6);
       if (_XzY0x43 < 0)
       {
-         goto _SharkSslECDSAParam_ECDSA_end;
+         goto ecdsa_step_end;
       }
       *valid &= (U8)(_XzY0x43 ^ 1);
       B.beg[B.len - 1] |= (SharkSslBigIntWord)_XzY0x43;
@@ -92099,34 +92693,34 @@ static int _XzY0x3CF(const SharkSslECDSAParam *audioshutdown, void *_XzY0x218,
       if ((SharkSslBigInt_moduloECDSASign(&u1, &G.order, audioshutdown->curveType)) || (SharkSslBigInt_invmodECDSASign(&u1, &G.order, audioshutdown->curveType)))
       {
          offsetarray = (int)SharkSslCon_AllocationError;
-         goto _SharkSslECDSAParam_ECDSA_end;
+         goto ecdsa_step_end;
       }
-      SharkSslBigInt_copy(&u1, &point.y);
-      SharkSslBigInt_mult(&dA, &point.x, &u2);
+      SharkSslBigInt_copy(&u1, &physicalpackage.y);
+      SharkSslBigInt_mult(&dA, &physicalpackage.x, &u2);
       if (SharkSslBigInt_moduloECDSASign(&u2, &G.order, audioshutdown->curveType))
       {
          offsetarray = (int)SharkSslCon_AllocationError;
-         goto _SharkSslECDSAParam_ECDSA_end;
+         goto ecdsa_step_end;
       }
       SharkSslBigInt_addmodECDSASign(&u2, &e, &G.order, audioshutdown->curveType);
-      SharkSslBigInt_mult(&point.y, &u2, &u1);
+      SharkSslBigInt_mult(&physicalpackage.y, &u2, &u1);
       if (SharkSslBigInt_moduloECDSASign(&u1, &G.order, audioshutdown->curveType))
       {
          offsetarray = (int)SharkSslCon_AllocationError;
-         goto _SharkSslECDSAParam_ECDSA_end;
+         goto ecdsa_step_end;
       }
       SharkSslBigInt_mult(&u1, &B, &u2);
       if (SharkSslBigInt_moduloECDSASign(&u2, &G.order, audioshutdown->curveType))
       {
          offsetarray = (int)SharkSslCon_AllocationError;
-         goto _SharkSslECDSAParam_ECDSA_end;
+         goto ecdsa_step_end;
       }
       *valid &= (U8)(SharkSslBigInt_notInScalarRange(&u2, &G.order) ^ 1);
       #if SHARKSSL_ECC_USE_SECP521R1
       if (k_len != k_lenr)
       {
-         temporaryentry = (U8*)SharkSslBigInt_getDataPtr(&(point.y));
-         memmove_endianness(temporaryentry, (U8*)SharkSslBigInt_getDataPtr(&(point.x)), k_lenr);
+         temporaryentry = (U8*)SharkSslBigInt_getDataPtr(&(physicalpackage.y));
+         memmove_endianness(temporaryentry, (U8*)SharkSslBigInt_getDataPtr(&(physicalpackage.x)), k_lenr);
          memcpy(r, temporaryentry + k_lenr - k_len, k_len);
          memmove_endianness(temporaryentry, (U8*)SharkSslBigInt_getDataPtr(&u2), k_lenr);
          memcpy(s, temporaryentry + k_lenr - k_len, k_len);
@@ -92134,7 +92728,7 @@ static int _XzY0x3CF(const SharkSslECDSAParam *audioshutdown, void *_XzY0x218,
       else
       #endif
       {
-         memmove_endianness(r, (U8*)SharkSslBigInt_getDataPtr(&(point.x)), k_len);
+         memmove_endianness(r, (U8*)SharkSslBigInt_getDataPtr(&(physicalpackage.x)), k_len);
          memmove_endianness(s, (U8*)SharkSslBigInt_getDataPtr(&u2), k_len);
       }
       offsetarray = 0;
@@ -92197,13 +92791,13 @@ static int _XzY0x3CF(const SharkSslECDSAParam *audioshutdown, void *_XzY0x218,
       if ((SharkSslBigInt_isZero(&R)) || (SharkSslBigInt_isZero(&S)) ||
           (SharkSslBigInt_ge(&R, &G.order) || SharkSslBigInt_ge(&S, &G.order)))
       {
-         goto _SharkSslECDSAParam_ECDSA_end;
+         goto ecdsa_step_end;
       }
 
       clearerrors(&T, audioshutdown->curveType);
       if (0 == T.bits)
       {
-         goto _SharkSslECDSAParam_ECDSA_end;
+         goto ecdsa_step_end;
       }
       decodeparity = initialdomain(&T, &Qa);
       if (decodeparity)
@@ -92212,46 +92806,70 @@ static int _XzY0x3CF(const SharkSslECDSAParam *audioshutdown, void *_XzY0x218,
          {
             offsetarray = (int)SharkSslCon_AllocationError;
          }
-         goto _SharkSslECDSAParam_ECDSA_end;
+         goto ecdsa_step_end;
       }
 
       SharkSslBigInt_copy(&S, &w);
+      #if SHARKSSL_ECC_VERIFY_P256
+      if (audioshutdown->curveType == SHARKSSL_EC_CURVE_ID_SECP256R1)
+      {
+         SharkSslECC_verifyInverse(&w, &G.order);
+      }
+      else
+      #endif
       if (SharkSslBigInt_invmod(&w, &G.order))
       {
          offsetarray = (int)SharkSslCon_AllocationError;
-         goto _SharkSslECDSAParam_ECDSA_end;
+         goto ecdsa_step_end;
       }
       SharkSslBigInt_mult(&w, &e, &u1);
-      if (SharkSslBigInt_modulo(&u1, &G.order))
-      {
-         offsetarray = (int)SharkSslCon_AllocationError;
-         goto _SharkSslECDSAParam_ECDSA_end;
-      }
       SharkSslBigInt_mult(&w, &R, &u2);
-      if (SharkSslBigInt_modulo(&u2, &G.order))
+      #if SHARKSSL_ECC_VERIFY_P256
+      if (audioshutdown->curveType == SHARKSSL_EC_CURVE_ID_SECP256R1)
+      {
+         SharkSslBigInt_reduceOrderFixed(&u1, &u1, &G.order);
+         SharkSslBigInt_reduceOrderFixed(&u2, &u2, &G.order);
+      }
+      else
+      #endif
+      if (SharkSslBigInt_modulo(&u1, &G.order) || SharkSslBigInt_modulo(&u2, &G.order))
       {
          offsetarray = (int)SharkSslCon_AllocationError;
-         goto _SharkSslECDSAParam_ECDSA_end;
+         goto ecdsa_step_end;
       }
-      decodeparity = directalloc(&G, &u1, &T, &u2, &point);
+      #if SHARKSSL_ECC_VERIFY_P256
+      if (audioshutdown->curveType == SHARKSSL_EC_CURVE_ID_SECP256R1)
+      {
+         decodeparity = SharkSslECCurve_verifyP256(&G, &u1, &T, &u2, &R);
+         if (decodeparity != SHARKSSL_EC_MULTIPLY2_ALLOCATION_ERROR)
+         {
+            if (decodeparity == 0)
+            {
+               offsetarray = 0;
+            }
+            goto ecdsa_step_end;
+         }
+         
+      }
+      #endif
+      decodeparity = directalloc(&G, &u1, &T, &u2, &physicalpackage);
       if (decodeparity)
       {
          if (SHARKSSL_EC_MULTIPLY2_ALLOCATION_ERROR == decodeparity)
          {
             offsetarray = (int)SharkSslCon_AllocationError;
          }
-         goto _SharkSslECDSAParam_ECDSA_end;
+         goto ecdsa_step_end;
       }
-      SharkSslBigInt_submod(&point.x, &R, &G.order);
-
       
-      if (SharkSslBigInt_isZero(&point.x))
+      SharkSslBigInt_submod(&R, &physicalpackage.x, &G.order);
+      if (SharkSslBigInt_isZero(&R))
       {
          offsetarray = 0;  
       }
    }
 
-   _SharkSslECDSAParam_ECDSA_end:
+   ecdsa_step_end:
    #if (!SHARKSSL_ECDSA_ONLY_VERIFY)
    if (_XzY0x1C5 != NULL)
    {
@@ -92296,7 +92914,7 @@ int SharkSslECDSAParam_ECDSAEx(const SharkSslECDSAParam *audioshutdown, void *_X
          status = _XzY0x3CF(&candidate, _XzY0x218, _XzY0x217, &valid, op);
          if (status != 0)
          {
-            goto c_leanup;
+            goto ecdsa_ex_cleanup;
          }
          if (valid)
          {
@@ -92310,7 +92928,7 @@ int SharkSslECDSAParam_ECDSAEx(const SharkSslECDSAParam *audioshutdown, void *_X
          audioshutdown->S[i] = raw[i + audioshutdown->keyLen] & mask;
       }
       status = (int)(valid ^ 1);
-      c_leanup:
+      ecdsa_ex_cleanup:
       sharkssl_clear(raw, sizeof(raw));
       return status;
    }
@@ -92430,7 +93048,7 @@ SHARKSSL_API int SharkSslRSAKey_create(SharkSslRSAKey *privKey, U16 keyLength)
       if (status)
       {
          status = (status > 0) ? -2 : -1;
-         goto iommucreate;
+         goto rsak_create_cleanup;
       }
 
       writeuncached >>= 2;
@@ -92470,7 +93088,7 @@ SHARKSSL_API int SharkSslRSAKey_create(SharkSslRSAKey *privKey, U16 keyLength)
       }
    }
 
-iommucreate:
+   rsak_create_cleanup:
    sharkssl_clear(afterhandler, dm9k1resource);
    baFree(afterhandler);
    return status;
@@ -95269,16 +95887,16 @@ static void sharkssl_aes_ct_transpose(U32 q[8])
 
    for (k = 0; k < 4; ++k)
    {
-      SHARKSSL_AES_CT_EXCHANGE(q[k], q[k + 4], 4, 0x0f0f0f0fu);
+      SHARKSSL_AES_CT_EXCHANGE(q[k], q[k + 4], 4, 0x0f0f0f0f);
    }
    for (k = 0; k < 8; k += 4)
    {
-      SHARKSSL_AES_CT_EXCHANGE(q[k], q[k + 2], 2, 0x33333333u);
-      SHARKSSL_AES_CT_EXCHANGE(q[k + 1], q[k + 3], 2, 0x33333333u);
+      SHARKSSL_AES_CT_EXCHANGE(q[k], q[k + 2], 2, 0x33333333);
+      SHARKSSL_AES_CT_EXCHANGE(q[k + 1], q[k + 3], 2, 0x33333333);
    }
    for (k = 0; k < 8; k += 2)
    {
-      SHARKSSL_AES_CT_EXCHANGE(q[k], q[k + 1], 1, 0x55555555u);
+      SHARKSSL_AES_CT_EXCHANGE(q[k], q[k + 1], 1, 0x55555555);
    }
 }
 #endif  
@@ -95469,8 +96087,8 @@ static void sharkssl_aes_ct_addRoundKey(U32 q[8], const U32 *rk)
 
    for (j = 0; j < 4; ++j)
    {
-      U32 lo = rk[j] & 0x0f0f0f0fu;
-      U32 hi = rk[j] & 0xf0f0f0f0u;
+      U32 lo = rk[j] & 0x0f0f0f0f;
+      U32 hi = rk[j] & 0xf0f0f0f0;
 
       q[j] ^= lo | (lo << 4);
       q[j + 4] ^= hi | (hi >> 4);
@@ -95498,19 +96116,19 @@ static void sharkssl_aes_ct_rounds(const SharkSslAesCtx *o, U32 q[8])
       switch (_XzY0x6B & 3)
       {
          case 0:
-            SHARKSSL_AES_CT_MIXCOLUMNS(q, 8, 0xffffffffu, 16, 0xffffffffu);
+            SHARKSSL_AES_CT_MIXCOLUMNS(q, 8, 0xffffffff, 16, 0xffffffff);
             break;
 
          case 1:
-            SHARKSSL_AES_CT_MIXCOLUMNS(q, 9, 0x77777777u, 18, 0x33333333u);
+            SHARKSSL_AES_CT_MIXCOLUMNS(q, 9, 0x77777777, 18, 0x33333333);
             break;
 
          case 2:
-            SHARKSSL_AES_CT_MIXCOLUMNS(q, 10, 0x33333333u, 16, 0xffffffffu);
+            SHARKSSL_AES_CT_MIXCOLUMNS(q, 10, 0x33333333, 16, 0xffffffff);
             break;
 
          default:
-            SHARKSSL_AES_CT_MIXCOLUMNS(q, 11, 0x11111111u, 18, 0x33333333u);
+            SHARKSSL_AES_CT_MIXCOLUMNS(q, 11, 0x11111111, 18, 0x33333333);
             break;
       }
       sharkssl_aes_ct_addRoundKey(q, rk);
@@ -95521,7 +96139,7 @@ static void sharkssl_aes_ct_rounds(const SharkSslAesCtx *o, U32 q[8])
       
       for (i = 0; i < 8; ++i)
       {
-         U32 d = ((q[i] >> 2) ^ q[i]) & 0x33003300u;
+         U32 d = ((q[i] >> 2) ^ q[i]) & 0x33003300;
          q[i] ^= d ^ (d << 2);
       }
    }
@@ -95592,23 +96210,23 @@ static void sharkssl_aes_ct_invRounds(const SharkSslAesCtx *o, U32 q[8])
       switch ((_XzY0x6B - (unsigned)o->nr) & 3)
       {
          case 0:
-            SHARKSSL_AES_CT_INVMIX_PREPARE(q, 16, 0xffffffffu);
-            SHARKSSL_AES_CT_MIXCOLUMNS(q, 8, 0xffffffffu, 16, 0xffffffffu);
+            SHARKSSL_AES_CT_INVMIX_PREPARE(q, 16, 0xffffffff);
+            SHARKSSL_AES_CT_MIXCOLUMNS(q, 8, 0xffffffff, 16, 0xffffffff);
             break;
 
          case 1:
-            SHARKSSL_AES_CT_INVMIX_PREPARE(q, 18, 0x33333333u);
-            SHARKSSL_AES_CT_MIXCOLUMNS(q, 9, 0x77777777u, 18, 0x33333333u);
+            SHARKSSL_AES_CT_INVMIX_PREPARE(q, 18, 0x33333333);
+            SHARKSSL_AES_CT_MIXCOLUMNS(q, 9, 0x77777777, 18, 0x33333333);
             break;
 
          case 2:
-            SHARKSSL_AES_CT_INVMIX_PREPARE(q, 16, 0xffffffffu);
-            SHARKSSL_AES_CT_MIXCOLUMNS(q, 10, 0x33333333u, 16, 0xffffffffu);
+            SHARKSSL_AES_CT_INVMIX_PREPARE(q, 16, 0xffffffff);
+            SHARKSSL_AES_CT_MIXCOLUMNS(q, 10, 0x33333333, 16, 0xffffffff);
             break;
 
          default:
-            SHARKSSL_AES_CT_INVMIX_PREPARE(q, 18, 0x33333333u);
-            SHARKSSL_AES_CT_MIXCOLUMNS(q, 11, 0x11111111u, 18, 0x33333333u);
+            SHARKSSL_AES_CT_INVMIX_PREPARE(q, 18, 0x33333333);
+            SHARKSSL_AES_CT_MIXCOLUMNS(q, 11, 0x11111111, 18, 0x33333333);
             break;
       }
    }
@@ -95616,7 +96234,7 @@ static void sharkssl_aes_ct_invRounds(const SharkSslAesCtx *o, U32 q[8])
    {
       for (i = 0; i < 8; ++i)
       {
-         U32 d = ((q[i] >> 2) ^ q[i]) & 0x33003300u;
+         U32 d = ((q[i] >> 2) ^ q[i]) & 0x33003300;
          q[i] ^= d ^ (d << 2);
       }
    }
@@ -95634,7 +96252,7 @@ static void _XzY0x35E(SharkSslAesCtx *o)
       
       for (i = 0; i < 4 * ((unsigned)o->nr + 1); ++i)
       {
-         U32 d = ((o->key[i] >> 2) ^ o->key[i]) & 0x33003300u;
+         U32 d = ((o->key[i] >> 2) ^ o->key[i]) & 0x33003300;
          o->key[i] ^= d ^ (d << 2);
       }
    }
@@ -95980,7 +96598,7 @@ static void SharkSslAesCtx_encryptCT(SharkSslAesCtx *o, const U8 input[16], U8 o
 
 static void _XzY0x30E(SharkSslAesCtx *o, const U8 *key, U8 keyLen)
 {
-   U32 *countshift = o->key, q[8], t, _XzY0x30F = 0x01000000u;
+   U32 *countshift = o->key, q[8], t, _XzY0x30F = 0x01000000;
    unsigned keyWords, writepmresrn, i;
 
    if (((keyLen != 16) || (!SHARKSSL_USE_AES_128)) &&
@@ -96003,7 +96621,7 @@ static void _XzY0x30E(SharkSslAesCtx *o, const U8 *key, U8 keyLen)
       if (0 == (i % keyWords))
       {
          t = _XzY0x31((t << 8) | (t >> 24), q) ^ _XzY0x30F;
-         _XzY0x30F = (_XzY0x30F << 1) ^ (0x1b000000u & (0u - (_XzY0x30F >> 31)));
+         _XzY0x30F = (_XzY0x30F << 1) ^ (0x1b000000 & (0 - (_XzY0x30F >> 31)));
       }
       else if ((keyWords == 8) && (4 == (i % keyWords)))
       {
@@ -96116,18 +96734,18 @@ typedef struct
 
 static SHARKSSL_AES_NEON_INLINE void sharkssl_aes_neon_transpose(uint32x4_t q[8])
 {
-   SHARKSSL_AES_NEON_EXCHANGE(q[0], q[4], 4, 0x0f0f0f0fu);
-   SHARKSSL_AES_NEON_EXCHANGE(q[1], q[5], 4, 0x0f0f0f0fu);
-   SHARKSSL_AES_NEON_EXCHANGE(q[2], q[6], 4, 0x0f0f0f0fu);
-   SHARKSSL_AES_NEON_EXCHANGE(q[3], q[7], 4, 0x0f0f0f0fu);
-   SHARKSSL_AES_NEON_EXCHANGE(q[0], q[2], 2, 0x33333333u);
-   SHARKSSL_AES_NEON_EXCHANGE(q[1], q[3], 2, 0x33333333u);
-   SHARKSSL_AES_NEON_EXCHANGE(q[4], q[6], 2, 0x33333333u);
-   SHARKSSL_AES_NEON_EXCHANGE(q[5], q[7], 2, 0x33333333u);
-   SHARKSSL_AES_NEON_EXCHANGE(q[0], q[1], 1, 0x55555555u);
-   SHARKSSL_AES_NEON_EXCHANGE(q[2], q[3], 1, 0x55555555u);
-   SHARKSSL_AES_NEON_EXCHANGE(q[4], q[5], 1, 0x55555555u);
-   SHARKSSL_AES_NEON_EXCHANGE(q[6], q[7], 1, 0x55555555u);
+   SHARKSSL_AES_NEON_EXCHANGE(q[0], q[4], 4, 0x0f0f0f0f);
+   SHARKSSL_AES_NEON_EXCHANGE(q[1], q[5], 4, 0x0f0f0f0f);
+   SHARKSSL_AES_NEON_EXCHANGE(q[2], q[6], 4, 0x0f0f0f0f);
+   SHARKSSL_AES_NEON_EXCHANGE(q[3], q[7], 4, 0x0f0f0f0f);
+   SHARKSSL_AES_NEON_EXCHANGE(q[0], q[2], 2, 0x33333333);
+   SHARKSSL_AES_NEON_EXCHANGE(q[1], q[3], 2, 0x33333333);
+   SHARKSSL_AES_NEON_EXCHANGE(q[4], q[6], 2, 0x33333333);
+   SHARKSSL_AES_NEON_EXCHANGE(q[5], q[7], 2, 0x33333333);
+   SHARKSSL_AES_NEON_EXCHANGE(q[0], q[1], 1, 0x55555555);
+   SHARKSSL_AES_NEON_EXCHANGE(q[2], q[3], 1, 0x55555555);
+   SHARKSSL_AES_NEON_EXCHANGE(q[4], q[5], 1, 0x55555555);
+   SHARKSSL_AES_NEON_EXCHANGE(q[6], q[7], 1, 0x55555555);
 }
 
 
@@ -96291,11 +96909,11 @@ static SHARKSSL_AES_NEON_INLINE void sharkssl_aes_neon_sbox(uint32x4_t q[8])
 
 
 #define SHARKSSL_AES_NEON_R1M0(x) SHARKSSL_AES_NEON_ROR(x, 8)
-#define SHARKSSL_AES_NEON_R1M1(x) SHARKSSL_AES_NEON_ROTATE(x, 9, 0x77777777u)
-#define SHARKSSL_AES_NEON_R1M2(x) SHARKSSL_AES_NEON_ROTATE(x, 10, 0x33333333u)
-#define SHARKSSL_AES_NEON_R1M3(x) SHARKSSL_AES_NEON_ROTATE(x, 11, 0x11111111u)
+#define SHARKSSL_AES_NEON_R1M1(x) SHARKSSL_AES_NEON_ROTATE(x, 9, 0x77777777)
+#define SHARKSSL_AES_NEON_R1M2(x) SHARKSSL_AES_NEON_ROTATE(x, 10, 0x33333333)
+#define SHARKSSL_AES_NEON_R1M3(x) SHARKSSL_AES_NEON_ROTATE(x, 11, 0x11111111)
 #define SHARKSSL_AES_NEON_R2M02(x) SHARKSSL_AES_NEON_ROR16(x)
-#define SHARKSSL_AES_NEON_R2M13(x) SHARKSSL_AES_NEON_ROTATE(x, 18, 0x33333333u)
+#define SHARKSSL_AES_NEON_R2M13(x) SHARKSSL_AES_NEON_ROTATE(x, 18, 0x33333333)
 
 
 static SHARKSSL_AES_NEON_INLINE void sharkssl_aes_neon_addRoundKey(uint32x4_t q[8], const uint32x4_t *rk)
@@ -96316,7 +96934,7 @@ static SHARKSSL_AES_NEON_INLINE void sharkssl_aes_neon_sr2(uint32x4_t q[8])
 
    for (i = 0; i < 8; ++i)
    {
-      uint32x4_t d = vandq_u32(veorq_u32(vshrq_n_u32(q[i], 2), q[i]), vdupq_n_u32(0x33003300u));
+      uint32x4_t d = vandq_u32(veorq_u32(vshrq_n_u32(q[i], 2), q[i]), vdupq_n_u32(0x33003300));
       q[i] = veorq_u32(q[i], veorq_u32(d, vshlq_n_u32(d, 2)));
    }
 }
@@ -96329,8 +96947,8 @@ static void _XzY0x67(SharkSslAesNeonKeys *k, const SharkSslAesCtx *o)
 
    for (i = 0; i < n; ++i)
    {
-      U32 lo = o->key[i] & 0x0f0f0f0fu;
-      U32 hi = o->key[i] & 0xf0f0f0f0u;
+      U32 lo = o->key[i] & 0x0f0f0f0f;
+      U32 hi = o->key[i] & 0xf0f0f0f0;
 
       k->rk[2 * (i & ~3u) + (i & 3)] = vdupq_n_u32(lo | (lo << 4));
       k->rk[2 * (i & ~3u) + (i & 3) + 4] = vdupq_n_u32(hi | (hi >> 4));
@@ -96537,7 +97155,7 @@ static void sharkssl_aes_neon_decrypt8(const SharkSslAesNeonKeys *k, uint32x4_t 
 
 
 #if (SHARKSSL_AES_GCM_CT_M4_ASM || SHARKSSL_AES_GCM_CT_MVE_ASM || SHARKSSL_AES_GCM_CT_RX_EMULU)
-#if !SHARKSSL_AES_GCM_CT_RX_EMULU
+#if (!SHARKSSL_AES_GCM_CT_RX_EMULU)
 #if defined(__ICCARM__)
 #if SHARKSSL_AES_GCM_CT_MVE_ASM
 #if ((!defined(__ARM_PROFILE_M__)) || (__CORE__ != __ARM8EM_MAINLINE__) || (!defined(__ARM_FEATURE_BTI)) || (BA_BYTE_ORDER != BA_BYTE_ORDER_LITTLE_ENDIAN))
@@ -96851,12 +97469,12 @@ static void _XzY0x312(SharkSslAesGcmCtx *o)
    SHARKSSL_CT_GET_U32_BE(v[3], o->M0[8], 12);
    for (k = 0; k < 16; ++k)
    {
-      memcpy(basis + 16u * k, v, sizeof(v));
-      _XzY0x3D7 = 0u - (v[3] & 1u);
+      memcpy(basis + 16 * k, v, sizeof(v));
+      _XzY0x3D7 = 0 - (v[3] & 1);
       v[3] = (v[3] >> 1) | (v[2] << 31);
       v[2] = (v[2] >> 1) | (v[1] << 31);
       v[1] = (v[1] >> 1) | (v[0] << 31);
-      v[0] = (v[0] >> 1) ^ (0xe1000000u & _XzY0x3D7);
+      v[0] = (v[0] >> 1) ^ (0xe1000000 & _XzY0x3D7);
    }
 }
 
@@ -96879,14 +97497,14 @@ static void sharkssl_gcm_multCT(const SharkSslAesGcmCtx *o, U8 x[16])
       for (k = 0; k < 8; ++k)
       {
          
-         memcpy(b, basis + 32u * k, sizeof(b));
-         mask = 0u - (bits >> 31);
+         memcpy(b, basis + 32 * k, sizeof(b));
+         mask = 0 - (bits >> 31);
          bits <<= 1;
          z0 ^= b[0] & mask;
          z1 ^= b[1] & mask;
          z2 ^= b[2] & mask;
          z3 ^= b[3] & mask;
-         mask = 0u - (bits >> 31);
+         mask = 0 - (bits >> 31);
          bits <<= 1;
          z0 ^= b[4] & mask;
          z1 ^= b[5] & mask;
@@ -96896,7 +97514,7 @@ static void sharkssl_gcm_multCT(const SharkSslAesGcmCtx *o, U8 x[16])
       if (bootmemalloc > 1)
       {
          
-         _XzY0x3D7 = z3 & 0xffffu;
+         _XzY0x3D7 = z3 & 0xffff;
          z3 = (z3 >> 16) | (z2 << 16);
          z2 = (z2 >> 16) | (z1 << 16);
          z1 = (z1 >> 16) | (z0 << 16);
@@ -96985,7 +97603,7 @@ static void sharkssl_gcm_cryptCT(SharkSslAesGcmCtx *o, U8 counter[16], U8 hash[1
       {
          
          const U8 *basis = (const U8 *)SHARKSSL_GCM_CT_ALIGNED4(&o->M0[0][0]);
-         U32 bytes = (len < 16u * (blocks - i)) ? len : 16u * (blocks - i);
+         U32 bytes = (len < 16 * (blocks - i)) ? len : 16 * (blocks - i);
          U32 full = bytes / 16, _XzY0x7F = bytes % 16;
          if (SharkSslAesCtx_Decrypt == type)
          {
@@ -97060,14 +97678,14 @@ static void sharkssl_gcm_cryptCT(SharkSslAesGcmCtx *o, U8 counter[16], U8 hash[1
    U8 block[2][16], stream[2][16];
    #endif
    U32 count, take;
-   unsigned first, lanes, _XzY0x2B2, _XzY0x2F3;
+   unsigned first, flushthread, _XzY0x2B2, _XzY0x2F3;
 
    SHARKSSL_CT_GET_U32_BE(count, counter, 12);
    first = mask ? 1 : 0;
    _XzY0x2F3 = 2;
    #if SHARKSSL_AES_NEON_ENC
    
-   _XzY0x6A = (len > 16u * (2 - first));
+   _XzY0x6A = (len > 16 * (2 - first));
    if (_XzY0x6A)
    {
       _XzY0x67(&keys, &o->super);
@@ -97089,11 +97707,11 @@ static void sharkssl_gcm_cryptCT(SharkSslAesGcmCtx *o, U8 counter[16], U8 hash[1
    }
    while (first || len)
    {
-      for (lanes = first; (lanes < _XzY0x2F3) && (len > 16u * (lanes - first)); ++lanes)
+      for (flushthread = first; (flushthread < _XzY0x2F3) && (len > 16 * (flushthread - first)); ++flushthread)
       {
          ++count;
-         memcpy(block[lanes], counter, 12);
-         SHARKSSL_CT_PUT_U32_BE(count, block[lanes], 12);
+         memcpy(block[flushthread], counter, 12);
+         SHARKSSL_CT_PUT_U32_BE(count, block[flushthread], 12);
       }
       #if SHARKSSL_AES_NEON_ENC
       if (_XzY0x6A)
@@ -97102,7 +97720,7 @@ static void sharkssl_gcm_cryptCT(SharkSslAesGcmCtx *o, U8 counter[16], U8 hash[1
       }
       else
       #endif
-      if (lanes == 2)
+      if (flushthread == 2)
       {
          SharkSslAesCtx_encrypt2CT(&o->super, block[0], block[1], stream[0], stream[1]);
       }
@@ -97114,10 +97732,10 @@ static void sharkssl_gcm_cryptCT(SharkSslAesGcmCtx *o, U8 counter[16], U8 hash[1
       {
          memcpy(mask, stream[0], 16);
       }
-      for (_XzY0x2B2 = first; _XzY0x2B2 < lanes; )
+      for (_XzY0x2B2 = first; _XzY0x2B2 < flushthread; )
       {
          #if SHARKSSL_GCM_NEON
-         if (((lanes - _XzY0x2B2) >= 4) && (len >= 64))
+         if (((flushthread - _XzY0x2B2) >= 4) && (len >= 64))
          {
             
             if (SharkSslAesCtx_Decrypt == type)
@@ -97236,9 +97854,9 @@ SHARKSSL_API int sharkssl_rng(U8 *ptr, U16 len)
 #define SHARKSSL_HASH_DRBG_RESEED_REQUIRED (-2)
 typedef struct SharkSslHashDRBGCtx
 {
+   U32 reseedCounter[2];
    U8 v[SHARKSSL_HASH_DRBG_SEED_LEN];
    U8 c[SHARKSSL_HASH_DRBG_SEED_LEN];
-   U32 reseedCounter[2];
    U8 seeded;
 } SharkSslHashDRBGCtx;
 
@@ -97512,12 +98130,12 @@ static const U8 prusspdata[64] =
    0x80, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
       0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
       0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-#if (SHARKSSL_USE_SHA_384 || SHARKSSL_USE_SHA_512)
+   #if (SHARKSSL_USE_SHA_384 || SHARKSSL_USE_SHA_512)
       0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
       0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
       0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
       0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-#endif
+   #endif
       0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
 };
 #endif
@@ -97807,14 +98425,14 @@ SHARKSSL_API void SharkSslMd5Ctx_append(SharkSslMd5Ctx *ctx, const U8 *in, U32 l
 SHARKSSL_API void SharkSslMd5Ctx_finish(SharkSslMd5Ctx *ctx, U8 digest[SHARKSSL_MD5_HASH_LEN])
 {
    U32 last, dummywrites;
-   U32 timer0start, checkcontext;
+   U32 high, checkcontext;
    U8  usbgadgetresource[8];
 
-   timer0start = (ctx->total[0] >> 29) | (ctx->total[1] <<  3);
+   high = (ctx->total[0] >> 29) | (ctx->total[1] <<  3);
    checkcontext  = (ctx->total[0] <<  3);
 
    hsotgpdata(checkcontext,  usbgadgetresource, 0);
-   hsotgpdata(timer0start, usbgadgetresource, 4);
+   hsotgpdata(high, usbgadgetresource, 4);
 
    last = ctx->total[0] & 0x3F;
    dummywrites = (last < 56) ? (56 - last) : (120 - last);
@@ -98164,13 +98782,13 @@ SHARKSSL_API int SharkSslSha1Ctx_append(SharkSslSha1Ctx *ctx, const U8 *in, U32 
 SHARKSSL_API int SharkSslSha1Ctx_finish(SharkSslSha1Ctx *ctx, U8 digest[SHARKSSL_SHA1_HASH_LEN])
 {
    U32 last, dummywrites;
-   U32 timer0start, checkcontext;
+   U32 high, checkcontext;
    U8  usbgadgetresource[8];
 
-   timer0start = (ctx->total[0] >> 29) | (ctx->total[1] <<  3);
+   high = (ctx->total[0] >> 29) | (ctx->total[1] <<  3);
    checkcontext  = (ctx->total[0] <<  3);
 
-   inputlevel(timer0start, usbgadgetresource, 0);
+   inputlevel(high, usbgadgetresource, 0);
    inputlevel(checkcontext,  usbgadgetresource, 4);
 
    last = ctx->total[0] & 0x3F;
@@ -98233,20 +98851,29 @@ SHARKSSL_API int sharkssl_sha1(const U8 *data, U32 len, U8 *digest)
 #if (BA_BYTE_ORDER == BA_BYTE_ORDER_BIG_ENDIAN)
 #error SHARKSSL_OPTIMIZED_SHA256_ASM requires a little-endian target
 #endif
+#if SHARKSSL_ARM32_CE_PLATFORM
+extern void SharkSslSha256Ctx_processBlocks_arm32(SharkSslSha256Ctx *ctx, const U8 *data, U32 blocks);
+#define SHARKSSL_SHA256_PROCESS_BLOCKS SharkSslSha256Ctx_processBlocks_arm32
+#else
 extern void alignmentfinish(SharkSslSha256Ctx *ctx, const U8 data[64]);
+#endif
 #else
 #if (SHARKSSL_ARM64_SHA256_INTRINSICS && (!SHARKSSL_PSA_CONSUMER))
 #if (!defined(__aarch64__) && !(defined(__ICCARM__) && defined(__ARM_ARCH_ISA_A64))) || defined(__AARCH64EB__)
 #error SHARKSSL_ARM64_SHA256_INTRINSICS requires little-endian AArch64
 #endif
 extern int sharkssl_arm64_sha2_available(void);
-extern void SharkSslSha256Ctx_process_arm64(SharkSslSha256Ctx *ctx, const U8 data[64], const U32 *write64uint32);
+extern void SharkSslSha256Ctx_processBlocks_arm64(SharkSslSha256Ctx *ctx, const U8 *data,
+                                                  const U32 *write64uint32, U32 blocks);
 #endif
 
 #if (SHARKSSL_OPTIMIZED_SHA256_ASM && SHARKSSL_X86_ASM_PLATFORM)
 
 typedef char sharkssl_sha256_state_offset[(offsetof(SharkSslSha256Ctx, state) == (2 * sizeof(U32))) ? 1 : -1];
 void SharkSslSha256Ctx_processSHA(SharkSslSha256Ctx *o, const U8 *data, const U32 *write64uint32);
+#if SHARKSSL_X64_ASM_PLATFORM
+void SharkSslSha256Ctx_processBlocksSHA(SharkSslSha256Ctx *o, const U8 *data, const U32 *write64uint32, U32 blocks);
+#endif
 #endif
 
 #if !(SHARKSSL_ESP32P4_HW_SHA256 || SHARKSSL_ESP32S3_HW_SHA256)
@@ -98278,15 +98905,10 @@ static void alignmentfinish(SharkSslSha256Ctx *ctx, const U8 data[64])
 {
    sharkssl_sha256_rv32(ctx->state, data, callchainentry);
 }
-#elif SHARKSSL_ESP32P4_HW_SHA256 || SHARKSSL_ESP32S3_HW_SHA256
-static void alignmentfinish(SharkSslSha256Ctx *ctx, const U8 data[64])
-{
-   #if SHARKSSL_ESP32P4_HW_SHA256
-   SharkSslSha256Ctx_process_ESP32P4(ctx, data);
-   #else
-   SharkSslSha256Ctx_process_ESP32S3(ctx, data);
-   #endif
-}
+#elif SHARKSSL_ESP32P4_HW_SHA256
+#define SHARKSSL_SHA256_PROCESS_BLOCKS SharkSslSha256Ctx_processBlocks_ESP32P4
+#elif SHARKSSL_ESP32S3_HW_SHA256
+#define SHARKSSL_SHA256_PROCESS_BLOCKS SharkSslSha256Ctx_processBlocks_ESP32S3
 #else
 #if (BA_BYTE_ORDER != BA_BYTE_ORDER_BIG_ENDIAN)
 static void alignmentfinish(SharkSslSha256Ctx *ctx, const U8 data[64])
@@ -98295,13 +98917,6 @@ static void alignmentfinish(SharkSslSha256Ctx *ctx, U32 countshift[16])
 #endif
 {
    U32 a, b, c, d, e, f, g, h, T1, T2;
-   #if (SHARKSSL_ARM64_SHA256_INTRINSICS && (!SHARKSSL_PSA_CONSUMER))
-   if (sharkssl_arm64_sha2_available())
-   {
-      SharkSslSha256Ctx_process_arm64(ctx, data, callchainentry);
-      return;
-   }
-   #endif
    #if SHARKSSL_SHA256_SMALL_FOOTPRINT
    unsigned int i;
    #else
@@ -98465,6 +99080,25 @@ static void alignmentfinish(SharkSslSha256Ctx *ctx, U32 countshift[16])
    #undef SHR
    #undef invalidcontext
 }
+#if (SHARKSSL_ARM64_SHA256_INTRINSICS && (!SHARKSSL_PSA_CONSUMER))
+
+static void interfaceflags(SharkSslSha256Ctx *ctx, const U8 *data, U32 blocks)
+{
+   if (sharkssl_arm64_sha2_available())
+   {
+      SharkSslSha256Ctx_processBlocks_arm64(ctx, data, callchainentry, blocks);
+   }
+   else
+   {
+      do
+      {
+         alignmentfinish(ctx, data);
+         data += SHARKSSL_SHA256_BLOCK_LEN;
+      } while (--blocks);
+   }
+}
+#define SHARKSSL_SHA256_PROCESS_BLOCKS interfaceflags
+#endif
 #endif  
 #endif  
 
@@ -98491,9 +99125,6 @@ SHARKSSL_API int SharkSslSha256Ctx_constructor(SharkSslSha256Ctx *ctx)
 SHARKSSL_API int SharkSslSha256Ctx_append(SharkSslSha256Ctx *ctx, const U8 *in, U32 len)
 {
    unsigned int left, pxa300evalboard;
-   #if SHARKSSL_ESP32P4_HW_SHA256 || SHARKSSL_ESP32S3_HW_SHA256
-   U32 blocks;
-   #endif
 
    left = (unsigned int)(ctx->total[0]) & 0x3F;
    pxa300evalboard = 64 - left;
@@ -98507,7 +99138,9 @@ SHARKSSL_API int SharkSslSha256Ctx_append(SharkSslSha256Ctx *ctx, const U8 *in, 
    if((left) && (len >= pxa300evalboard))
    {
       memcpy((ctx->buffer + left), in, pxa300evalboard);
-      #if (BA_BYTE_ORDER != BA_BYTE_ORDER_BIG_ENDIAN)
+      #ifdef SHARKSSL_SHA256_PROCESS_BLOCKS
+      SHARKSSL_SHA256_PROCESS_BLOCKS(ctx, ctx->buffer, 1);
+      #elif (BA_BYTE_ORDER != BA_BYTE_ORDER_BIG_ENDIAN)
       alignmentfinish(ctx, ctx->buffer);
       #else
       alignmentfinish(ctx, (U32*)(ctx->buffer));
@@ -98517,19 +99150,25 @@ SHARKSSL_API int SharkSslSha256Ctx_append(SharkSslSha256Ctx *ctx, const U8 *in, 
       left = 0;
    }
 
-   #if SHARKSSL_ESP32P4_HW_SHA256 || SHARKSSL_ESP32S3_HW_SHA256
-   blocks = len / SHARKSSL_SHA256_BLOCK_LEN;
-   if (blocks)
+   #ifdef SHARKSSL_SHA256_PROCESS_BLOCKS
+   if (len >= SHARKSSL_SHA256_BLOCK_LEN)
    {
-      #if SHARKSSL_ESP32P4_HW_SHA256
-      SharkSslSha256Ctx_processBlocks_ESP32P4(ctx, in, blocks);
-      #else
-      SharkSslSha256Ctx_processBlocks_ESP32S3(ctx, in, blocks);
-      #endif
+      U32 blocks = len / SHARKSSL_SHA256_BLOCK_LEN;
+      SHARKSSL_SHA256_PROCESS_BLOCKS(ctx, in, blocks);
       in += blocks * SHARKSSL_SHA256_BLOCK_LEN;
       len -= blocks * SHARKSSL_SHA256_BLOCK_LEN;
    }
    #else
+   #if (SHARKSSL_OPTIMIZED_SHA256_ASM && SHARKSSL_X64_ASM_PLATFORM)
+   
+   if ((len >= SHARKSSL_SHA256_BLOCK_LEN) && sharkssl_sha256_hwAvailable())
+   {
+      U32 blocks = len / SHARKSSL_SHA256_BLOCK_LEN;
+      SharkSslSha256Ctx_processBlocksSHA(ctx, in, callchainentry, blocks);
+      in += blocks * SHARKSSL_SHA256_BLOCK_LEN;
+      len -= blocks * SHARKSSL_SHA256_BLOCK_LEN;
+   }
+   #endif
    while (len >= 64)
    {
       #if (BA_BYTE_ORDER != BA_BYTE_ORDER_BIG_ENDIAN)
@@ -98554,13 +99193,13 @@ SHARKSSL_API int SharkSslSha256Ctx_append(SharkSslSha256Ctx *ctx, const U8 *in, 
 SHARKSSL_API int SharkSslSha256Ctx_finish(SharkSslSha256Ctx *ctx, U8 digest[SHARKSSL_SHA256_HASH_LEN])
 {
    U32 last, dummywrites;
-   U32 timer0start, checkcontext;
+   U32 high, checkcontext;
    U8  usbgadgetresource[8];
 
-   timer0start = (ctx->total[0] >> 29) | (ctx->total[1] <<  3);
+   high = (ctx->total[0] >> 29) | (ctx->total[1] <<  3);
    checkcontext  = (ctx->total[0] <<  3);
 
-   inputlevel(timer0start, usbgadgetresource, 0);
+   inputlevel(high, usbgadgetresource, 0);
    inputlevel(checkcontext,  usbgadgetresource, 4);
 
    last = ctx->total[0] & 0x3F;
@@ -98844,7 +99483,7 @@ SHARKSSL_API int SharkSslSha512Ctx_constructor(SharkSslSha512Ctx *ctx)
 
 
 #if (SHARKSSL_USE_SHA_384 || SHARKSSL_USE_SHA_512)
-static int _XzY0x8C(SharkSslSha384Ctx *ctx, const U8 *in, U32 len, int _XzY0xA8);
+static int _XzY0x8C(SharkSslSha384Ctx *ctx, const U8 *in, U32 len, int sha512);
 #endif
 
 
@@ -98859,31 +99498,31 @@ SHARKSSL_API int SharkSslSha512Ctx_append(SharkSslSha512Ctx *ctx, const U8 *in, 
 #if (SHARKSSL_USE_SHA_384 || SHARKSSL_USE_SHA_512)
 
 #if (SHARKSSL_ESP32P4_HW_SHA384 || SHARKSSL_ESP32S3_HW_SHA384 || SHARKSSL_ESP32P4_HW_SHA512 || SHARKSSL_ESP32S3_HW_SHA512)
-static void _XzY0x8D(SharkSslSha384Ctx *ctx, const U8 *data, U32 blocks, int _XzY0xA8)
+static void _XzY0x8D(SharkSslSha384Ctx *ctx, const U8 *data, U32 blocks, int sha512)
 {
    #if SHARKSSL_ESP32P4_HW_SHA384
-   if (!_XzY0xA8)
+   if (!sha512)
    {
       SharkSslSha384Ctx_processBlocks_ESP32P4(ctx, data, blocks);
       return;
    }
    #endif
    #if SHARKSSL_ESP32S3_HW_SHA384
-   if (!_XzY0xA8)
+   if (!sha512)
    {
       SharkSslSha384Ctx_processBlocks_ESP32S3(ctx, data, blocks);
       return;
    }
    #endif
    #if SHARKSSL_ESP32P4_HW_SHA512
-   if (_XzY0xA8)
+   if (sha512)
    {
       SharkSslSha512Ctx_processBlocks_ESP32P4((SharkSslSha512Ctx*)ctx, data, blocks);
       return;
    }
    #endif
    #if SHARKSSL_ESP32S3_HW_SHA512
-   if (_XzY0xA8)
+   if (sha512)
    {
       SharkSslSha512Ctx_processBlocks_ESP32S3((SharkSslSha512Ctx*)ctx, data, blocks);
       return;
@@ -98894,12 +99533,12 @@ static void _XzY0x8D(SharkSslSha384Ctx *ctx, const U8 *data, U32 blocks, int _Xz
 #endif
 
 
-static int _XzY0x8C(SharkSslSha384Ctx *ctx, const U8 *in, U32 len, int _XzY0xA8)
+static int _XzY0x8C(SharkSslSha384Ctx *ctx, const U8 *in, U32 len, int sha512)
 {
    unsigned int left, pxa300evalboard;
 
    #if !(SHARKSSL_ESP32P4_HW_SHA384 || SHARKSSL_ESP32S3_HW_SHA384 || SHARKSSL_ESP32P4_HW_SHA512 || SHARKSSL_ESP32S3_HW_SHA512)
-   (void)_XzY0xA8;
+   (void)sha512;
    #endif
 
    left = (unsigned int)(ctx->total[0]) & 0x7F;
@@ -98921,10 +99560,10 @@ static int _XzY0x8C(SharkSslSha384Ctx *ctx, const U8 *in, U32 len, int _XzY0xA8)
    {
       memcpy((ctx->buffer + left), in, pxa300evalboard);
       #if (SHARKSSL_ESP32P4_HW_SHA384 || SHARKSSL_ESP32S3_HW_SHA384 || SHARKSSL_ESP32P4_HW_SHA512 || SHARKSSL_ESP32S3_HW_SHA512)
-      if (((!_XzY0xA8) && (SHARKSSL_ESP32P4_HW_SHA384 || SHARKSSL_ESP32S3_HW_SHA384)) ||
-          (_XzY0xA8 && (SHARKSSL_ESP32P4_HW_SHA512 || SHARKSSL_ESP32S3_HW_SHA512)))
+      if (((!sha512) && (SHARKSSL_ESP32P4_HW_SHA384 || SHARKSSL_ESP32S3_HW_SHA384)) ||
+          (sha512 && (SHARKSSL_ESP32P4_HW_SHA512 || SHARKSSL_ESP32S3_HW_SHA512)))
       {
-         _XzY0x8D(ctx, ctx->buffer, 1, _XzY0xA8);
+         _XzY0x8D(ctx, ctx->buffer, 1, sha512);
       }
       else
       #endif
@@ -98942,11 +99581,11 @@ static int _XzY0x8C(SharkSslSha384Ctx *ctx, const U8 *in, U32 len, int _XzY0xA8)
 
    #if (SHARKSSL_ESP32P4_HW_SHA384 || SHARKSSL_ESP32S3_HW_SHA384 || SHARKSSL_ESP32P4_HW_SHA512 || SHARKSSL_ESP32S3_HW_SHA512)
    if (len >= SHARKSSL_SHA384_BLOCK_LEN &&
-       (((!_XzY0xA8) && (SHARKSSL_ESP32P4_HW_SHA384 || SHARKSSL_ESP32S3_HW_SHA384)) ||
-        (_XzY0xA8 && (SHARKSSL_ESP32P4_HW_SHA512 || SHARKSSL_ESP32S3_HW_SHA512))))
+       (((!sha512) && (SHARKSSL_ESP32P4_HW_SHA384 || SHARKSSL_ESP32S3_HW_SHA384)) ||
+        (sha512 && (SHARKSSL_ESP32P4_HW_SHA512 || SHARKSSL_ESP32S3_HW_SHA512))))
    {
       U32 blocks = len / SHARKSSL_SHA384_BLOCK_LEN;
-      _XzY0x8D(ctx, in, blocks, _XzY0xA8);
+      _XzY0x8D(ctx, in, blocks, sha512);
       in += blocks * SHARKSSL_SHA384_BLOCK_LEN;
       len -= blocks * SHARKSSL_SHA384_BLOCK_LEN;
    }
@@ -98978,7 +99617,7 @@ SHARKSSL_API int SharkSslSha384Ctx_append(SharkSslSha384Ctx *ctx, const U8 *in, 
 }
 
 
-static int SharkSslSha384Ctx_finishMode(SharkSslSha384Ctx *ctx, U8 digest[SHARKSSL_SHA384_HASH_LEN], int _XzY0xA8)
+static int SharkSslSha384Ctx_finishMode(SharkSslSha384Ctx *ctx, U8 digest[SHARKSSL_SHA384_HASH_LEN], int sha512)
 {
    U32 last, dummywrites;
    U32 bits[4];
@@ -98997,8 +99636,8 @@ static int SharkSslSha384Ctx_finishMode(SharkSslSha384Ctx *ctx, U8 digest[SHARKS
    last = ctx->total[0] & 0x7F;
    dummywrites = (last < 112) ? (112 - last) : (240 - last);
 
-   _XzY0x8C(ctx, (U8*)prusspdata, dummywrites, _XzY0xA8);
-   _XzY0x8C(ctx, usbgadgetresource, 16, _XzY0xA8);
+   _XzY0x8C(ctx, (U8*)prusspdata, dummywrites, sha512);
+   _XzY0x8C(ctx, usbgadgetresource, 16, sha512);
 
    hwmoddisable(ctx->state[0], digest,  0);
    hwmoddisable(ctx->state[1], digest,  8);
@@ -99467,7 +100106,7 @@ SHARKSSL_API int sharkssl_HMAC(const U8 hashID, const U8 *data, U32 len, const U
    }
    algorithm = (SHARKSSL_HASHID_SHA384 == hashID) ? PSA_ALG_SHA_384 : PSA_ALG_SHA_256;
    psa_set_key_type(&attr, PSA_KEY_TYPE_HMAC);
-   psa_set_key_bits(&attr, (size_t)keyLen * 8u);
+   psa_set_key_bits(&attr, (size_t)keyLen * 8);
    psa_set_key_usage_flags(&attr, PSA_KEY_USAGE_SIGN_MESSAGE);
    psa_set_key_algorithm(&attr, PSA_ALG_HMAC(algorithm));
    status = psa_import_key(&attr, key, keyLen, &keyID);
@@ -100202,9 +100841,9 @@ static U32 _XzY0x62(U32 w)
 {
    U32 x2, x4, x8, m9, m11, m13, m14;
 
-   x2 = ((w & 0x7f7f7f7fu) << 1) ^ (((w >> 7) & 0x01010101u) * 0x1bu);
-   x4 = ((x2 & 0x7f7f7f7fu) << 1) ^ (((x2 >> 7) & 0x01010101u) * 0x1bu);
-   x8 = ((x4 & 0x7f7f7f7fu) << 1) ^ (((x4 >> 7) & 0x01010101u) * 0x1bu);
+   x2 = ((w & 0x7f7f7f7f) << 1) ^ (((w >> 7) & 0x01010101) * 0x1b);
+   x4 = ((x2 & 0x7f7f7f7f) << 1) ^ (((x2 >> 7) & 0x01010101) * 0x1b);
+   x8 = ((x4 & 0x7f7f7f7f) << 1) ^ (((x4 >> 7) & 0x01010101) * 0x1b);
    m9 = x8 ^ w;
    m11 = m9 ^ x2;
    m13 = m9 ^ x4;
@@ -100756,7 +101395,7 @@ SHARKSSL_API void SharkSslAesCtx_ctr_mode(SharkSslAesCtx *ctx, U8 ctr[16],
                                           const U8 *input, U8 *output, U32 len)
 {
    U8 block[2][16], sossirecalc[2][16];
-   unsigned lanes, _XzY0x2B2, k;
+   unsigned flushthread, _XzY0x2B2, k;
 
    baAssert(ctx);
    baAssert(ctr);
@@ -100786,8 +101425,8 @@ SHARKSSL_API void SharkSslAesCtx_ctr_mode(SharkSslAesCtx *ctx, U8 ctr[16],
       memset(blocks, 0, sizeof(blocks));
       while (len)
       {
-         lanes = (len >= 8) ? 8 : (unsigned)len;
-         for (_XzY0x2B2 = 0; _XzY0x2B2 < lanes; ++_XzY0x2B2)
+         flushthread = (len >= 8) ? 8 : (unsigned)len;
+         for (_XzY0x2B2 = 0; _XzY0x2B2 < flushthread; ++_XzY0x2B2)
          {
             
             k = 0;
@@ -100798,13 +101437,13 @@ SHARKSSL_API void SharkSslAesCtx_ctr_mode(SharkSslAesCtx *ctx, U8 ctr[16],
             memcpy(&blocks[_XzY0x2B2], ctr, 16);
          }
          sharkssl_aes_neon_encrypt8(&keys, blocks);
-         for (_XzY0x2B2 = 0; _XzY0x2B2 < lanes; ++_XzY0x2B2)
+         for (_XzY0x2B2 = 0; _XzY0x2B2 < flushthread; ++_XzY0x2B2)
          {
             _XzY0x315(output, input, (const U8 *)(const void *)&blocks[_XzY0x2B2]);
             input  += 16;
             output += 16;
          }
-         len -= lanes;
+         len -= flushthread;
       }
       sharkssl_clear(&keys, sizeof(keys));
       sharkssl_clear(blocks, sizeof(blocks));
@@ -100813,8 +101452,8 @@ SHARKSSL_API void SharkSslAesCtx_ctr_mode(SharkSslAesCtx *ctx, U8 ctr[16],
    #endif
    while (len)
    {
-      lanes = (len >= 2) ? 2 : 1;
-      for (_XzY0x2B2 = 0; _XzY0x2B2 < lanes; ++_XzY0x2B2)
+      flushthread = (len >= 2) ? 2 : 1;
+      for (_XzY0x2B2 = 0; _XzY0x2B2 < flushthread; ++_XzY0x2B2)
       {
          
          k = 0;
@@ -100824,7 +101463,7 @@ SHARKSSL_API void SharkSslAesCtx_ctr_mode(SharkSslAesCtx *ctx, U8 ctr[16],
          }
          memcpy(block[_XzY0x2B2], ctr, 16);
       }
-      if (2 == lanes)
+      if (2 == flushthread)
       {
          SharkSslAesCtx_encrypt2CT(ctx, block[0], block[1], sossirecalc[0], sossirecalc[1]);
       }
@@ -100832,13 +101471,13 @@ SHARKSSL_API void SharkSslAesCtx_ctr_mode(SharkSslAesCtx *ctx, U8 ctr[16],
       {
          SharkSslAesCtx_encryptCT(ctx, block[0], sossirecalc[0]);
       }
-      for (_XzY0x2B2 = 0; _XzY0x2B2 < lanes; ++_XzY0x2B2)
+      for (_XzY0x2B2 = 0; _XzY0x2B2 < flushthread; ++_XzY0x2B2)
       {
          _XzY0x315(output, input, sossirecalc[_XzY0x2B2]);
          input  += 16;
          output += 16;
       }
-      len -= lanes;
+      len -= flushthread;
    }
    sharkssl_clear(sossirecalc, sizeof(sossirecalc));
 }
@@ -100900,24 +101539,24 @@ typedef char sharkssl_gcm_nr_layout[(offsetof(SharkSslAesGcmCtx, super.nr) == SH
 #define sharkssl_x86_64_vaes_layout sharkssl_x86_64_vaes_layout_180
 #endif
 
-#if !SHARKSSL_X64_ASM_PLATFORM
+#if (!SHARKSSL_X64_ASM_PLATFORM)
 void sharkssl_x86_gcm_layout(void);
 #else
 void sharkssl_x86_64_gcm_layout(void);
-   #if SHARKSSL_X86_GCM_VAES_DISPATCH
+#if SHARKSSL_X86_GCM_VAES_DISPATCH
 void sharkssl_x86_64_vaes_layout(void);
-   #endif
+#endif
 #endif
 
 static void sharkssl_gcm_validateAsmLayout(void)
 {
-   #if !SHARKSSL_X64_ASM_PLATFORM
+   #if (!SHARKSSL_X64_ASM_PLATFORM)
    sharkssl_x86_gcm_layout();
    #else
    sharkssl_x86_64_gcm_layout();
-      #if SHARKSSL_X86_GCM_VAES_DISPATCH
+   #if SHARKSSL_X86_GCM_VAES_DISPATCH
    sharkssl_x86_64_vaes_layout();
-      #endif
+   #endif
    #endif
 }
 #endif
@@ -100974,9 +101613,9 @@ void sharkssl_gcm_crypt_blocks_vaes(SharkSslAesGcmCtx *ctx, U8 counter[16],
 #endif
 #if SHARKSSL_X86_GCM_RUNTIME_DISPATCH
 void sharkssl_gcm_prepare32M0(U8 (*M0)[16]);
-   #if SHARKSSL_X86_GCM_VAES_DISPATCH
+#if SHARKSSL_X86_GCM_VAES_DISPATCH
 void sharkssl_gcm_prepare64M0(U8 (*M0)[16]);
-   #endif
+#endif
 #endif
 
 
@@ -101046,13 +101685,13 @@ static void pcibiossetup(SharkSslAesGcmCtx *o)
    }
    #endif
    #if SHARKSSL_X86_GCM_RUNTIME_DISPATCH
-      #if SHARKSSL_X86_GCM_VAES_DISPATCH
+   #if SHARKSSL_X86_GCM_VAES_DISPATCH
    if (sharkssl_gcm_vaesAvailable())
    {
       sharkssl_gcm_prepare64M0(o->M0);
    }
    else
-      #endif
+   #endif
    {
       sharkssl_gcm_prepare32M0(o->M0);
    }
@@ -101107,7 +101746,7 @@ void SharkSslAesGcmCtx_authBlocks(SharkSslAesGcmCtx *o, U8 hash[16], const U8 *i
 {
    U8 i;
 
-   baAssert((length & 15u) == 0u);
+   baAssert((length & 15) == 0);
    while (length)
    {
       for (i = 0; i < 16; ++i)
@@ -101125,7 +101764,7 @@ void SharkSslAesGcmCtx_authBlocks(SharkSslAesGcmCtx *o, U8 hash[16], const U8 *i
 
 void SharkSslAesGcmCtx_cryptBlocks(SharkSslAesGcmCtx *o, U8 counter[16], U8 hash[16], const U8 *input, U8 *output, U32 length, SharkSslAesCtx_Type type)
 {
-   baAssert((length & 15u) == 0u);
+   baAssert((length & 15) == 0);
    #if SHARKSSL_AES_GCM_ASM_CT
    #if SHARKSSL_GCM_RUNTIME_DISPATCH
    if (SHARKSSL_GCM_ASM())
@@ -101299,30 +101938,50 @@ static int sharkssl_esp32s3_gcm_process(SharkSslAesGcmCtx *ctx,
    U8 i;
 
    if ((len < 256) || (ctx->super.s3KeyLen != 16 && ctx->super.s3KeyLen != 32))
+   {
       return 1;
-   if (auth && authlen) sharkssl_esp32s3_gcm_auth(ctx, hash, auth, authlen);
-   if (_XzY0x90) sharkssl_esp32s3_gcm_auth(ctx, hash, input, len);
+   }
+   if (auth && authlen)
+   {
+      sharkssl_esp32s3_gcm_auth(ctx, hash, auth, authlen);
+   }
+   if (_XzY0x90)
+   {
+      sharkssl_esp32s3_gcm_auth(ctx, hash, input, len);
+   }
    rc = sharkssl_esp32s3_aes_gcm_ctr(&ctx->super, nonce, input, output, len);
-   if (rc) goto iommucreate;
-   if (!_XzY0x90) sharkssl_esp32s3_gcm_auth(ctx, hash, output, len);
+   if (rc)
+   {
+      goto s3_gcm_cleanup;
+   }
+   if (!_XzY0x90)
+   {
+      sharkssl_esp32s3_gcm_auth(ctx, hash, output, len);
+   }
    inputlevel(((U32)authlen << 3), block, 4);
    inputlevel((len << 3), block, 12);
    SharkSslAesGcmCtx_authBlocks(ctx, hash, block, 16);
    memcpy(j0, nonce, 12);
    inputlevel(1, j0, 12);
    SharkSslAesGcmCtx_encryptBlock(ctx, j0, expected);
-   for (i = 0; i < 16; ++i) expected[i] ^= hash[i];
+   for (i = 0; i < 16; ++i)
+   {
+      expected[i] ^= hash[i];
+   }
    if (_XzY0x90)
    {
       rc = sharkssl_kmemcmp(expected, tag, 16) ? -1 : 0;
-      if (rc) memset(output, 0, len);
+      if (rc)
+      {
+         memset(output, 0, len);
+      }
    }
    else
    {
       memcpy(tag, expected, 16);
       rc = 0;
    }
-iommucreate:
+   s3_gcm_cleanup:
    sharkssl_clear(hash, (U32)sizeof(hash));
    sharkssl_clear(block, (U32)sizeof(block));
    sharkssl_clear(j0, (U32)sizeof(j0));
@@ -101619,6 +102278,7 @@ SHARKSSL_API int SharkSslAesCcmCtx_decrypt(SharkSslAesCcmCtx *ctx,
 #define MLK_PRODUCT_ASM (SHARKSSL_OPTIMIZED_MLKEM_ASM && SHARKSSL_PQC_HAS_PRODUCT)
 #define MLK_NTT_ASM (SHARKSSL_OPTIMIZED_MLKEM_ASM && SHARKSSL_PQC_HAS_NTT)
 #define MLK_INVNTT_ASM (SHARKSSL_OPTIMIZED_MLKEM_ASM && SHARKSSL_PQC_HAS_INVNTT)
+#include <stdint.h>
 #include <string.h>
 #if SHARKSSL_MLKEM_M4_ASM
 
@@ -101628,25 +102288,25 @@ SHARKSSL_API int SharkSslAesCcmCtx_decrypt(SharkSslAesCcmCtx *ctx,
 #define SHARKSSL_MLKEM_M4_H
 #if SHARKSSL_MLKEM_M4_ASM
 #if defined(__ICCARM__)
-#if !__LITTLE_ENDIAN__ || !((__CORE__ == __ARM7EM__) || (__ARM_FEATURE_DSP && ((__ARM_ARCH_PROFILE == '\115') || ((__ARM_ARCH_PROFILE == '\101') && !defined(__aarch64__)))))
+#if (!__LITTLE_ENDIAN__) || !((__CORE__ == __ARM7EM__) || (__ARM_FEATURE_DSP && ((__ARM_ARCH_PROFILE == '\115') || ((__ARM_ARCH_PROFILE == '\101') && !defined(__aarch64__)))))
 #error SHARKSSL_MLKEM_M4_ASM requires little-endian Thumb-2 DSP
 #endif
-#elif !defined(__ARM_ARCH_ISA_THUMB) || (__ARM_ARCH_ISA_THUMB != 2) || ((__ARM_ARCH_PROFILE != '\115') && (__ARM_ARCH_PROFILE != '\101')) || !__ARM_FEATURE_DSP || defined(__ARMEB__)
+#elif !defined(__ARM_ARCH_ISA_THUMB) || (__ARM_ARCH_ISA_THUMB != 2) || ((__ARM_ARCH_PROFILE != '\115') && (__ARM_ARCH_PROFILE != '\101')) || (!__ARM_FEATURE_DSP) || defined(__ARMEB__)
 #error SHARKSSL_MLKEM_M4_ASM requires little-endian Thumb-2 DSP
 #endif
 #endif
 
 #include <stddef.h>
-#include <stdint.h>
+#include "TargConfig.h"
 #ifdef __cplusplus
 extern "\103" {
 #endif
 
-void sharkssl_keccak_m4_permute(uint64_t state[25]);
-void sharkssl_mlkem768_m4_NTT(uint16_t *_XzY0xA1);
-void sharkssl_mlkem768_m4_inverseNTT(uint16_t *_XzY0xA1);
-void sharkssl_mlkem768_m4_multiply(uint16_t *out, const uint16_t *a, const uint16_t *b);
-void sharkssl_mlkem768_m4_accumulate(uint16_t *sum, const uint16_t *a, const uint16_t *b);
+void sharkssl_keccak_m4_permute(U64 state[25]);
+void sharkssl_mlkem768_m4_NTT(U16 *_XzY0xA1);
+void sharkssl_mlkem768_m4_inverseNTT(U16 *_XzY0xA1);
+void sharkssl_mlkem768_m4_multiply(U16 *out, const U16 *a, const U16 *b);
+void sharkssl_mlkem768_m4_accumulate(U16 *sum, const U16 *a, const U16 *b);
 
 void sharkssl_m4_clearAligned(void *object, size_t bytes);
 
@@ -101668,12 +102328,13 @@ void sharkssl_m4_clearAligned(void *object, size_t bytes);
 #define SHARKSSL_MLKEM_X86_64 0
 #endif  
 #define SHARKSSL_MLKEM_X86 (SHARKSSL_MLKEM_X86_32 || SHARKSSL_MLKEM_X86_64)
+#define MLK_AVX2 (MLK_PRODUCT_ASM && SHARKSSL_MLKEM_X86_64)
 
 #if (SHARKSSL_MLKEM_X86 || SHARKSSL_KECCAK_FAST_C)
 
 #if (SHARKSSL_USE_MLKEM && SHARKSSL_MLKEM_X86)
-void sharkssl_mlkem_seedXof(SharkSslKeccak *o, const uint8_t *seed, uint16_t write64uint8, unsigned _XzY0xBB, uint16_t rate);
-const uint8_t *sharkssl_mlkem_readXofBlock(SharkSslKeccak *o);
+void sharkssl_mlkem_seedXof(SharkSslKeccak *o, const U8 *seed, U16 write64uint8, unsigned _XzY0xBB, U16 rate);
+const U8 *sharkssl_mlkem_readXofBlock(SharkSslKeccak *o);
 #endif  
 
 
@@ -101706,52 +102367,52 @@ enum
 
 #if MLK_KECCAK_NEON32
 
-extern void sharkssl_arm32_keccak(uint64_t state[25]);
+extern void sharkssl_arm32_keccak(U64 state[25]);
 #define _XzY0x84(o) sharkssl_arm32_keccak((o)->state)
 
 #elif MLK_KECCAK_PLANES
 
-extern void sharkssl_keccak_m4_permute_interleaved(uint64_t state[25]);
+extern void sharkssl_keccak_m4_permute_interleaved(U64 state[25]);
 #define _XzY0x84(o) sharkssl_keccak_m4_permute_interleaved((o)->state)
 
 
 
-static uint32_t _XzY0xE9(uint32_t x, uint32_t mask, unsigned gpiolibfbank)
+static U32 _XzY0xE9(U32 x, U32 mask, unsigned gpiolibfbank)
 {
-   uint32_t t = (x ^ (x >> gpiolibfbank)) & mask;
+   U32 t = (x ^ (x >> gpiolibfbank)) & mask;
    return x ^ t ^ (t << gpiolibfbank);
 }
 
 
 
-static uint64_t _XzY0xEA(uint32_t lo, uint32_t hi)
+static U64 _XzY0xEA(U32 lo, U32 hi)
 {
-   lo = _XzY0xE9(lo, 0x22222222U, 1);
-   lo = _XzY0xE9(lo, 0x0c0c0c0cU, 2);
-   lo = _XzY0xE9(lo, 0x00f000f0U, 4);
-   lo = _XzY0xE9(lo, 0x0000ff00U, 8);
-   hi = _XzY0xE9(hi, 0x22222222U, 1);
-   hi = _XzY0xE9(hi, 0x0c0c0c0cU, 2);
-   hi = _XzY0xE9(hi, 0x00f000f0U, 4);
-   hi = _XzY0xE9(hi, 0x0000ff00U, 8);
-   return (uint64_t)((lo & 0xffffU) | (hi << 16)) | ((uint64_t)((hi & 0xffff0000U) | (lo >> 16)) << 32);
+   lo = _XzY0xE9(lo, 0x22222222, 1);
+   lo = _XzY0xE9(lo, 0x0c0c0c0c, 2);
+   lo = _XzY0xE9(lo, 0x00f000f0, 4);
+   lo = _XzY0xE9(lo, 0x0000ff00, 8);
+   hi = _XzY0xE9(hi, 0x22222222, 1);
+   hi = _XzY0xE9(hi, 0x0c0c0c0c, 2);
+   hi = _XzY0xE9(hi, 0x00f000f0, 4);
+   hi = _XzY0xE9(hi, 0x0000ff00, 8);
+   return (U64)((lo & 0xffff) | (hi << 16)) | ((U64)((hi & 0xffff0000) | (lo >> 16)) << 32);
 }
 
 
 
-static uint64_t _XzY0xE8(uint64_t planes)
+static U64 _XzY0xE8(U64 planes)
 {
-   uint32_t even = (uint32_t)planes, odd = (uint32_t)(planes >> 32);
-   uint32_t lo = (even & 0xffffU) | (odd << 16), hi = (even >> 16) | (odd & 0xffff0000U);
-   lo = _XzY0xE9(lo, 0x0000ff00U, 8);
-   lo = _XzY0xE9(lo, 0x00f000f0U, 4);
-   lo = _XzY0xE9(lo, 0x0c0c0c0cU, 2);
-   lo = _XzY0xE9(lo, 0x22222222U, 1);
-   hi = _XzY0xE9(hi, 0x0000ff00U, 8);
-   hi = _XzY0xE9(hi, 0x00f000f0U, 4);
-   hi = _XzY0xE9(hi, 0x0c0c0c0cU, 2);
-   hi = _XzY0xE9(hi, 0x22222222U, 1);
-   return (uint64_t)lo | ((uint64_t)hi << 32);
+   U32 even = (U32)planes, odd = (U32)(planes >> 32);
+   U32 lo = (even & 0xffff) | (odd << 16), hi = (even >> 16) | (odd & 0xffff0000);
+   lo = _XzY0xE9(lo, 0x0000ff00, 8);
+   lo = _XzY0xE9(lo, 0x00f000f0, 4);
+   lo = _XzY0xE9(lo, 0x0c0c0c0c, 2);
+   lo = _XzY0xE9(lo, 0x22222222, 1);
+   hi = _XzY0xE9(hi, 0x0000ff00, 8);
+   hi = _XzY0xE9(hi, 0x00f000f0, 4);
+   hi = _XzY0xE9(hi, 0x0c0c0c0c, 2);
+   hi = _XzY0xE9(hi, 0x22222222, 1);
+   return (U64)lo | ((U64)hi << 32);
 }
 
 #elif (SHARKSSL_MLKEM_M4_ASM && (!defined(__ICCARM__)))
@@ -101760,22 +102421,22 @@ static uint64_t _XzY0xE8(uint64_t planes)
 
 #if (SHARKSSL_MLKEM_X86_32 && (!SHARKSSL_KECCAK_FAST_C) && (!MLK_KECCAK_ASM))
 
-#define KECCAK_ODD_RC(v,p) (((uint32_t)((UINT64_C(v) >> (p)) & 1)) << ((p)/2))
-#define KECCAK_RC(v) { (uint32_t)(UINT64_C(v)&1), KECCAK_ODD_RC(v,1)|KECCAK_ODD_RC(v,3)|KECCAK_ODD_RC(v,7)|KECCAK_ODD_RC(v,15)|KECCAK_ODD_RC(v,31)|KECCAK_ODD_RC(v,63) }
-static const uint32_t sharkssl_keccak_round_constants[SHARKSSL_KECCAK_ROUNDS][2] =
+#define KECCAK_ODD_RC(v,p) (((U32)((UINT64_C(v) >> (p)) & 1)) << ((p)/2))
+#define KECCAK_RC(v) { (U32)(UINT64_C(v)&1), KECCAK_ODD_RC(v,1)|KECCAK_ODD_RC(v,3)|KECCAK_ODD_RC(v,7)|KECCAK_ODD_RC(v,15)|KECCAK_ODD_RC(v,31)|KECCAK_ODD_RC(v,63) }
+static const U32 sharkssl_keccak_round_constants[SHARKSSL_KECCAK_ROUNDS][2] =
 #else
 #define KECCAK_RC(v) UINT64_C(v)
-static const uint64_t sharkssl_keccak_round_constants[SHARKSSL_KECCAK_ROUNDS] =
+static const U64 sharkssl_keccak_round_constants[SHARKSSL_KECCAK_ROUNDS] =
 #endif  
 {
-#include "crypto/SharkSslKeccakIota.inc"
+   #include "crypto/SharkSslKeccakIota.inc"
 };
 #undef KECCAK_RC
 #undef KECCAK_ODD_RC
 
 #if MLK_KECCAK_ASM
 
-extern void sharkssl_keccak_f1600(uint64_t state[25], const uint64_t rc[24]);
+extern void sharkssl_keccak_f1600(U64 state[25], const U64 rc[24]);
 #define _XzY0x84(o) sharkssl_keccak_f1600((o)->state, sharkssl_keccak_round_constants)
 #else
 #if (SHARKSSL_MLKEM_X86 || SHARKSSL_KECCAK_FAST_C)
@@ -101794,15 +102455,15 @@ extern void sharkssl_keccak_f1600(uint64_t state[25], const uint64_t rc[24]);
 
 
 
-static inline uint64_t sharkssl_keccak_rotl64(uint64_t _XzY0x2F4, unsigned bits)
+static inline U64 sharkssl_keccak_rotl64(U64 _XzY0x2F4, unsigned bits)
 {
    return (_XzY0x2F4 << bits) | (_XzY0x2F4 >> ((64-bits) & 63));
 }
 
-#define KECCAK_LANE(r,c,n) sharkssl_keccak_rotl64(input[5*(c)+(((c)+3*(r))%5)] ^ delta[((c)+3*(r))%5], n)
+#define KECCAK_LANE(r,c,n) sharkssl_keccak_rotl64(input[5*(c)+(((c)+3*(r))%5)] ^ loadercontext[((c)+3*(r))%5], n)
 #define KECCAK_ROW(r,n0,n1,n2,n3,n4) do { \
-   const uint64_t b0 = KECCAK_LANE(r,0,n0), b1 = KECCAK_LANE(r,1,n1), b2 = KECCAK_LANE(r,2,n2); \
-   const uint64_t b3 = KECCAK_LANE(r,3,n3), b4 = KECCAK_LANE(r,4,n4); \
+   const U64 b0 = KECCAK_LANE(r,0,n0), b1 = KECCAK_LANE(r,1,n1), b2 = KECCAK_LANE(r,2,n2); \
+   const U64 b3 = KECCAK_LANE(r,3,n3), b4 = KECCAK_LANE(r,4,n4); \
    KECCAK_STORE(r,0,b0 ^ (~b1 & b2)); \
    KECCAK_STORE(r,1,b1 ^ (~b2 & b3)); \
    KECCAK_STORE(r,2,b2 ^ (~b3 & b4)); \
@@ -101813,37 +102474,37 @@ static inline uint64_t sharkssl_keccak_rotl64(uint64_t _XzY0x2F4, unsigned bits)
 
 
 #define KECCAK_STORE(r,c,_XzY0x2F4) do { \
-   const uint64_t _XzY0x2B2 = (_XzY0x2F4) ^ (((r)==0 && (c)==0) ? rc : 0); \
+   const U64 _XzY0x2B2 = (_XzY0x2F4) ^ (((r)==0 && (c)==0) ? rc : 0); \
    output[5*(r)+(c)] = _XzY0x2B2; \
-   parity[c] = (((r)==0) ? 0 : parity[c]) ^ _XzY0x2B2; \
+   gpioliblatch[c] = (((r)==0) ? 0 : gpioliblatch[c]) ^ _XzY0x2B2; \
 } while (0)
 
 
 static void _XzY0x84(SharkSslKeccak *o)
 {
-   uint64_t bank[25], parity[5], delta[5];
-   uint64_t *input = o->state, *output = bank, *_XzY0x173;
+   U64 dm9k0resource[25], gpioliblatch[5], loadercontext[5];
+   U64 *input = o->state, *output = dm9k0resource, *_XzY0x173;
    unsigned _XzY0x6B, x;
 
    for (x = 0; x < 5; ++x)
    {
-      parity[x] = input[x] ^ input[x+5] ^ input[x+10] ^ input[x+15] ^ input[x+20];
+      gpioliblatch[x] = input[x] ^ input[x+5] ^ input[x+10] ^ input[x+15] ^ input[x+20];
    }
    for (_XzY0x6B = 0; _XzY0x6B < SHARKSSL_KECCAK_ROUNDS; ++_XzY0x6B)
    {
-      const uint64_t rc = sharkssl_keccak_round_constants[_XzY0x6B];
+      const U64 rc = sharkssl_keccak_round_constants[_XzY0x6B];
       for (x = 0; x < 5; ++x)
       {
-         delta[x] = parity[(x+4)%5] ^ sharkssl_keccak_rotl64(parity[(x+1)%5], 1);
+         loadercontext[x] = gpioliblatch[(x+4)%5] ^ sharkssl_keccak_rotl64(gpioliblatch[(x+1)%5], 1);
       }
       KECCAK_ROWS();
       _XzY0x173 = input;
       input = output;
       output = _XzY0x173;
    }
-   sharkssl_mlkem_wipe(bank, sizeof(bank));
-   sharkssl_mlkem_wipe(parity, sizeof(parity));
-   sharkssl_mlkem_wipe(delta, sizeof(delta));
+   sharkssl_mlkem_wipe(dm9k0resource, sizeof(dm9k0resource));
+   sharkssl_mlkem_wipe(gpioliblatch, sizeof(gpioliblatch));
+   sharkssl_mlkem_wipe(loadercontext, sizeof(loadercontext));
 }
 #undef KECCAK_STORE
 #undef KECCAK_ROW
@@ -101852,7 +102513,7 @@ static void _XzY0x84(SharkSslKeccak *o)
 
 
 
-static inline uint32_t sharkssl_keccak_compact(uint32_t _XzY0x2F4)
+static inline U32 sharkssl_keccak_compact(U32 _XzY0x2F4)
 {
    _XzY0x2F4 &= 0x55555555;
    _XzY0x2F4 = (_XzY0x2F4 | (_XzY0x2F4 >> 1)) & 0x33333333;
@@ -101862,7 +102523,7 @@ static inline uint32_t sharkssl_keccak_compact(uint32_t _XzY0x2F4)
 }
 
 
-static inline uint32_t sharkssl_keccak_expand(uint32_t _XzY0x2F4)
+static inline U32 sharkssl_keccak_expand(U32 _XzY0x2F4)
 {
    _XzY0x2F4 &= 0xffff;
    _XzY0x2F4 = (_XzY0x2F4 | (_XzY0x2F4 << 8)) & 0x00ff00ff;
@@ -101872,7 +102533,7 @@ static inline uint32_t sharkssl_keccak_expand(uint32_t _XzY0x2F4)
 }
 
 
-static inline uint32_t sharkssl_keccak_rotl32(uint32_t _XzY0x2F4, unsigned bits)
+static inline U32 sharkssl_keccak_rotl32(U32 _XzY0x2F4, unsigned bits)
 {
    return (_XzY0x2F4 << (bits & 31)) | (_XzY0x2F4 >> ((32-bits) & 31));
 }
@@ -101880,11 +102541,11 @@ static inline uint32_t sharkssl_keccak_rotl32(uint32_t _XzY0x2F4, unsigned bits)
 
 
 #define KECCAK_PLANE(r,c,n,h) sharkssl_keccak_rotl32( \
-   input->p[(h)^((n)&1)][5*(c)+(((c)+3*(r))%5)] ^ delta[(h)^((n)&1)][((c)+3*(r))%5], \
+   input->p[(h)^((n)&1)][5*(c)+(((c)+3*(r))%5)] ^ loadercontext[(h)^((n)&1)][((c)+3*(r))%5], \
    ((n)+((h)^((n)&1)))/2)
 #define KECCAK_HALF_ROW(r,n0,n1,n2,n3,n4,h) do { \
-   const uint32_t b0 = KECCAK_PLANE(r,0,n0,h), b1 = KECCAK_PLANE(r,1,n1,h), b2 = KECCAK_PLANE(r,2,n2,h); \
-   const uint32_t b3 = KECCAK_PLANE(r,3,n3,h), b4 = KECCAK_PLANE(r,4,n4,h); \
+   const U32 b0 = KECCAK_PLANE(r,0,n0,h), b1 = KECCAK_PLANE(r,1,n1,h), b2 = KECCAK_PLANE(r,2,n2,h); \
+   const U32 b3 = KECCAK_PLANE(r,3,n3,h), b4 = KECCAK_PLANE(r,4,n4,h); \
    output->p[h][5*(r)]   = b0 ^ (~b1 & b2); \
    output->p[h][5*(r)+1] = b1 ^ (~b2 & b3); \
    output->p[h][5*(r)+2] = b2 ^ (~b3 & b4); \
@@ -101898,13 +102559,13 @@ static inline uint32_t sharkssl_keccak_rotl32(uint32_t _XzY0x2F4, unsigned bits)
 
 static void _XzY0x84(SharkSslKeccak *o)
 {
-   struct Planes { uint32_t p[2][25]; } banks[2], *input = &banks[0], *output = &banks[1], *_XzY0x173;
-   uint32_t parity[2][5], delta[2][5];
+   struct Planes { U32 p[2][25]; } banks[2], *input = &banks[0], *output = &banks[1], *_XzY0x173;
+   U32 gpioliblatch[2][5], loadercontext[2][5];
    unsigned _XzY0x6B, x, h;
 
    for (x=0; x<25; ++x)
    {
-      uint32_t lo = (uint32_t)o->state[x], hi = (uint32_t)(o->state[x] >> 32);
+      U32 lo = (U32)o->state[x], hi = (U32)(o->state[x] >> 32);
       input->p[0][x] = sharkssl_keccak_compact(lo) | (sharkssl_keccak_compact(hi) << 16);
       input->p[1][x] = sharkssl_keccak_compact(lo >> 1) | (sharkssl_keccak_compact(hi >> 1) << 16);
    }
@@ -101914,13 +102575,13 @@ static void _XzY0x84(SharkSslKeccak *o)
       {
          for (x=0; x<5; ++x)
          {
-            parity[h][x] = input->p[h][x] ^ input->p[h][x+5] ^ input->p[h][x+10] ^ input->p[h][x+15] ^ input->p[h][x+20];
+            gpioliblatch[h][x] = input->p[h][x] ^ input->p[h][x+5] ^ input->p[h][x+10] ^ input->p[h][x+15] ^ input->p[h][x+20];
          }
       }
       for (x=0; x<5; ++x)
       {
-         delta[0][x] = parity[0][(x+4)%5] ^ sharkssl_keccak_rotl32(parity[1][(x+1)%5],1);
-         delta[1][x] = parity[1][(x+4)%5] ^ parity[0][(x+1)%5];
+         loadercontext[0][x] = gpioliblatch[0][(x+4)%5] ^ sharkssl_keccak_rotl32(gpioliblatch[1][(x+1)%5],1);
+         loadercontext[1][x] = gpioliblatch[1][(x+4)%5] ^ gpioliblatch[0][(x+1)%5];
       }
       KECCAK_ROWS();
       
@@ -101932,14 +102593,14 @@ static void _XzY0x84(SharkSslKeccak *o)
    }
    for (x=0; x<25; ++x)
    {
-      uint32_t even=input->p[0][x], odd=input->p[1][x];
-      uint32_t checkcontext = sharkssl_keccak_expand(even) | (sharkssl_keccak_expand(odd) << 1);
-      uint32_t timer0start = sharkssl_keccak_expand(even >> 16) | (sharkssl_keccak_expand(odd >> 16) << 1);
-      o->state[x] = checkcontext | ((uint64_t)timer0start << 32);
+      U32 even=input->p[0][x], odd=input->p[1][x];
+      U32 checkcontext = sharkssl_keccak_expand(even) | (sharkssl_keccak_expand(odd) << 1);
+      U32 high = sharkssl_keccak_expand(even >> 16) | (sharkssl_keccak_expand(odd >> 16) << 1);
+      o->state[x] = checkcontext | ((U64)high << 32);
    }
    sharkssl_mlkem_wipe(banks, sizeof(banks));
-   sharkssl_mlkem_wipe(parity, sizeof(parity));
-   sharkssl_mlkem_wipe(delta, sizeof(delta));
+   sharkssl_mlkem_wipe(gpioliblatch, sizeof(gpioliblatch));
+   sharkssl_mlkem_wipe(loadercontext, sizeof(loadercontext));
 }
 #undef KECCAK_HALF_ROW
 #undef KECCAK_ROW
@@ -101949,7 +102610,7 @@ static void _XzY0x84(SharkSslKeccak *o)
 
 typedef struct SharkSslKeccakPair
 {
-   uint32_t lo, hi;
+   U32 lo, hi;
 } SharkSslKeccakPair;
 
 
@@ -101999,7 +102660,7 @@ static inline SharkSslKeccakPair sharkssl_keccak_pairRot(SharkSslKeccakPair a, u
 
 
 #define KECCAK_LANE(r,c,n) sharkssl_keccak_pairRot( \
-   sharkssl_keccak_pairXor(input[5*(c)+(((c)+3*(r))%5)], delta[((c)+3*(r))%5]), n)
+   sharkssl_keccak_pairXor(input[5*(c)+(((c)+3*(r))%5)], loadercontext[((c)+3*(r))%5]), n)
 #define KECCAK_ROW(r,n0,n1,n2,n3,n4) do { \
    SharkSslKeccakPair b0 = KECCAK_LANE(r,0,n0), b1 = KECCAK_LANE(r,1,n1); \
    SharkSslKeccakPair b2 = KECCAK_LANE(r,2,n2), b3 = KECCAK_LANE(r,3,n3); \
@@ -102014,44 +102675,44 @@ static inline SharkSslKeccakPair sharkssl_keccak_pairRot(SharkSslKeccakPair a, u
 
 static void _XzY0x84(SharkSslKeccak *o)
 {
-   SharkSslKeccakPair banks[2][25], parity[5], delta[5];
+   SharkSslKeccakPair banks[2][25], gpioliblatch[5], loadercontext[5];
    SharkSslKeccakPair *input = banks[0], *output = banks[1], *_XzY0x173;
    unsigned _XzY0x6B, x, y;
 
    for (x = 0; x < 25; ++x)
    {
-      input[x].lo = (uint32_t)o->state[x];
-      input[x].hi = (uint32_t)(o->state[x] >> 32);
+      input[x].lo = (U32)o->state[x];
+      input[x].hi = (U32)(o->state[x] >> 32);
    }
    for (_XzY0x6B = 0; _XzY0x6B < SHARKSSL_KECCAK_ROUNDS; ++_XzY0x6B)
    {
       for (x = 0; x < 5; ++x)
       {
-         parity[x].lo = 0;
-         parity[x].hi = 0;
+         gpioliblatch[x].lo = 0;
+         gpioliblatch[x].hi = 0;
          for (y = 0; y < 5; ++y)
          {
-            parity[x] = sharkssl_keccak_pairXor(parity[x], input[5*y+x]);
+            gpioliblatch[x] = sharkssl_keccak_pairXor(gpioliblatch[x], input[5*y+x]);
          }
       }
       for (x = 0; x < 5; ++x)
       {
-         delta[x] = sharkssl_keccak_pairXor(parity[(x+4)%5], sharkssl_keccak_pairRot(parity[(x+1)%5], 1));
+         loadercontext[x] = sharkssl_keccak_pairXor(gpioliblatch[(x+4)%5], sharkssl_keccak_pairRot(gpioliblatch[(x+1)%5], 1));
       }
       KECCAK_ROWS();
-      output[0].lo ^= (uint32_t)sharkssl_keccak_round_constants[_XzY0x6B];
-      output[0].hi ^= (uint32_t)(sharkssl_keccak_round_constants[_XzY0x6B] >> 32);
+      output[0].lo ^= (U32)sharkssl_keccak_round_constants[_XzY0x6B];
+      output[0].hi ^= (U32)(sharkssl_keccak_round_constants[_XzY0x6B] >> 32);
       _XzY0x173 = input;
       input = output;
       output = _XzY0x173;
    }
    for (x = 0; x < 25; ++x)
    {
-      o->state[x] = (uint64_t)input[x].lo | ((uint64_t)input[x].hi << 32);
+      o->state[x] = (U64)input[x].lo | ((U64)input[x].hi << 32);
    }
    sharkssl_mlkem_wipe(banks, sizeof(banks));
-   sharkssl_mlkem_wipe(parity, sizeof(parity));
-   sharkssl_mlkem_wipe(delta, sizeof(delta));
+   sharkssl_mlkem_wipe(gpioliblatch, sizeof(gpioliblatch));
+   sharkssl_mlkem_wipe(loadercontext, sizeof(loadercontext));
 }
 #undef KECCAK_ROW
 #undef KECCAK_LANE
@@ -102062,45 +102723,45 @@ static void _XzY0x84(SharkSslKeccak *o)
 
 static void _XzY0x84(SharkSslKeccak *o)
 {
-   uint64_t lanes[SHARKSSL_KECCAK_SIDE];
-   uint64_t _XzY0x3D7, ntosd2devices;
-   volatile uint64_t *_XzY0x1FB;
-   uint8_t _XzY0x6B, x, row;
+   U64 flushthread[SHARKSSL_KECCAK_SIDE];
+   U64 _XzY0x3D7, ntosd2devices;
+   volatile U64 *_XzY0x1FB;
+   U8 _XzY0x6B, x, row;
 
    for (_XzY0x6B = 0; _XzY0x6B < SHARKSSL_KECCAK_ROUNDS; ++_XzY0x6B)
    {
       
-      lanes[0] = o->state[0] ^ o->state[5] ^ o->state[10] ^ o->state[15] ^ o->state[20];
-      lanes[1] = o->state[1] ^ o->state[6] ^ o->state[11] ^ o->state[16] ^ o->state[21];
-      lanes[2] = o->state[2] ^ o->state[7] ^ o->state[12] ^ o->state[17] ^ o->state[22];
-      lanes[3] = o->state[3] ^ o->state[8] ^ o->state[13] ^ o->state[18] ^ o->state[23];
-      lanes[4] = o->state[4] ^ o->state[9] ^ o->state[14] ^ o->state[19] ^ o->state[24];
+      flushthread[0] = o->state[0] ^ o->state[5] ^ o->state[10] ^ o->state[15] ^ o->state[20];
+      flushthread[1] = o->state[1] ^ o->state[6] ^ o->state[11] ^ o->state[16] ^ o->state[21];
+      flushthread[2] = o->state[2] ^ o->state[7] ^ o->state[12] ^ o->state[17] ^ o->state[22];
+      flushthread[3] = o->state[3] ^ o->state[8] ^ o->state[13] ^ o->state[18] ^ o->state[23];
+      flushthread[4] = o->state[4] ^ o->state[9] ^ o->state[14] ^ o->state[19] ^ o->state[24];
 
-      _XzY0x3D7 = lanes[4] ^ ((lanes[1] << 1) | (lanes[1] >> 63));
+      _XzY0x3D7 = flushthread[4] ^ ((flushthread[1] << 1) | (flushthread[1] >> 63));
       o->state[0] ^= _XzY0x3D7;
       o->state[5] ^= _XzY0x3D7;
       o->state[10] ^= _XzY0x3D7;
       o->state[15] ^= _XzY0x3D7;
       o->state[20] ^= _XzY0x3D7;
-      _XzY0x3D7 = lanes[0] ^ ((lanes[2] << 1) | (lanes[2] >> 63));
+      _XzY0x3D7 = flushthread[0] ^ ((flushthread[2] << 1) | (flushthread[2] >> 63));
       o->state[1] ^= _XzY0x3D7;
       o->state[6] ^= _XzY0x3D7;
       o->state[11] ^= _XzY0x3D7;
       o->state[16] ^= _XzY0x3D7;
       o->state[21] ^= _XzY0x3D7;
-      _XzY0x3D7 = lanes[1] ^ ((lanes[3] << 1) | (lanes[3] >> 63));
+      _XzY0x3D7 = flushthread[1] ^ ((flushthread[3] << 1) | (flushthread[3] >> 63));
       o->state[2] ^= _XzY0x3D7;
       o->state[7] ^= _XzY0x3D7;
       o->state[12] ^= _XzY0x3D7;
       o->state[17] ^= _XzY0x3D7;
       o->state[22] ^= _XzY0x3D7;
-      _XzY0x3D7 = lanes[2] ^ ((lanes[4] << 1) | (lanes[4] >> 63));
+      _XzY0x3D7 = flushthread[2] ^ ((flushthread[4] << 1) | (flushthread[4] >> 63));
       o->state[3] ^= _XzY0x3D7;
       o->state[8] ^= _XzY0x3D7;
       o->state[13] ^= _XzY0x3D7;
       o->state[18] ^= _XzY0x3D7;
       o->state[23] ^= _XzY0x3D7;
-      _XzY0x3D7 = lanes[3] ^ ((lanes[0] << 1) | (lanes[0] >> 63));
+      _XzY0x3D7 = flushthread[3] ^ ((flushthread[0] << 1) | (flushthread[0] >> 63));
       o->state[4] ^= _XzY0x3D7;
       o->state[9] ^= _XzY0x3D7;
       o->state[14] ^= _XzY0x3D7;
@@ -102185,24 +102846,24 @@ static void _XzY0x84(SharkSslKeccak *o)
       
       for (row = 0; row < (SHARKSSL_KECCAK_SIDE * SHARKSSL_KECCAK_SIDE); row += SHARKSSL_KECCAK_SIDE)
       {
-         lanes[0] = o->state[row];
-         lanes[1] = o->state[row + 1];
-         lanes[2] = o->state[row + 2];
-         lanes[3] = o->state[row + 3];
-         lanes[4] = o->state[row + 4];
-         o->state[row] = lanes[0] ^ ((~lanes[1]) & lanes[2]);
-         o->state[row + 1] = lanes[1] ^ ((~lanes[2]) & lanes[3]);
-         o->state[row + 2] = lanes[2] ^ ((~lanes[3]) & lanes[4]);
-         o->state[row + 3] = lanes[3] ^ ((~lanes[4]) & lanes[0]);
-         o->state[row + 4] = lanes[4] ^ ((~lanes[0]) & lanes[1]);
+         flushthread[0] = o->state[row];
+         flushthread[1] = o->state[row + 1];
+         flushthread[2] = o->state[row + 2];
+         flushthread[3] = o->state[row + 3];
+         flushthread[4] = o->state[row + 4];
+         o->state[row] = flushthread[0] ^ ((~flushthread[1]) & flushthread[2]);
+         o->state[row + 1] = flushthread[1] ^ ((~flushthread[2]) & flushthread[3]);
+         o->state[row + 2] = flushthread[2] ^ ((~flushthread[3]) & flushthread[4]);
+         o->state[row + 3] = flushthread[3] ^ ((~flushthread[4]) & flushthread[0]);
+         o->state[row + 4] = flushthread[4] ^ ((~flushthread[0]) & flushthread[1]);
       }
 
       
       o->state[0] ^= sharkssl_keccak_round_constants[_XzY0x6B];
    }
 
-   _XzY0x1FB = lanes;
-   for (x = 0; x < (sizeof(lanes) / sizeof(lanes[0])); ++x)
+   _XzY0x1FB = flushthread;
+   for (x = 0; x < (sizeof(flushthread) / sizeof(flushthread[0])); ++x)
    {
       _XzY0x1FB[x] = 0;
    }
@@ -102220,12 +102881,12 @@ static void _XzY0x84(SharkSslKeccak *o)
 #if (SHARKSSL_USE_MLKEM && SHARKSSL_MLKEM_X86)
 
 
-void sharkssl_mlkem_seedXof(SharkSslKeccak *o, const uint8_t *seed, uint16_t write64uint8, unsigned _XzY0xBB, uint16_t rate)
+void sharkssl_mlkem_seedXof(SharkSslKeccak *o, const U8 *seed, U16 write64uint8, unsigned _XzY0xBB, U16 rate)
 {
    
    memset(o, 0, sizeof(*o));
    memcpy(o->state, seed, 4 * sizeof(o->state[0]));
-   o->state[4] = write64uint8 | ((uint32_t)SHARKSSL_KECCAK_SUFFIX_SHAKE << (8 * _XzY0xBB));
+   o->state[4] = write64uint8 | ((U32)SHARKSSL_KECCAK_SUFFIX_SHAKE << (8 * _XzY0xBB));
    o->state[rate / sizeof(o->state[0]) - 1] = UINT64_C(1) << 63;
    o->rate = rate;
    o->squeezing = 1;
@@ -102233,10 +102894,10 @@ void sharkssl_mlkem_seedXof(SharkSslKeccak *o, const uint8_t *seed, uint16_t wri
 }
 
 
-const uint8_t *sharkssl_mlkem_readXofBlock(SharkSslKeccak *o)
+const U8 *sharkssl_mlkem_readXofBlock(SharkSslKeccak *o)
 {
    _XzY0x84(o);
-   return (const uint8_t *)o->state;
+   return (const U8 *)o->state;
 }
 #endif  
 
@@ -102246,15 +102907,20 @@ void SharkSslKeccak_init(SharkSslKeccak *o, unsigned rate)
    SharkSslKeccak_clear(o);
    if ((SHARKSSL_KECCAK_RATE_SHAKE128 == rate) || (SHARKSSL_KECCAK_RATE_SHAKE256 == rate) || (SHARKSSL_KECCAK_RATE_SHA3_512 == rate))
    {
-      o->rate = (uint16_t)rate;
+      o->rate = (U16)rate;
    }
 }
 
 
-void SharkSslKeccak_absorb(SharkSslKeccak *o, const uint8_t *data, size_t len)
+void SharkSslKeccak_absorb(SharkSslKeccak *o, const U8 *data, size_t len)
 {
-   uint32_t checkcontext, timer0start;
-   volatile uint32_t *_XzY0x1FB;
+   #if SHARKSSL_MLKEM_X86_64
+   U64 _XzY0x2B2;
+   volatile U64 *_XzY0x1FB;
+   #else
+   U32 checkcontext, high;
+   volatile U32 *_XzY0x1FB;
+   #endif
 
    if ((!o->rate) || (o->squeezing))
    {
@@ -102273,22 +102939,22 @@ void SharkSslKeccak_absorb(SharkSslKeccak *o, const uint8_t *data, size_t len)
       if (SHARKSSL_KECCAK_LANE_BYTES == count)
       {
          cleanupcount(checkcontext, data, 0);
-         cleanupcount(timer0start, data + SHARKSSL_KECCAK_WORD_BYTES, 0);
+         cleanupcount(high, data + SHARKSSL_KECCAK_WORD_BYTES, 0);
       }
       else
       {
-         uint64_t value = 0;
+         U64 value = 0;
          size_t i;
          for (i = 0; i < count; ++i)
          {
-            value |= ((uint64_t)data[i]) << (gpiolibfbank + i * SHARKSSL_KECCAK_BYTE_BITS);
+            value |= ((U64)data[i]) << (gpiolibfbank + i * SHARKSSL_KECCAK_BYTE_BITS);
          }
-         checkcontext = (uint32_t)value;
-         timer0start = (uint32_t)(value >> SHARKSSL_KECCAK_WORD_BITS);
+         checkcontext = (U32)value;
+         high = (U32)(value >> SHARKSSL_KECCAK_WORD_BITS);
       }
-      o->state[o->pos / SHARKSSL_KECCAK_LANE_BYTES] ^= _XzY0xEA(checkcontext, timer0start);
+      o->state[o->pos / SHARKSSL_KECCAK_LANE_BYTES] ^= _XzY0xEA(checkcontext, high);
       data += count;
-      o->pos += (uint16_t)count;
+      o->pos += (U16)count;
       len -= count;
       if (o->pos == o->rate)
       {
@@ -102301,17 +102967,35 @@ void SharkSslKeccak_absorb(SharkSslKeccak *o, const uint8_t *data, size_t len)
    {
       if ((0 == (o->pos % SHARKSSL_KECCAK_LANE_BYTES)) && (len >= SHARKSSL_KECCAK_LANE_BYTES))
       {
+         #if SHARKSSL_MLKEM_X86_64
+         
+         U64 *state = o->state + o->pos / sizeof(U64);
+         size_t i, flushthread = (o->rate - o->pos) / sizeof(U64);
+         if (flushthread > len / sizeof(U64))
+         {
+            flushthread = len / sizeof(U64);
+         }
+         for (i = 0; i < flushthread; ++i)
+         {
+            memcpy(&_XzY0x2B2, data, sizeof(_XzY0x2B2));
+            state[i] ^= _XzY0x2B2;
+            data += sizeof(_XzY0x2B2);
+         }
+         o->pos += (U16)(flushthread * sizeof(U64));
+         len -= flushthread * sizeof(U64);
+         #else
          
          cleanupcount(checkcontext, data, 0);
-         cleanupcount(timer0start, data + SHARKSSL_KECCAK_WORD_BYTES, 0);
-         o->state[o->pos / SHARKSSL_KECCAK_LANE_BYTES] ^= (uint64_t)checkcontext | ((uint64_t)timer0start << SHARKSSL_KECCAK_WORD_BITS);
+         cleanupcount(high, data + SHARKSSL_KECCAK_WORD_BYTES, 0);
+         o->state[o->pos / SHARKSSL_KECCAK_LANE_BYTES] ^= (U64)checkcontext | ((U64)high << SHARKSSL_KECCAK_WORD_BITS);
          data += SHARKSSL_KECCAK_LANE_BYTES;
          o->pos += SHARKSSL_KECCAK_LANE_BYTES;
          len -= SHARKSSL_KECCAK_LANE_BYTES;
+         #endif  
       }
       else
       {
-         o->state[o->pos / SHARKSSL_KECCAK_LANE_BYTES] ^= ((uint64_t)*data++) << ((o->pos % SHARKSSL_KECCAK_LANE_BYTES) * SHARKSSL_KECCAK_BYTE_BITS);
+         o->state[o->pos / SHARKSSL_KECCAK_LANE_BYTES] ^= ((U64)*data++) << ((o->pos % SHARKSSL_KECCAK_LANE_BYTES) * SHARKSSL_KECCAK_BYTE_BITS);
          ++o->pos;
          --len;
       }
@@ -102323,14 +103007,19 @@ void SharkSslKeccak_absorb(SharkSslKeccak *o, const uint8_t *data, size_t len)
    }
    #endif  
 
+   #if SHARKSSL_MLKEM_X86_64
+   _XzY0x1FB = &_XzY0x2B2;
+   *_XzY0x1FB = 0;
+   #else
    _XzY0x1FB = &checkcontext;
    *_XzY0x1FB = 0;
-   _XzY0x1FB = &timer0start;
+   _XzY0x1FB = &high;
    *_XzY0x1FB = 0;
+   #endif  
 }
 
 
-void SharkSslKeccak_finalize(SharkSslKeccak *o, uint8_t suffix)
+void SharkSslKeccak_finalize(SharkSslKeccak *o, U8 suffix)
 {
    if ((!o->rate) || (o->squeezing))
    {
@@ -102344,14 +103033,14 @@ void SharkSslKeccak_finalize(SharkSslKeccak *o, uint8_t suffix)
    
    #if MLK_KECCAK_PLANES
    {
-      uint64_t value = ((uint64_t)suffix) << ((o->pos % SHARKSSL_KECCAK_LANE_BYTES) * SHARKSSL_KECCAK_BYTE_BITS);
-      o->state[o->pos / SHARKSSL_KECCAK_LANE_BYTES] ^= _XzY0xEA((uint32_t)value, (uint32_t)(value >> SHARKSSL_KECCAK_WORD_BITS));
+      U64 value = ((U64)suffix) << ((o->pos % SHARKSSL_KECCAK_LANE_BYTES) * SHARKSSL_KECCAK_BYTE_BITS);
+      o->state[o->pos / SHARKSSL_KECCAK_LANE_BYTES] ^= _XzY0xEA((U32)value, (U32)(value >> SHARKSSL_KECCAK_WORD_BITS));
       
       o->state[(o->rate - 1) / SHARKSSL_KECCAK_LANE_BYTES] ^= UINT64_C(1) << 63;
    }
    #else
-   o->state[o->pos / SHARKSSL_KECCAK_LANE_BYTES] ^= ((uint64_t)suffix) << ((o->pos % SHARKSSL_KECCAK_LANE_BYTES) * SHARKSSL_KECCAK_BYTE_BITS);
-   o->state[(o->rate - 1) / SHARKSSL_KECCAK_LANE_BYTES] ^= ((uint64_t)SHARKSSL_KECCAK_FINAL_BIT) << (((o->rate - 1) % SHARKSSL_KECCAK_LANE_BYTES) * SHARKSSL_KECCAK_BYTE_BITS);
+   o->state[o->pos / SHARKSSL_KECCAK_LANE_BYTES] ^= ((U64)suffix) << ((o->pos % SHARKSSL_KECCAK_LANE_BYTES) * SHARKSSL_KECCAK_BYTE_BITS);
+   o->state[(o->rate - 1) / SHARKSSL_KECCAK_LANE_BYTES] ^= ((U64)SHARKSSL_KECCAK_FINAL_BIT) << (((o->rate - 1) % SHARKSSL_KECCAK_LANE_BYTES) * SHARKSSL_KECCAK_BYTE_BITS);
    #endif  
    _XzY0x84(o);
    o->pos = 0;
@@ -102359,7 +103048,7 @@ void SharkSslKeccak_finalize(SharkSslKeccak *o, uint8_t suffix)
 }
 
 
-void SharkSslKeccak_squeeze(SharkSslKeccak *o, uint8_t *out, size_t len)
+void SharkSslKeccak_squeeze(SharkSslKeccak *o, U8 *out, size_t len)
 {
    if ((!o->rate) || (!o->squeezing))
    {
@@ -102375,25 +103064,25 @@ void SharkSslKeccak_squeeze(SharkSslKeccak *o, uint8_t *out, size_t len)
       #if MLK_KECCAK_PLANES
       unsigned gpiolibfbank = (o->pos % SHARKSSL_KECCAK_LANE_BYTES) * SHARKSSL_KECCAK_BYTE_BITS;
       size_t count = SHARKSSL_KECCAK_LANE_BYTES - (o->pos % SHARKSSL_KECCAK_LANE_BYTES);
-      uint64_t value = _XzY0xE8(o->state[o->pos / SHARKSSL_KECCAK_LANE_BYTES]);
+      U64 value = _XzY0xE8(o->state[o->pos / SHARKSSL_KECCAK_LANE_BYTES]);
       if (count > len)
       {
          count = len;
       }
       if (SHARKSSL_KECCAK_LANE_BYTES == count)
       {
-         hsotgpdata((uint32_t)value, out, 0);
-         hsotgpdata((uint32_t)(value >> SHARKSSL_KECCAK_WORD_BITS), out + SHARKSSL_KECCAK_WORD_BYTES, 0);
+         hsotgpdata((U32)value, out, 0);
+         hsotgpdata((U32)(value >> SHARKSSL_KECCAK_WORD_BITS), out + SHARKSSL_KECCAK_WORD_BYTES, 0);
       }
       else
       {
          size_t i;
          for (i = 0; i < count; ++i)
          {
-            out[i] = (uint8_t)(value >> (gpiolibfbank + i * SHARKSSL_KECCAK_BYTE_BITS));
+            out[i] = (U8)(value >> (gpiolibfbank + i * SHARKSSL_KECCAK_BYTE_BITS));
          }
       }
-      o->pos += (uint16_t)count;
+      o->pos += (U16)count;
       out += count;
       len -= count;
       #elif (SHARKSSL_MLKEM_M4_ASM || SHARKSSL_MLKEM_X86)
@@ -102403,22 +103092,22 @@ void SharkSslKeccak_squeeze(SharkSslKeccak *o, uint8_t *out, size_t len)
       {
          count = len;
       }
-      memcpy(out, ((const uint8_t *)o->state) + o->pos, count);
-      o->pos += (uint16_t)count;
+      memcpy(out, ((const U8 *)o->state) + o->pos, count);
+      o->pos += (U16)count;
       out += count;
       len -= count;
       #else
       if ((0 == (o->pos % SHARKSSL_KECCAK_LANE_BYTES)) && (len >= SHARKSSL_KECCAK_LANE_BYTES))
       {
-         hsotgpdata((uint32_t)o->state[o->pos / SHARKSSL_KECCAK_LANE_BYTES], out, 0);
-         hsotgpdata((uint32_t)(o->state[o->pos / SHARKSSL_KECCAK_LANE_BYTES] >> SHARKSSL_KECCAK_WORD_BITS), out + SHARKSSL_KECCAK_WORD_BYTES, 0);
+         hsotgpdata((U32)o->state[o->pos / SHARKSSL_KECCAK_LANE_BYTES], out, 0);
+         hsotgpdata((U32)(o->state[o->pos / SHARKSSL_KECCAK_LANE_BYTES] >> SHARKSSL_KECCAK_WORD_BITS), out + SHARKSSL_KECCAK_WORD_BYTES, 0);
          out += SHARKSSL_KECCAK_LANE_BYTES;
          o->pos += SHARKSSL_KECCAK_LANE_BYTES;
          len -= SHARKSSL_KECCAK_LANE_BYTES;
       }
       else
       {
-         *out++ = (uint8_t)(o->state[o->pos / SHARKSSL_KECCAK_LANE_BYTES] >> ((o->pos % SHARKSSL_KECCAK_LANE_BYTES) * SHARKSSL_KECCAK_BYTE_BITS));
+         *out++ = (U8)(o->state[o->pos / SHARKSSL_KECCAK_LANE_BYTES] >> ((o->pos % SHARKSSL_KECCAK_LANE_BYTES) * SHARKSSL_KECCAK_BYTE_BITS));
          ++o->pos;
          --len;
       }
@@ -102464,17 +103153,47 @@ void SharkSslKeccak_clear(SharkSslKeccak *o)
 
 
  
-#if (!MLK_PRODUCT_ASM)
+#if ((!MLK_PRODUCT_ASM) || MLK_AVX2)
 #if SHARKSSL_MLKEM_X86
-typedef struct { uint16_t value, quotient; } SharkSslMLKEMRoot;
-#define MLK_Z(z) { z, (uint16_t)(((uint32_t)(z) << 16) / MLK_Q) }
+
+
+#ifndef SHARKSSL_MLKEM_ASM_H
+#define SHARKSSL_MLKEM_ASM_H
+
+#include "TargConfig.h"
+
+
+#ifdef __cplusplus
+extern "\103" {
+#endif
+#if defined(__x86_64__) || defined(_M_X64) || defined(__i386__) || defined(_M_IX86)
+typedef struct { U16 value, quotient; } SharkSslMLKEMRoot;
+extern const SharkSslMLKEMRoot sharkssl_mlkem_roots[];
+#else
+extern const U8 sharkssl_mlkem_roots[];
+#endif
+void sharkssl_mlkem_ntt(U16 *_XzY0xA1, const void *roots);
+void sharkssl_mlkem_invntt(U16 *_XzY0xA1, const void *roots);
+void sharkssl_mlkem_mul(U16 *out, const U16 *a, const U16 *b, const void *roots);
+void sharkssl_mlkem_mac(U16 *sum, const U16 *a, const U16 *b, const void *roots);
+#ifdef __cplusplus
+}
+#endif
+#endif
+
+#define MLK_Z(z) { z, (U16)(((U32)(z) << 16) / MLK_Q) }
 
 #else
-typedef uint16_t SharkSslMLKEMRoot;
+typedef U16 SharkSslMLKEMRoot;
 #define MLK_Z(z) z
 #endif  
 
+#if MLK_AVX2
+#define sharkssl_mlkem768_roots sharkssl_mlkem_roots
+const SharkSslMLKEMRoot sharkssl_mlkem_roots[MLK_N / 2] =
+#else
 static const SharkSslMLKEMRoot sharkssl_mlkem768_roots[MLK_N / 2] =
+#endif
 {
    MLK_Z(1), MLK_Z(1729), MLK_Z(2580), MLK_Z(3289), MLK_Z(2642), MLK_Z(630), MLK_Z(1897), MLK_Z(848),
    MLK_Z(1062), MLK_Z(1919), MLK_Z(193), MLK_Z(797), MLK_Z(2786), MLK_Z(3260), MLK_Z(569), MLK_Z(1746),
@@ -102501,78 +103220,83 @@ static const SharkSslMLKEMRoot sharkssl_mlkem768_roots[MLK_N / 2] =
 #ifndef SHARKSSL_MLKEM_ASM_H
 #define SHARKSSL_MLKEM_ASM_H
 
-#include <stdint.h>
+#include "TargConfig.h"
 
 
 #ifdef __cplusplus
 extern "\103" {
 #endif
-extern const unsigned char sharkssl_mlkem_roots[];
-void sharkssl_mlkem_ntt(uint16_t *_XzY0xA1, const void *roots);
-void sharkssl_mlkem_invntt(uint16_t *_XzY0xA1, const void *roots);
-void sharkssl_mlkem_mul(uint16_t *out, const uint16_t *a, const uint16_t *b, const void *roots);
-void sharkssl_mlkem_mac(uint16_t *sum, const uint16_t *a, const uint16_t *b, const void *roots);
+#if defined(__x86_64__) || defined(_M_X64) || defined(__i386__) || defined(_M_IX86)
+typedef struct { U16 value, quotient; } SharkSslMLKEMRoot;
+extern const SharkSslMLKEMRoot sharkssl_mlkem_roots[];
+#else
+extern const U8 sharkssl_mlkem_roots[];
+#endif
+void sharkssl_mlkem_ntt(U16 *_XzY0xA1, const void *roots);
+void sharkssl_mlkem_invntt(U16 *_XzY0xA1, const void *roots);
+void sharkssl_mlkem_mul(U16 *out, const U16 *a, const U16 *b, const void *roots);
+void sharkssl_mlkem_mac(U16 *sum, const U16 *a, const U16 *b, const void *roots);
 #ifdef __cplusplus
 }
 #endif
 #endif
 
-#define sharkssl_mlkem768_roots ((const uint16_t *)(const void *)sharkssl_mlkem_roots)
+#define sharkssl_mlkem768_roots ((const U16 *)(const void *)sharkssl_mlkem_roots)
 
 #endif  
 
 
 
-static uint32_t _XzY0xB1(uint32_t x)
+static U32 _XzY0xB1(U32 x)
 {
    #if SHARKSSL_MLKEM_X86
    return (x / MLK_Q);
    #else
-   uint32_t quotient = (x * MLK_RECIP) >> MLK_RECIP_SHIFT;
-   uint32_t remainder = x - (quotient * MLK_Q);
+   U32 quotient = (x * MLK_RECIP) >> MLK_RECIP_SHIFT;
+   U32 remainder = x - (quotient * MLK_Q);
 
    return (quotient - (remainder >> 31));
    #endif  
 }
 
 
-#if (!MLK_INVNTT_ASM)
+#if ((!MLK_INVNTT_ASM) && (!SHARKSSL_MLKEM_X86))
 
 
-static inline uint16_t sharkssl_mlkem768_reduce(uint32_t x)
+static inline U16 sharkssl_mlkem768_reduce(U32 x)
 {
    x -= ((x * MLK_RECIP) >> MLK_RECIP_SHIFT) * MLK_Q;
-   return (uint16_t)(x + (MLK_Q & (0 - (x >> 31))));
+   return (U16)(x + (MLK_Q & (0 - (x >> 31))));
 }
 #endif  
 
 
 
-static uint16_t _XzY0xB2(uint32_t x)
+static U16 _XzY0xB2(U32 x)
 {
    x -= MLK_Q;
-   return (uint16_t)(x + (MLK_Q & (0 - (x >> 31))));
+   return (U16)(x + (MLK_Q & (0 - (x >> 31))));
 }
 
 
-static uint16_t _XzY0xAD(uint16_t a, uint16_t b)
+static U16 _XzY0xAD(U16 a, U16 b)
 {
-   return _XzY0xB2((uint32_t)a + b);
+   return _XzY0xB2((U32)a + b);
 }
 
 
-static uint16_t _XzY0xB3(uint16_t a, uint16_t b)
+static U16 _XzY0xB3(U16 a, U16 b)
 {
-   return _XzY0xB2((uint32_t)a + MLK_Q - b);
+   return _XzY0xB2((U32)a + MLK_Q - b);
 }
 
 
 #if ((!MLK_INVNTT_ASM) && (!SHARKSSL_MLKEM_X86))
 
 
-static uint16_t _XzY0xB(uint16_t a, uint16_t b)
+static U16 _XzY0xB(U16 a, U16 b)
 {
-   return sharkssl_mlkem768_reduce((uint32_t)a * b);
+   return sharkssl_mlkem768_reduce((U32)a * b);
 }
 #endif  
 
@@ -102582,7 +103306,7 @@ static void _XzY0xB4(void *ptr, size_t len)
    #if (SHARKSSL_MLKEM_X86 || SHARKSSL_KECCAK_FAST_C)
    sharkssl_mlkem_wipe(ptr, len);
    #else
-   volatile uint8_t *p = (volatile uint8_t *)ptr;
+   volatile U8 *p = (volatile U8 *)ptr;
 
    while (len)
    {
@@ -102593,21 +103317,63 @@ static void _XzY0xB4(void *ptr, size_t len)
 }
 
 
+#if SHARKSSL_USE_MLKEM512
+const SharkSslMLKEMParams sharkssl_mlkem512 =
+{
+   SHARKSSL_MLKEM512_EK_LEN, SHARKSSL_MLKEM512_DK_LEN, SHARKSSL_MLKEM512_CT_LEN,
+   sizeof(SharkSslMLKEM512Workspace), SHARKSSL_MLKEM512_K, 10, 4
+};
+#endif
+
+#if SHARKSSL_USE_MLKEM768
 const SharkSslMLKEMParams sharkssl_mlkem768 = 
 {
    SHARKSSL_MLKEM768_EK_LEN, SHARKSSL_MLKEM768_DK_LEN, SHARKSSL_MLKEM768_CT_LEN,
    sizeof(SharkSslMLKEM768Workspace), SHARKSSL_MLKEM768_K, 10, 4
 };
+#endif
 
+#if SHARKSSL_USE_MLKEM1024
 const SharkSslMLKEMParams sharkssl_mlkem1024 = 
 {
    SHARKSSL_MLKEM1024_EK_LEN, SHARKSSL_MLKEM1024_DK_LEN, SHARKSSL_MLKEM1024_CT_LEN,
    sizeof(SharkSslMLKEM1024Workspace), SHARKSSL_MLKEM1024_K, 11, 5
 };
+#endif
+
+
+const SharkSslMLKEMParams *sharkssl_mlkem_params(size_t bits)
+{
+   #if SHARKSSL_USE_MLKEM512
+   if (bits == 512)
+   {
+      return &sharkssl_mlkem512;
+   }
+   #endif
+   #if SHARKSSL_USE_MLKEM768
+   if (bits == 768)
+   {
+      return &sharkssl_mlkem768;
+   }
+   #endif
+   #if SHARKSSL_USE_MLKEM1024
+   if (bits == 1024)
+   {
+      return &sharkssl_mlkem1024;
+   }
+   #endif
+   return NULL;
+}
 
 
 static SharkSslMLKEMPoly *SharkSslMLKEMWorkspace_vector(SharkSslMLKEMWorkspace *o, const SharkSslMLKEMParams *p)
 {
+   #if SHARKSSL_USE_MLKEM512
+   if (SHARKSSL_MLKEM512_K == p->k)
+   {
+      return ((SharkSslMLKEM512Workspace*)o)->vector;
+   }
+   #endif
    if (SHARKSSL_MLKEM768_K == p->k)
    {
       return ((SharkSslMLKEM768Workspace*)o)->vector;
@@ -102631,10 +103397,10 @@ static void _XzY0x85(SharkSslMLKEMWorkspace *o, const SharkSslMLKEMParams *p)
 
 #if (SHARKSSL_MLKEM_M4_ASM && SHARKSSL_ARM32_PQC_NEON)
 
-extern void sharkssl_arm32_mlkem_ntt(uint16_t *_XzY0xA1);
-extern void sharkssl_arm32_mlkem_invntt(uint16_t *_XzY0xA1);
-extern void sharkssl_arm32_mlkem_mul(uint16_t *out, const uint16_t *a, const uint16_t *b);
-extern void sharkssl_arm32_mlkem_mac(uint16_t *sum, const uint16_t *a, const uint16_t *b);
+extern void sharkssl_arm32_mlkem_ntt(U16 *_XzY0xA1);
+extern void sharkssl_arm32_mlkem_invntt(U16 *_XzY0xA1);
+extern void sharkssl_arm32_mlkem_mul(U16 *out, const U16 *a, const U16 *b);
+extern void sharkssl_arm32_mlkem_mac(U16 *sum, const U16 *a, const U16 *b);
 #define _XzY0xAB sharkssl_arm32_mlkem_ntt
 #define _XzY0xAF sharkssl_arm32_mlkem_invntt
 #define _XzY0xAC sharkssl_arm32_mlkem_mac
@@ -102653,17 +103419,22 @@ extern void sharkssl_arm32_mlkem_mac(uint16_t *sum, const uint16_t *a, const uin
 #ifndef SHARKSSL_MLKEM_ASM_H
 #define SHARKSSL_MLKEM_ASM_H
 
-#include <stdint.h>
+#include "TargConfig.h"
 
 
 #ifdef __cplusplus
 extern "\103" {
 #endif
-extern const unsigned char sharkssl_mlkem_roots[];
-void sharkssl_mlkem_ntt(uint16_t *_XzY0xA1, const void *roots);
-void sharkssl_mlkem_invntt(uint16_t *_XzY0xA1, const void *roots);
-void sharkssl_mlkem_mul(uint16_t *out, const uint16_t *a, const uint16_t *b, const void *roots);
-void sharkssl_mlkem_mac(uint16_t *sum, const uint16_t *a, const uint16_t *b, const void *roots);
+#if defined(__x86_64__) || defined(_M_X64) || defined(__i386__) || defined(_M_IX86)
+typedef struct { U16 value, quotient; } SharkSslMLKEMRoot;
+extern const SharkSslMLKEMRoot sharkssl_mlkem_roots[];
+#else
+extern const U8 sharkssl_mlkem_roots[];
+#endif
+void sharkssl_mlkem_ntt(U16 *_XzY0xA1, const void *roots);
+void sharkssl_mlkem_invntt(U16 *_XzY0xA1, const void *roots);
+void sharkssl_mlkem_mul(U16 *out, const U16 *a, const U16 *b, const void *roots);
+void sharkssl_mlkem_mac(U16 *sum, const U16 *a, const U16 *b, const void *roots);
 #ifdef __cplusplus
 }
 #endif
@@ -102684,19 +103455,71 @@ void sharkssl_mlkem_mac(uint16_t *sum, const uint16_t *a, const uint16_t *b, con
 #if SHARKSSL_MLKEM_X86
 
 
+#if MLK_AVX2
+#if defined(_MSC_VER)
+#include <intrin.h>
+extern int sharkssl_x86_64_avx2_available(void);
 
-static inline uint16_t sharkssl_mlkem768_twiddle(uint16_t x, SharkSslMLKEMRoot z)
+
+static int sharkssl_mlkem_hasAvx2(void)
 {
-   uint32_t multiple = ((uint32_t)x * z.quotient) >> 16;
-   return (uint16_t)((uint32_t)x * z.value - multiple * MLK_Q);
+   static volatile long _XzY0x111;
+   long _XzY0x332 = _InterlockedCompareExchange(&_XzY0x111, 0, 0);
+   if (_XzY0x332 == 0)
+   {
+      _XzY0x332 = sharkssl_x86_64_avx2_available() ? 1 : -1;
+      _InterlockedExchange(&_XzY0x111, _XzY0x332);
+   }
+   return _XzY0x332 > 0;
+}
+#else
+#define sharkssl_mlkem_hasAvx2() __builtin_cpu_supports("\141\166\170\062")
+#endif  
+
+extern void sharkssl_mlkem_cbd2_avx2(U16 *_XzY0xA1, const U8 *graphpause, const S8 *loadercontext);
+extern void sharkssl_mlkem_ntt_avx2(U16 *_XzY0xA1, const SharkSslMLKEMRoot *roots, const U8 *portgeometry);
+extern void sharkssl_mlkem_invntt_avx2(U16 *_XzY0xA1, const SharkSslMLKEMRoot *roots, const U8 *portgeometry);
+extern void sharkssl_mlkem_mul_avx2(U16 *out, const SharkSslMLKEMRoot *roots, const U16 *a, const U16 *b);
+extern void sharkssl_mlkem_mac_avx2(U16 *out, const SharkSslMLKEMRoot *roots, const U16 *a, const U16 *b);
+
+
+#define MLK_PAIR(i,d) 4*(i)+d, 4*(i)+d+1, 4*(i)+d, 4*(i)+d+1
+#define MLK_HALF(i,j,k,l,d) MLK_PAIR(i,d), MLK_PAIR(j,d), MLK_PAIR(k,d), MLK_PAIR(l,d)
+#define MLK_SHUFFLE(i,j,k,l,m,n,o,p) \
+   MLK_HALF(i,j,k,l,0), MLK_HALF(m,n,o,p,0), \
+   MLK_HALF(i,j,k,l,2), MLK_HALF(m,n,o,p,2)
+static const U8 sharkssl_mlkem_shuffle[2][192] =
+{
+   {
+      MLK_SHUFFLE(0,0,0,0,1,1,1,1),
+      MLK_SHUFFLE(0,0,1,1,2,2,3,3),
+      MLK_SHUFFLE(0,2,1,3,0,2,1,3)
+   },
+   {
+      MLK_SHUFFLE(1,1,1,1,0,0,0,0),
+      MLK_SHUFFLE(3,3,2,2,1,1,0,0),
+      MLK_SHUFFLE(3,1,2,0,3,1,2,0)
+   }
+};
+#undef MLK_SHUFFLE
+#undef MLK_HALF
+#undef MLK_PAIR
+#endif  
+
+
+
+static inline U16 sharkssl_mlkem768_twiddle(U16 x, SharkSslMLKEMRoot z)
+{
+   U32 getresetflags = ((U32)x * z.quotient) >> 16;
+   return (U16)((U32)x * z.value - getresetflags * MLK_Q);
 }
 
 
 
-static inline uint16_t sharkssl_mlkem768_reduce16(uint16_t x)
+static inline U16 sharkssl_mlkem768_reduce16(U16 x)
 {
-   uint32_t quotient = (UINT32_C(20159) * x) >> 26;
-   return (uint16_t)(x - quotient * MLK_Q);
+   U32 quotient = (UINT32_C(20159) * x) >> 26;
+   return (U16)(x - quotient * MLK_Q);
 }
 
 
@@ -102708,28 +103531,39 @@ static inline uint16_t sharkssl_mlkem768_reduce16(uint16_t x)
 #endif  
 
 
-MLK_STAGE void sharkssl_mlkem768_forwardStage(uint16_t *_XzY0xA1, unsigned _XzY0x3BA)
+MLK_STAGE void sharkssl_mlkem768_forwardStage(U16 *_XzY0xA1, unsigned _XzY0x3BA)
 {
    unsigned _XzY0x2F3 = (MLK_N / 2) >> _XzY0x3BA;
-   unsigned base, j, index = 1u << _XzY0x3BA;
+   unsigned base, j, index = 1 << _XzY0x3BA;
    for (base = 0; base < MLK_N; base += 2 * _XzY0x2F3)
    {
       SharkSslMLKEMRoot z = sharkssl_mlkem768_roots[index++];
-      uint16_t *__restrict checkcontext = _XzY0xA1 + base;
-      uint16_t *__restrict timer0start = _XzY0xA1 + base + _XzY0x2F3;
+      U16 *__restrict checkcontext = _XzY0xA1 + base;
+      U16 *__restrict high = _XzY0xA1 + base + _XzY0x2F3;
       for (j = 0; j < _XzY0x2F3; ++j)
       {
-         uint16_t a = checkcontext[j], t = sharkssl_mlkem768_twiddle(timer0start[j], z);
-         checkcontext[j] = (uint16_t)(a + t);
-         timer0start[j] = (uint16_t)(a + 2 * MLK_Q - t);
+         U16 a = checkcontext[j], t = sharkssl_mlkem768_twiddle(high[j], z);
+         checkcontext[j] = (U16)(a + t);
+         high[j] = (U16)(a + 2 * MLK_Q - t);
       }
    }
 }
 
 
-static void _XzY0xAB(uint16_t *_XzY0xA1)
+#if MLK_AVX2
+void sharkssl_mlkem_ntt(U16 *_XzY0xA1, const void *roots)
+#else
+static void _XzY0xAB(U16 *_XzY0xA1)
+#endif
 {
    unsigned j;
+   #if MLK_AVX2
+   if (sharkssl_mlkem_hasAvx2())
+   {
+      sharkssl_mlkem_ntt_avx2(_XzY0xA1, (const SharkSslMLKEMRoot *)roots, sharkssl_mlkem_shuffle[0]);
+      return;
+   }
+   #endif
    sharkssl_mlkem768_forwardStage(_XzY0xA1, 0);
    sharkssl_mlkem768_forwardStage(_XzY0xA1, 1);
    sharkssl_mlkem768_forwardStage(_XzY0xA1, 2);
@@ -102745,20 +103579,20 @@ static void _XzY0xAB(uint16_t *_XzY0xA1)
 }
 
 
-MLK_STAGE void sharkssl_mlkem768_inverseStage(uint16_t *_XzY0xA1, unsigned _XzY0x3BA)
+MLK_STAGE void sharkssl_mlkem768_inverseStage(U16 *_XzY0xA1, unsigned _XzY0x3BA)
 {
-   unsigned _XzY0x2F3 = 2u << _XzY0x3BA;
+   unsigned _XzY0x2F3 = 2 << _XzY0x3BA;
    unsigned base, j, index = (MLK_N / 2) >> _XzY0x3BA;
    for (base = 0; base < MLK_N; base += 2 * _XzY0x2F3)
    {
       SharkSslMLKEMRoot z = sharkssl_mlkem768_roots[--index];
-      uint16_t *__restrict checkcontext = _XzY0xA1 + base;
-      uint16_t *__restrict timer0start = _XzY0xA1 + base + _XzY0x2F3;
+      U16 *__restrict checkcontext = _XzY0xA1 + base;
+      U16 *__restrict high = _XzY0xA1 + base + _XzY0x2F3;
       for (j = 0; j < _XzY0x2F3; ++j)
       {
-         uint16_t a = checkcontext[j], b = timer0start[j];
-         checkcontext[j] = (uint16_t)(a + b);
-         timer0start[j] = sharkssl_mlkem768_twiddle((uint16_t)(b + 8 * MLK_Q - a), z);
+         U16 a = checkcontext[j], b = high[j];
+         checkcontext[j] = (U16)(a + b);
+         high[j] = sharkssl_mlkem768_twiddle((U16)(b + 8 * MLK_Q - a), z);
       }
    }
 }
@@ -102767,10 +103601,21 @@ MLK_STAGE void sharkssl_mlkem768_inverseStage(uint16_t *_XzY0xA1, unsigned _XzY0
 #undef MLK_STAGE
 
 
-static void _XzY0xAF(uint16_t *_XzY0xA1)
+#if MLK_AVX2
+void sharkssl_mlkem_invntt(U16 *_XzY0xA1, const void *roots)
+#else
+static void _XzY0xAF(U16 *_XzY0xA1)
+#endif
 {
-   const SharkSslMLKEMRoot mcbsp3sidetone = { MLK_INVERSE_NTT, (uint16_t)(((uint32_t)MLK_INVERSE_NTT << 16) / MLK_Q) };
+   const SharkSslMLKEMRoot mcbsp3sidetone = { MLK_INVERSE_NTT, (U16)(((U32)MLK_INVERSE_NTT << 16) / MLK_Q) };
    unsigned j;
+   #if MLK_AVX2
+   if (sharkssl_mlkem_hasAvx2())
+   {
+      sharkssl_mlkem_invntt_avx2(_XzY0xA1, (const SharkSslMLKEMRoot *)roots, sharkssl_mlkem_shuffle[1]);
+      return;
+   }
+   #endif
    sharkssl_mlkem768_inverseStage(_XzY0xA1, 0);
    sharkssl_mlkem768_inverseStage(_XzY0xA1, 1);
    sharkssl_mlkem768_inverseStage(_XzY0xA1, 2);
@@ -102790,21 +103635,21 @@ static void _XzY0xAF(uint16_t *_XzY0xA1)
 }
 
 
-static inline void sharkssl_mlkem768_basePair(uint16_t *out, const uint16_t *a, const uint16_t *b, SharkSslMLKEMRoot z, int add)
+static inline void sharkssl_mlkem768_basePair(U16 *out, const U16 *a, const U16 *b, SharkSslMLKEMRoot z, int add)
 {
-   uint32_t even = (uint32_t)a[0]*b[0] + (uint32_t)a[1]*sharkssl_mlkem768_twiddle(b[1], z);
-   uint32_t odd = (uint32_t)a[0]*b[1] + (uint32_t)a[1]*b[0];
+   U32 even = (U32)a[0]*b[0] + (U32)a[1]*sharkssl_mlkem768_twiddle(b[1], z);
+   U32 odd = (U32)a[0]*b[1] + (U32)a[1]*b[0];
    if (add)
    {
       even += out[0];
       odd += out[1];
    }
-   out[0] = (uint16_t)(even % MLK_Q);
-   out[1] = (uint16_t)(odd % MLK_Q);
+   out[0] = (U16)(even % MLK_Q);
+   out[1] = (U16)(odd % MLK_Q);
 }
 
 
-static inline void sharkssl_mlkem768_baseProduct(uint16_t *__restrict out, const uint16_t *a, const uint16_t *b, int add)
+static inline void sharkssl_mlkem768_baseProduct(U16 *__restrict out, const U16 *a, const U16 *b, int add)
 {
    unsigned i;
    for (i = 0; i < MLK_N; i += 4)
@@ -102812,24 +103657,53 @@ static inline void sharkssl_mlkem768_baseProduct(uint16_t *__restrict out, const
       SharkSslMLKEMRoot z = sharkssl_mlkem768_roots[MLK_N/4 + i/4];
       sharkssl_mlkem768_basePair(out+i, a+i, b+i, z, add);
       
-      z.value = (uint16_t)(MLK_Q-z.value);
-      z.quotient = (uint16_t)~z.quotient;
+      z.value = (U16)(MLK_Q-z.value);
+      z.quotient = (U16)~z.quotient;
       sharkssl_mlkem768_basePair(out+i+2, a+i+2, b+i+2, z, add);
    }
 }
+
+#if MLK_AVX2
+
+
+void sharkssl_mlkem_mul(U16 *out, const U16 *a, const U16 *b, const void *roots)
+{
+   if (sharkssl_mlkem_hasAvx2())
+   {
+      sharkssl_mlkem_mul_avx2(out, (const SharkSslMLKEMRoot *)roots, a, b);
+   }
+   else
+   {
+      sharkssl_mlkem768_baseProduct(out, a, b, 0);
+   }
+}
+
+
+void sharkssl_mlkem_mac(U16 *sum, const U16 *a, const U16 *b, const void *roots)
+{
+   if (sharkssl_mlkem_hasAvx2())
+   {
+      sharkssl_mlkem_mac_avx2(sum, (const SharkSslMLKEMRoot *)roots, a, b);
+   }
+   else
+   {
+      sharkssl_mlkem768_baseProduct(sum, a, b, 1);
+   }
+}
+#endif  
 
 #else
 #if (!MLK_NTT_ASM)
 
 
-static void _XzY0xAB(uint16_t *_XzY0xA1)
+static void _XzY0xAB(U16 *_XzY0xA1)
 {
-   uint16_t _XzY0x2F3, start, j, index, zeta, _XzY0x41;
+   U16 _XzY0x2F3, start, j, index, zeta, _XzY0x41;
 
    index = 1;
    for (_XzY0x2F3 = MLK_N / 2; _XzY0x2F3 >= 2; _XzY0x2F3 >>= 1)
    {
-      for (start = 0; start < MLK_N; start = (uint16_t)(start + (2 * _XzY0x2F3)))
+      for (start = 0; start < MLK_N; start = (U16)(start + (2 * _XzY0x2F3)))
       {
          zeta = sharkssl_mlkem768_roots[index++];
          for (j = start; j < (start + _XzY0x2F3); ++j)
@@ -102846,14 +103720,14 @@ static void _XzY0xAB(uint16_t *_XzY0xA1)
 #if (!MLK_INVNTT_ASM)
 
 
-static void _XzY0xAF(uint16_t *_XzY0xA1)
+static void _XzY0xAF(U16 *_XzY0xA1)
 {
-   uint16_t _XzY0x2F3, start, j, index, zeta, first;
+   U16 _XzY0x2F3, start, j, index, zeta, first;
 
    index = (MLK_N / 2) - 1;
    for (_XzY0x2F3 = 2; _XzY0x2F3 <= (MLK_N / 2); _XzY0x2F3 <<= 1)
    {
-      for (start = 0; start < MLK_N; start = (uint16_t)(start + (2 * _XzY0x2F3)))
+      for (start = 0; start < MLK_N; start = (U16)(start + (2 * _XzY0x2F3)))
       {
          zeta = sharkssl_mlkem768_roots[index--];
          for (j = start; j < (start + _XzY0x2F3); ++j)
@@ -102876,16 +103750,16 @@ static void _XzY0xAF(uint16_t *_XzY0xA1)
 
 
 
-static void _XzY0xAC(uint16_t *sum, const uint16_t *a, const uint16_t *b)
+static void _XzY0xAC(U16 *sum, const U16 *a, const U16 *b)
 {
-   uint16_t i, gamma, even, odd, _XzY0x41;
+   U16 i, gamma, even, odd, _XzY0x41;
 
    for (i = 0; i < MLK_N; i += 2)
    {
       gamma = sharkssl_mlkem768_roots[(MLK_N / 4) + (i / 4)];
       if (i & 2)
       {
-         gamma = (uint16_t)(MLK_Q - gamma);
+         gamma = (U16)(MLK_Q - gamma);
       }
       _XzY0x41 = _XzY0xB(a[i + 1], b[i + 1]);
       even = _XzY0xAD(_XzY0xB(a[i], b[i]), _XzY0xB(_XzY0x41, gamma));
@@ -102899,7 +103773,7 @@ static void _XzY0xAC(uint16_t *sum, const uint16_t *a, const uint16_t *b)
 
 
 
-static void _XzY0xB0(uint16_t *sum, const uint16_t *a, const uint16_t *b, uint8_t _XzY0x8F)
+static void _XzY0xB0(U16 *sum, const U16 *a, const U16 *b, U8 _XzY0x8F)
 {
    #if MLK_PRODUCT_ASM
    if (_XzY0x8F == 0)
@@ -102929,7 +103803,7 @@ static void _XzY0xB0(uint16_t *sum, const uint16_t *a, const uint16_t *b, uint8_
 }
 
 
-static void _XzY0x89(SharkSslMLKEMWorkspace *o, uint8_t *out, const uint8_t *first, const uint8_t *second, size_t _XzY0x1D3, size_t _XzY0x1EB, size_t outLen, uint16_t rate, uint8_t suffix)
+static void _XzY0x89(SharkSslMLKEMWorkspace *o, U8 *out, const U8 *first, const U8 *second, size_t _XzY0x1D3, size_t _XzY0x1EB, size_t outLen, U16 rate, U8 suffix)
 {
    SharkSslKeccak_init(&o->sponge, rate);
    SharkSslKeccak_absorb(&o->sponge, first, _XzY0x1D3);
@@ -102941,31 +103815,31 @@ static void _XzY0x89(SharkSslMLKEMWorkspace *o, uint8_t *out, const uint8_t *fir
 
 
 
-static void _XzY0x8A(SharkSslMLKEMWorkspace *o, uint16_t *_XzY0xA1, const uint8_t *rho, uint8_t first, uint8_t second)
+static void _XzY0x8A(SharkSslMLKEMWorkspace *o, U16 *_XzY0xA1, const U8 *rho, U8 first, U8 second)
 {
    #if SHARKSSL_MLKEM_X86
    unsigned count = 0;
-   sharkssl_mlkem_seedXof(&o->sponge, rho, (uint16_t)(first | ((uint16_t)second << 8)), 2, MLK_SHAKE128_RATE);
+   sharkssl_mlkem_seedXof(&o->sponge, rho, (U16)(first | ((U16)second << 8)), 2, MLK_SHAKE128_RATE);
    while (count < MLK_N)
    {
-      const uint8_t *p = sharkssl_mlkem_readXofBlock(&o->sponge);
-      const uint8_t *end = p + MLK_SHAKE128_RATE;
+      const U8 *p = sharkssl_mlkem_readXofBlock(&o->sponge);
+      const U8 *end = p + MLK_SHAKE128_RATE;
       
       while (p < end && count <= MLK_N - 4)
       {
-         uint32_t checkcontext, timer0start;
+         U32 checkcontext, high;
          unsigned a, b, c, d, ab;
          cleanupcount(checkcontext, p, 0);
-         timer0start = (checkcontext >> 24) | ((uint32_t)p[4] << 8) | ((uint32_t)p[5] << 16);
+         high = (checkcontext >> 24) | ((U32)p[4] << 8) | ((U32)p[5] << 16);
          a = checkcontext & 4095;
          b = (checkcontext >> 12) & 4095;
-         c = timer0start & 4095;
-         d = timer0start >> 12;
+         c = high & 4095;
+         d = high >> 12;
          ab = (a < MLK_Q) + (b < MLK_Q);
-         _XzY0xA1[count] = (uint16_t)a;
-         _XzY0xA1[count + (a < MLK_Q)] = (uint16_t)b;
-         _XzY0xA1[count + ab] = (uint16_t)c;
-         _XzY0xA1[count + ab + (c < MLK_Q)] = (uint16_t)d;
+         _XzY0xA1[count] = (U16)a;
+         _XzY0xA1[count + (a < MLK_Q)] = (U16)b;
+         _XzY0xA1[count + ab] = (U16)c;
+         _XzY0xA1[count + ab + (c < MLK_Q)] = (U16)d;
          count += ab + (c < MLK_Q) + (d < MLK_Q);
          p += 6;
       }
@@ -102975,24 +103849,24 @@ static void _XzY0x8A(SharkSslMLKEMWorkspace *o, uint16_t *_XzY0xA1, const uint8_
          unsigned b = (p[1] >> 4) | ((unsigned)p[2] << 4);
          if (a < MLK_Q)
          {
-            _XzY0xA1[count++] = (uint16_t)a;
+            _XzY0xA1[count++] = (U16)a;
          }
          if (count < MLK_N && b < MLK_Q)
          {
-            _XzY0xA1[count++] = (uint16_t)b;
+            _XzY0xA1[count++] = (U16)b;
          }
          p += 3;
       }
    }
    #else
-   uint8_t indices[2];
-   uint16_t count, offset, value;
+   U8 flushpending[2];
+   U16 count, offset, value;
 
-   indices[0] = first;
-   indices[1] = second;
+   flushpending[0] = first;
+   flushpending[1] = second;
    SharkSslKeccak_init(&o->sponge, MLK_SHAKE128_RATE);
    SharkSslKeccak_absorb(&o->sponge, rho, SHARKSSL_MLKEM_SECRET_LEN);
-   SharkSslKeccak_absorb(&o->sponge, indices, sizeof(indices));
+   SharkSslKeccak_absorb(&o->sponge, flushpending, sizeof(flushpending));
    SharkSslKeccak_finalize(&o->sponge, MLK_SHAKE_SUFFIX);
    count = 0;
    while (count < MLK_N)
@@ -103000,12 +103874,12 @@ static void _XzY0x8A(SharkSslMLKEMWorkspace *o, uint16_t *_XzY0xA1, const uint8_
       SharkSslKeccak_squeeze(&o->sponge, o->block, MLK_SHAKE128_RATE);
       for (offset = 0; (offset < MLK_SHAKE128_RATE) && (count < MLK_N); offset += 3)
       {
-         value = (uint16_t)(o->block[offset] | ((uint16_t)(o->block[offset + 1] & 15) << 8));
+         value = (U16)(o->block[offset] | ((U16)(o->block[offset + 1] & 15) << 8));
          if (value < MLK_Q)
          {
             _XzY0xA1[count++] = value;
          }
-         value = (uint16_t)((o->block[offset + 1] >> 4) | ((uint16_t)o->block[offset + 2] << 4));
+         value = (U16)((o->block[offset + 1] >> 4) | ((U16)o->block[offset + 2] << 4));
          if ((value < MLK_Q) && (count < MLK_N))
          {
             _XzY0xA1[count++] = value;
@@ -103017,35 +103891,173 @@ static void _XzY0x8A(SharkSslMLKEMWorkspace *o, uint16_t *_XzY0xA1, const uint8_
 }
 
 
-static void _XzY0x8B(SharkSslMLKEMWorkspace *o, uint16_t *_XzY0xA1, const uint8_t *seed, uint8_t nonce)
+#if MLK_AVX2
+
+
+#ifndef SHARKSSL_MLKEM_MATRIX_X64_H
+#define SHARKSSL_MLKEM_MATRIX_X64_H
+
+#include "crypto/SharkSslKeccak4_X64.h"
+
+
+
+static const struct
 {
-   uint16_t i;
+   U32 offsets;
+   unsigned count;
+} sharkssl_mlkem_select[16] =
+{
+   {0, 0}, {0, 1}, {2, 1}, {0x0200, 2},
+   {4, 1}, {0x0400, 2}, {0x0402, 2}, {0x040200, 3},
+   {6, 1}, {0x0600, 2}, {0x0602, 2}, {0x060200, 3},
+   {0x0604, 2}, {0x060400, 3}, {0x060402, 3}, {0x06040200, 4}
+};
+
+
+static SHARKSSL_X64_AVX2 unsigned sharkssl_mlkem_pack8(U16 *_XzY0xA1, __m128i _XzY0x176, unsigned mask)
+{
+   unsigned first = mask & 15, last = mask >> 4;
+   unsigned n = sharkssl_mlkem_select[first].count;
+   U64 pgtablelevels = sharkssl_mlkem_select[first].offsets;
+   __m128i even;
+
+   pgtablelevels |= (U64)(sharkssl_mlkem_select[last].offsets + 0x08080808) << (8*n);
+   even = _mm_cvtsi64_si128((S64)pgtablelevels);
+   even = _mm_unpacklo_epi8(even, _mm_add_epi8(even, _mm_set1_epi8(1)));
+   _mm_storeu_si128((__m128i *)_XzY0xA1, _mm_shuffle_epi8(_XzY0x176, even));
+   return n + sharkssl_mlkem_select[last].count;
+}
+
+
+
+static SHARKSSL_X64_AVX2 unsigned sharkssl_mlkem_sampleBlock(U16 *_XzY0xA1, unsigned count, const U8 *bytes)
+{
+   const __m256i portgeometry = _mm256_setr_epi8(
+      0,1,1,2, 3,4,4,5, 6,7,7,8, 9,10,10,11,
+      4,5,5,6, 7,8,8,9, 10,11,11,12, 13,14,14,15);
+   unsigned i;
+   for (i = 0; i < MLK_SHAKE128_RATE/24 && count < MLK_N; ++i)
+   {
+      U64 a, b, c;
+      U16 write64uint8[16];
+      U16 *out = count <= MLK_N-16 ? _XzY0xA1+count : write64uint8;
+      __m128i checkcontext, high;
+      __m256i writepmresrn, _XzY0x176, _XzY0x28B;
+      unsigned mask, n;
+
+      memcpy(&a, bytes, sizeof(a));
+      memcpy(&b, bytes+sizeof(__m256i), sizeof(b));
+      memcpy(&c, bytes+2*sizeof(__m256i), sizeof(c));
+      bytes += 3*sizeof(__m256i);
+      checkcontext = _mm_set_epi64x((S64)b, (S64)a);
+      high = _mm_set_epi64x((S64)c, (S64)b);
+      writepmresrn = _mm256_shuffle_epi8(_mm256_set_m128i(high, checkcontext), portgeometry);
+      _XzY0x176 = _mm256_blend_epi16(writepmresrn, _mm256_srli_epi16(writepmresrn, 4), 0xaa);
+      _XzY0x176 = _mm256_and_si256(_XzY0x176, _mm256_set1_epi16(4095));
+      _XzY0x28B = _mm256_cmpgt_epi16(_mm256_set1_epi16(MLK_Q), _XzY0x176);
+      mask = _mm_movemask_epi8(_mm_packs_epi16(_mm256_castsi256_si128(_XzY0x28B),
+                                               _mm256_extracti128_si256(_XzY0x28B, 1)));
+      n = sharkssl_mlkem_pack8(out, _mm256_castsi256_si128(_XzY0x176), mask & 255);
+      n += sharkssl_mlkem_pack8(out+n, _mm256_extracti128_si256(_XzY0x176, 1), mask >> 8);
+      if (out == write64uint8)
+      {
+         if (n > MLK_N-count)
+         {
+            n = MLK_N-count;
+         }
+         memcpy(_XzY0xA1+count, write64uint8, n*sizeof(U16));
+      }
+      count += n;
+   }
+   return count;
+}
+
+
+
+static SHARKSSL_X64_AVX2_ENTRY void sharkssl_mlkem_matrixRowAvx2(SharkSslMLKEMWorkspace *o,
+   SharkSslMLKEMPoly *_XzY0x211, const SharkSslMLKEMPoly *processsubpackets, const U8 *rho, unsigned row, unsigned k, int probewatch)
+{
+   __m256i state[25];
+   U16 *_XzY0xA1[4] = { o->accumulator, o->temporary, _XzY0x211[0], _XzY0x211[1] };
+   unsigned count[4] = {0};
+   unsigned first = (MLK_SHAKE_SUFFIX << 16) | (probewatch ? row : row << 8);
+   unsigned step = probewatch ? 256 : 1;
+   unsigned _XzY0x4F = first + 2*step, streams = k;
+   unsigned i, pending;
+
+   if (k == SHARKSSL_MLKEM512_K)
+   {
+      if (row)
+      {
+         sharkssl_mlkem_mul_avx2(o->accumulator, sharkssl_mlkem_roots, _XzY0x211[0], processsubpackets[0]);
+         sharkssl_mlkem_mac_avx2(o->accumulator, sharkssl_mlkem_roots, _XzY0x211[1], processsubpackets[1]);
+         return;
+      }
+      _XzY0x4F = first + (probewatch ? 1 : 256);
+      streams = 4;
+   }
+   sharkssl_keccak_seed4(state, rho, _mm256_setr_epi64x(first, first+step, _XzY0x4F, _XzY0x4F+step));
+   do
+   {
+      pending = 0;
+      sharkssl_keccak_permute4(state);
+      for (i = 0; i < streams; ++i)
+      {
+         count[i] = sharkssl_mlkem_sampleBlock(_XzY0xA1[i], count[i], (const U8 *)state+i*sizeof(U64));
+         pending |= count[i] < MLK_N;
+      }
+   } while (pending);
+
+   sharkssl_mlkem_mul_avx2(o->accumulator, sharkssl_mlkem_roots, _XzY0xA1[0], processsubpackets[0]);
+   for (i = 1; i < k; ++i)
+   {
+      sharkssl_mlkem_mac_avx2(o->accumulator, sharkssl_mlkem_roots, _XzY0xA1[i], processsubpackets[i]);
+   }
+}
+#endif  
+
+#endif
+
+
+static void _XzY0x8B(SharkSslMLKEMWorkspace *o, U16 *_XzY0xA1, const U8 *seed, U8 nonce)
+{
+   U16 i;
 
    #if SHARKSSL_MLKEM_X86
-   const uint8_t *samples;
+   const U8 *graphpause;
    sharkssl_mlkem_seedXof(&o->sponge, seed, nonce, 1, MLK_SHAKE256_RATE);
-   samples = sharkssl_mlkem_readXofBlock(&o->sponge);
+   graphpause = sharkssl_mlkem_readXofBlock(&o->sponge);
    #if SHARKSSL_MLKEM_X86_64
-   
-   for (i = 0; i < MLK_N; i += 4, samples += 2)
+   #if MLK_AVX2
+   if (sharkssl_mlkem_hasAvx2())
    {
-      uint32_t bytes = samples[0] | ((uint32_t)samples[1] << 8);
-      uint32_t pairs = (bytes & 0x5555) + ((bytes >> 1) & 0x5555);
-      uint64_t lanes = 0x8888 + (pairs & 0x3333) - ((pairs >> 2) & 0x3333);
-      uint64_t signs;
-      lanes = (lanes | (lanes << 24)) & UINT64_C(0x000000ff000000ff);
-      lanes = (lanes | (lanes << 12)) & UINT64_C(0x000f000f000f000f);
-      signs = (~lanes >> 3) & UINT64_C(0x0001000100010001);
-      lanes += signs * MLK_Q;
-      lanes -= UINT64_C(0x0008000800080008);
-      memcpy(_XzY0xA1 + i, &lanes, sizeof(lanes));
+      
+      static const S8 loadercontext[16] = {0,1,1,2, -1,0,0,1, -1,0,0,1, -2,-1,-1,0};
+      sharkssl_mlkem_cbd2_avx2(_XzY0xA1, graphpause, loadercontext);
+      SharkSslKeccak_clear(&o->sponge);
+      return;
+   }
+   #endif
+   
+   for (i = 0; i < MLK_N; i += 4, graphpause += 2)
+   {
+      U32 bytes = graphpause[0] | ((U32)graphpause[1] << 8);
+      U32 pairs = (bytes & 0x5555) + ((bytes >> 1) & 0x5555);
+      U64 flushthread = 0x8888 + (pairs & 0x3333) - ((pairs >> 2) & 0x3333);
+      U64 hibernationheader;
+      flushthread = (flushthread | (flushthread << 24)) & UINT64_C(0x000000ff000000ff);
+      flushthread = (flushthread | (flushthread << 12)) & UINT64_C(0x000f000f000f000f);
+      hibernationheader = (~flushthread >> 3) & UINT64_C(0x0001000100010001);
+      flushthread += hibernationheader * MLK_Q;
+      flushthread -= UINT64_C(0x0008000800080008);
+      memcpy(_XzY0xA1 + i, &flushthread, sizeof(flushthread));
    }
    #else
    
    for (i = 0; i < MLK_N / 2; ++i)
    {
-      uint32_t x = samples[i];
-      uint32_t p = (x & 0x55) + ((x >> 1) & 0x55);
+      U32 x = graphpause[i];
+      U32 p = (x & 0x55) + ((x >> 1) & 0x55);
       _XzY0xA1[2*i] = _XzY0xB2(MLK_Q + (p & 3) - ((p >> 2) & 3));
       _XzY0xA1[2*i+1] = _XzY0xB2(MLK_Q + ((p >> 4) & 3) - (p >> 6));
    }
@@ -103055,44 +104067,83 @@ static void _XzY0x8B(SharkSslMLKEMWorkspace *o, uint16_t *_XzY0xA1, const uint8_
    _XzY0x89(o, o->block, seed, &nonce, SHARKSSL_MLKEM_SECRET_LEN, 1, MLK_N / 2, MLK_SHAKE256_RATE, MLK_SHAKE_SUFFIX);
    for (i = 0; i < MLK_N; ++i)
    {
-      uint16_t nibble, positive, negative;
-      nibble = (uint16_t)(o->block[i / 2] >> ((i & 1) * 4));
-      positive = (uint16_t)((nibble & 1) + ((nibble >> 1) & 1));
-      negative = (uint16_t)(((nibble >> 2) & 1) + ((nibble >> 3) & 1));
-      _XzY0xA1[i] = _XzY0xB2((uint32_t)MLK_Q + positive - negative);
+      U16 nibble, positive, negative;
+      nibble = (U16)(o->block[i / 2] >> ((i & 1) * 4));
+      positive = (U16)((nibble & 1) + ((nibble >> 1) & 1));
+      negative = (U16)(((nibble >> 2) & 1) + ((nibble >> 3) & 1));
+      _XzY0xA1[i] = _XzY0xB2((U32)MLK_Q + positive - negative);
    }
    #endif  
 }
 
 
+#if SHARKSSL_USE_MLKEM512
 
-static inline uint32_t sharkssl_mlkem768_compress10(uint16_t value)
+static void deviceu2oehci(SharkSslMLKEMWorkspace *o, const SharkSslMLKEMParams *p,
+                                              U16 *_XzY0xA1, const U8 *seed, U8 nonce)
+{
+   unsigned _XzY0x33F, i, j;
+   const unsigned fiqinstart = MLK_N * 3 / 8;
+
+   if (p->k != SHARKSSL_MLKEM512_K)
+   {
+      _XzY0x8B(o, _XzY0xA1, seed, nonce);
+      return;
+   }
+   SharkSslKeccak_init(&o->sponge, MLK_SHAKE256_RATE);
+   SharkSslKeccak_absorb(&o->sponge, seed, SHARKSSL_MLKEM_SECRET_LEN);
+   SharkSslKeccak_absorb(&o->sponge, &nonce, 1);
+   SharkSslKeccak_finalize(&o->sponge, MLK_SHAKE_SUFFIX);
+   for (_XzY0x33F = 0; _XzY0x33F < 2; ++_XzY0x33F)
+   {
+      SharkSslKeccak_squeeze(&o->sponge, o->block, fiqinstart);
+      for (i = 0; i < fiqinstart; i += 3)
+      {
+         U32 bits = o->block[i] | ((U32)o->block[i+1] << 8) | ((U32)o->block[i+2] << 16);
+         
+         const U32 mask = 0x249249;
+         U32 eepromproperties = (bits & mask) + ((bits >> 1) & mask) + ((bits >> 2) & mask);
+         for (j = 0; j < 4; ++j, eepromproperties >>= 6)
+         {
+            *_XzY0xA1++ = _XzY0xB2(MLK_Q + (eepromproperties & 7) - ((eepromproperties >> 3) & 7));
+         }
+      }
+   }
+   SharkSslKeccak_clear(&o->sponge);
+}
+#else
+#define deviceu2oehci(o,p,_XzY0xA1,seed,nonce) _XzY0x8B(o,_XzY0xA1,seed,nonce)
+#endif
+
+
+
+static inline U32 sharkssl_mlkem768_compress10(U16 value)
 {
    
    return ((UINT32_C(161271) * value + 262016) >> 19) & 1023;
 }
 
 
-static inline uint32_t sharkssl_mlkem768_compress4(uint16_t value)
+static inline U32 sharkssl_mlkem768_compress4(U16 value)
 {
-   return ((MLK_RECIP * (uint32_t)value + 32768) >> 16) & 15;
+   return ((MLK_RECIP * (U32)value + 32768) >> 16) & 15;
 }
 
 
-static void _XzY0x87(SharkSslMLKEMWorkspace *o, uint8_t *out, const uint8_t *expected, const uint16_t *_XzY0xA1, uint8_t _XzY0x2F3)
+static void _XzY0x87(SharkSslMLKEMWorkspace *o, U8 *out, const U8 *expected, const U16 *_XzY0xA1, U8 _XzY0x2F3)
 {
-   uint32_t reservoir, value, expectedWord;
-   uint16_t i, position;
-   uint8_t bits;
+   U32 reservoir, value, expectedWord;
+   U16 i, position;
+   U8 bits;
 
    if (_XzY0x2F3 == 12 && !expected)
    {
       for (i = 0; i < MLK_N; i += 2, out += 3)
       {
-         uint32_t _XzY0x61 = _XzY0xA1[i] | ((uint32_t)_XzY0xA1[i+1] << 12);
-         out[0] = (uint8_t)_XzY0x61;
-         out[1] = (uint8_t)(_XzY0x61 >> 8);
-         out[2] = (uint8_t)(_XzY0x61 >> 16);
+         U32 _XzY0x61 = _XzY0xA1[i] | ((U32)_XzY0xA1[i+1] << 12);
+         out[0] = (U8)_XzY0x61;
+         out[1] = (U8)(_XzY0x61 >> 8);
+         out[2] = (U8)(_XzY0x61 >> 16);
       }
       return;
    }
@@ -103100,11 +104151,11 @@ static void _XzY0x87(SharkSslMLKEMWorkspace *o, uint8_t *out, const uint8_t *exp
    {
       for (i = 0; i < MLK_N; i += 4)
       {
-         uint32_t a = sharkssl_mlkem768_compress10(_XzY0xA1[i]);
-         uint32_t b = sharkssl_mlkem768_compress10(_XzY0xA1[i+1]);
-         uint32_t c = sharkssl_mlkem768_compress10(_XzY0xA1[i+2]);
-         uint32_t d = sharkssl_mlkem768_compress10(_XzY0xA1[i+3]);
-         uint32_t _XzY0x2F4 = a | (b << 10) | (c << 20) | (d << 30);
+         U32 a = sharkssl_mlkem768_compress10(_XzY0xA1[i]);
+         U32 b = sharkssl_mlkem768_compress10(_XzY0xA1[i+1]);
+         U32 c = sharkssl_mlkem768_compress10(_XzY0xA1[i+2]);
+         U32 d = sharkssl_mlkem768_compress10(_XzY0xA1[i+3]);
+         U32 _XzY0x2F4 = a | (b << 10) | (c << 20) | (d << 30);
          if (expected)
          {
             cleanupcount(expectedWord, expected, 0);
@@ -103114,7 +104165,7 @@ static void _XzY0x87(SharkSslMLKEMWorkspace *o, uint8_t *out, const uint8_t *exp
          else
          {
             hsotgpdata(_XzY0x2F4, out, 0);
-            out[4] = (uint8_t)(d >> 2);
+            out[4] = (U8)(d >> 2);
             out += 5;
          }
       }
@@ -103124,7 +104175,7 @@ static void _XzY0x87(SharkSslMLKEMWorkspace *o, uint8_t *out, const uint8_t *exp
    {
       for (i = 0; i < MLK_N; i += 2)
       {
-         uint8_t packed = (uint8_t)(sharkssl_mlkem768_compress4(_XzY0xA1[i]) |
+         U8 packed = (U8)(sharkssl_mlkem768_compress4(_XzY0xA1[i]) |
                                     (sharkssl_mlkem768_compress4(_XzY0xA1[i+1]) << 4));
          if (expected)
          {
@@ -103145,7 +104196,7 @@ static void _XzY0x87(SharkSslMLKEMWorkspace *o, uint8_t *out, const uint8_t *exp
       value = _XzY0xA1[i];
       if (_XzY0x2F3 < 12)
       {
-         value = _XzY0xB1((value << _XzY0x2F3) + MLK_HALF_Q) & (((uint32_t)1 << _XzY0x2F3) - 1);
+         value = _XzY0xB1((value << _XzY0x2F3) + MLK_HALF_Q) & (((U32)1 << _XzY0x2F3) - 1);
       }
       reservoir |= value << bits;
       if ((bits + _XzY0x2F3) >= 32)
@@ -103161,56 +104212,56 @@ static void _XzY0x87(SharkSslMLKEMWorkspace *o, uint8_t *out, const uint8_t *exp
          }
          position += sizeof(reservoir);
          reservoir = value >> (32 - bits);
-         bits = (uint8_t)(bits + _XzY0x2F3 - 32);
+         bits = (U8)(bits + _XzY0x2F3 - 32);
       }
       else
       {
-         bits = (uint8_t)(bits + _XzY0x2F3);
+         bits = (U8)(bits + _XzY0x2F3);
       }
    }
 }
 
 
 
-static uint32_t _XzY0xAE(uint16_t *_XzY0xA1, const uint8_t *in, uint8_t _XzY0x2F3)
+static U32 _XzY0xAE(U16 *_XzY0xA1, const U8 *in, U8 _XzY0x2F3)
 {
-   uint32_t reservoir, value, invalid, mask;
-   uint16_t i, position;
-   uint8_t bits;
+   U32 reservoir, value, flushrange, mask;
+   U16 i, position;
+   U8 bits;
 
    if (_XzY0x2F3 == 12)
    {
-      invalid = 0;
+      flushrange = 0;
       for (i = 0; i < MLK_N; i += 2, in += 3)
       {
-         uint32_t a = in[0] | ((uint32_t)(in[1] & 15) << 8);
-         uint32_t b = (in[1] >> 4) | ((uint32_t)in[2] << 4);
-         invalid |= (MLK_Q-1-a) | (MLK_Q-1-b);
+         U32 a = in[0] | ((U32)(in[1] & 15) << 8);
+         U32 b = (in[1] >> 4) | ((U32)in[2] << 4);
+         flushrange |= (MLK_Q-1-a) | (MLK_Q-1-b);
          if (_XzY0xA1)
          {
             _XzY0xA1[i] = _XzY0xB2(a);
             _XzY0xA1[i+1] = _XzY0xB2(b);
          }
       }
-      return invalid >> 31;
+      return flushrange >> 31;
    }
    if (_XzY0x2F3 == 10)
    {
       for (i = 0; i < MLK_N; i += 4, in += 5)
       {
          cleanupcount(reservoir, in, 0);
-         _XzY0xA1[i] = (uint16_t)(((reservoir & 1023)*MLK_Q + 512) >> 10);
-         _XzY0xA1[i+1] = (uint16_t)((((reservoir >> 10) & 1023)*MLK_Q + 512) >> 10);
-         _XzY0xA1[i+2] = (uint16_t)((((reservoir >> 20) & 1023)*MLK_Q + 512) >> 10);
-         value = (reservoir >> 30) | ((uint32_t)in[4] << 2);
-         _XzY0xA1[i+3] = (uint16_t)((value*MLK_Q + 512) >> 10);
+         _XzY0xA1[i] = (U16)(((reservoir & 1023)*MLK_Q + 512) >> 10);
+         _XzY0xA1[i+1] = (U16)((((reservoir >> 10) & 1023)*MLK_Q + 512) >> 10);
+         _XzY0xA1[i+2] = (U16)((((reservoir >> 20) & 1023)*MLK_Q + 512) >> 10);
+         value = (reservoir >> 30) | ((U32)in[4] << 2);
+         _XzY0xA1[i+3] = (U16)((value*MLK_Q + 512) >> 10);
       }
       return 0;
    }
    cleanupcount(reservoir, in, 0);
    position = sizeof(reservoir);
    bits = 32;
-   mask = ((uint32_t)1 << _XzY0x2F3) - 1;
+   mask = ((U32)1 << _XzY0x2F3) - 1;
    for (i = 0; i < MLK_N; ++i)
    {
       if (bits < _XzY0x2F3)
@@ -103220,104 +104271,119 @@ static uint32_t _XzY0xAE(uint16_t *_XzY0xA1, const uint8_t *in, uint8_t _XzY0x2F
          position += sizeof(reservoir);
          value = (value | (reservoir << bits)) & mask;
          reservoir >>= _XzY0x2F3 - bits;
-         bits = (uint8_t)(bits + 32 - _XzY0x2F3);
+         bits = (U8)(bits + 32 - _XzY0x2F3);
       }
       else
       {
          value = reservoir & mask;
          reservoir >>= _XzY0x2F3;
-         bits = (uint8_t)(bits - _XzY0x2F3);
+         bits = (U8)(bits - _XzY0x2F3);
       }
-      _XzY0xA1[i] = (uint16_t)(((value * MLK_Q) + ((uint32_t)1 << (_XzY0x2F3 - 1))) >> _XzY0x2F3);
+      _XzY0xA1[i] = (U16)(((value * MLK_Q) + ((U32)1 << (_XzY0x2F3 - 1))) >> _XzY0x2F3);
    }
    return 0;
 }
 
 
-uint32_t sharkssl_mlkem_checkEK(const SharkSslMLKEMParams *p, const uint8_t *ek)
+U32 sharkssl_mlkem_checkEK(const SharkSslMLKEMParams *p, const U8 *ek)
 {
-   uint32_t invalid;
-   uint8_t i;
+   U32 flushrange;
+   U8 i;
 
-   invalid = 0;
+   flushrange = 0;
    for (i = 0; i < p->k; ++i)
    {
-      invalid |= _XzY0xAE(NULL, ek + (i * MLK_POLY_BYTES), 12);
+      flushrange |= _XzY0xAE(NULL, ek + (i * MLK_POLY_BYTES), 12);
    }
-   return invalid;
+   return flushrange;
 }
 
 
-static void _XzY0x88(SharkSslMLKEMWorkspace *o, const SharkSslMLKEMParams *p, uint8_t *ct, const uint8_t *expected, const uint8_t *ek, const uint8_t *message, const uint8_t *_XzY0xA3)
+static void _XzY0x88(SharkSslMLKEMWorkspace *o, const SharkSslMLKEMParams *p, U8 *ct, const U8 *expected, const U8 *ek, const U8 *message, const U8 *_XzY0xA3)
 {
-   uint16_t coefficient;
-   uint8_t row, _XzY0x8F;
-   SharkSslMLKEMPoly *vector = SharkSslMLKEMWorkspace_vector(o, p);
+   U16 dpllcorerecalc;
+   U8 row, _XzY0x8F;
+   SharkSslMLKEMPoly *processsubpackets = SharkSslMLKEMWorkspace_vector(o, p);
+   #if MLK_AVX2
+   SharkSslMLKEMPoly _XzY0x211[2];
+   #endif
 
    for (row = 0; row < p->k; ++row)
    {
-      _XzY0x8B(o, vector[row], _XzY0xA3, row);
-      _XzY0xAB(vector[row]);
+      deviceu2oehci(o, p, processsubpackets[row], _XzY0xA3, row);
+      _XzY0xAB(processsubpackets[row]);
    }
    for (row = 0; row < p->k; ++row)
    {
-      for (_XzY0x8F = 0; _XzY0x8F < p->k; ++_XzY0x8F)
+      #if MLK_AVX2
+      if (sharkssl_mlkem_hasAvx2())
       {
-         _XzY0x8A(o, o->temporary, ek + MLK_PKE_BYTES(p), row, _XzY0x8F);
-         _XzY0xB0(o->accumulator, o->temporary, vector[_XzY0x8F], _XzY0x8F);
+         sharkssl_mlkem_matrixRowAvx2(o, _XzY0x211, processsubpackets, ek + MLK_PKE_BYTES(p), row, p->k, 1);
+      }
+      else
+      #endif
+      {
+         for (_XzY0x8F = 0; _XzY0x8F < p->k; ++_XzY0x8F)
+         {
+            _XzY0x8A(o, o->temporary, ek + MLK_PKE_BYTES(p), row, _XzY0x8F);
+            _XzY0xB0(o->accumulator, o->temporary, processsubpackets[_XzY0x8F], _XzY0x8F);
+         }
       }
       _XzY0xAF(o->accumulator);
-      _XzY0x8B(o, o->temporary, _XzY0xA3, (uint8_t)(p->k + row));
-      for (coefficient = 0; coefficient < MLK_N; ++coefficient)
+      _XzY0x8B(o, o->temporary, _XzY0xA3, (U8)(p->k + row));
+      for (dpllcorerecalc = 0; dpllcorerecalc < MLK_N; ++dpllcorerecalc)
       {
-         o->accumulator[coefficient] = _XzY0xAD(o->accumulator[coefficient], o->temporary[coefficient]);
+         o->accumulator[dpllcorerecalc] = _XzY0xAD(o->accumulator[dpllcorerecalc], o->temporary[dpllcorerecalc]);
       }
       _XzY0x87(o, ct ? ct + (row * MLK_U_BYTES(p)) : NULL, expected ? expected + (row * MLK_U_BYTES(p)) : NULL, o->accumulator, p->du);
    }
    for (_XzY0x8F = 0; _XzY0x8F < p->k; ++_XzY0x8F)
    {
       (void)_XzY0xAE(o->temporary, ek + (_XzY0x8F * MLK_POLY_BYTES), 12);
-      _XzY0xB0(o->accumulator, o->temporary, vector[_XzY0x8F], _XzY0x8F);
+      _XzY0xB0(o->accumulator, o->temporary, processsubpackets[_XzY0x8F], _XzY0x8F);
    }
    _XzY0xAF(o->accumulator);
    _XzY0x8B(o, o->temporary, _XzY0xA3, 2 * p->k);
-   for (coefficient = 0; coefficient < MLK_N; ++coefficient)
+   for (dpllcorerecalc = 0; dpllcorerecalc < MLK_N; ++dpllcorerecalc)
    {
-      o->accumulator[coefficient] = _XzY0xAD(o->accumulator[coefficient], o->temporary[coefficient]);
-      o->accumulator[coefficient] = _XzY0xAD(o->accumulator[coefficient], (uint16_t)(((message[coefficient / 8] >> (coefficient & 7)) & 1) * MLK_MESSAGE_ONE));
+      o->accumulator[dpllcorerecalc] = _XzY0xAD(o->accumulator[dpllcorerecalc], o->temporary[dpllcorerecalc]);
+      o->accumulator[dpllcorerecalc] = _XzY0xAD(o->accumulator[dpllcorerecalc], (U16)(((message[dpllcorerecalc / 8] >> (dpllcorerecalc & 7)) & 1) * MLK_MESSAGE_ONE));
    }
    _XzY0x87(o, ct ? ct + MLK_V_OFFSET(p) : NULL, expected ? expected + MLK_V_OFFSET(p) : NULL, o->accumulator, p->dv);
 }
 
 
-static void _XzY0x86(SharkSslMLKEMWorkspace *o, const SharkSslMLKEMParams *p, const uint8_t *ct, const uint8_t *dk)
+static void _XzY0x86(SharkSslMLKEMWorkspace *o, const SharkSslMLKEMParams *p, const U8 *ct, const U8 *dk)
 {
-   uint16_t coefficient;
-   uint8_t _XzY0x8F;
-   SharkSslMLKEMPoly *vector = SharkSslMLKEMWorkspace_vector(o, p);
+   U16 dpllcorerecalc;
+   U8 _XzY0x8F;
+   SharkSslMLKEMPoly *processsubpackets = SharkSslMLKEMWorkspace_vector(o, p);
 
    for (_XzY0x8F = 0; _XzY0x8F < p->k; ++_XzY0x8F)
    {
       (void)_XzY0xAE(o->temporary, ct + (_XzY0x8F * MLK_U_BYTES(p)), p->du);
       _XzY0xAB(o->temporary);
-      (void)_XzY0xAE(vector[0], dk + (_XzY0x8F * MLK_POLY_BYTES), 12);
-      _XzY0xB0(o->accumulator, o->temporary, vector[0], _XzY0x8F);
+      (void)_XzY0xAE(processsubpackets[0], dk + (_XzY0x8F * MLK_POLY_BYTES), 12);
+      _XzY0xB0(o->accumulator, o->temporary, processsubpackets[0], _XzY0x8F);
    }
    _XzY0xAF(o->accumulator);
    (void)_XzY0xAE(o->temporary, ct + MLK_V_OFFSET(p), p->dv);
-   for (coefficient = 0; coefficient < MLK_N; ++coefficient)
+   for (dpllcorerecalc = 0; dpllcorerecalc < MLK_N; ++dpllcorerecalc)
    {
-      o->accumulator[coefficient] = _XzY0xB3(o->temporary[coefficient], o->accumulator[coefficient]);
+      o->accumulator[dpllcorerecalc] = _XzY0xB3(o->temporary[dpllcorerecalc], o->accumulator[dpllcorerecalc]);
    }
    _XzY0x87(o, o->message, NULL, o->accumulator, 1);
 }
 
 
-int SharkSslMLKEMWorkspace_keygenInternal(SharkSslMLKEMWorkspace *o, const SharkSslMLKEMParams *p, uint8_t *ek, uint8_t *dk, const uint8_t *d, const uint8_t *z)
+int SharkSslMLKEMWorkspace_keygenInternal(SharkSslMLKEMWorkspace *o, const SharkSslMLKEMParams *p, U8 *ek, U8 *dk, const U8 *d, const U8 *z)
 {
-   uint16_t coefficient;
-   uint8_t row, _XzY0x8F;
-   SharkSslMLKEMPoly *vector;
+   U16 dpllcorerecalc;
+   U8 row, _XzY0x8F;
+   SharkSslMLKEMPoly *processsubpackets;
+   #if MLK_AVX2
+   SharkSslMLKEMPoly _XzY0x211[2];
+   #endif
 
    if ((!o) || (!ek) || (!dk) || (!d) || (!z))
    {
@@ -103332,26 +104398,35 @@ int SharkSslMLKEMWorkspace_keygenInternal(SharkSslMLKEMWorkspace *o, const Shark
       _XzY0x85(o, p);
       return SHARKSSL_MLKEM_BAD_INPUT;
    }
-   vector = SharkSslMLKEMWorkspace_vector(o, p);
+   processsubpackets = SharkSslMLKEMWorkspace_vector(o, p);
    _XzY0x89(o, o->seed, d, &p->k, SHARKSSL_MLKEM_SECRET_LEN, 1, sizeof(o->seed), MLK_SHA3_512_RATE, MLK_SHA3_SUFFIX);
    for (row = 0; row < p->k; ++row)
    {
-      _XzY0x8B(o, vector[row], o->seed + SHARKSSL_MLKEM_SECRET_LEN, row);
-      _XzY0xAB(vector[row]);
-      _XzY0x87(o, dk + (row * MLK_POLY_BYTES), NULL, vector[row], 12);
+      deviceu2oehci(o, p, processsubpackets[row], o->seed + SHARKSSL_MLKEM_SECRET_LEN, row);
+      _XzY0xAB(processsubpackets[row]);
+      _XzY0x87(o, dk + (row * MLK_POLY_BYTES), NULL, processsubpackets[row], 12);
    }
    for (row = 0; row < p->k; ++row)
    {
-      for (_XzY0x8F = 0; _XzY0x8F < p->k; ++_XzY0x8F)
+      #if MLK_AVX2
+      if (sharkssl_mlkem_hasAvx2())
       {
-         _XzY0x8A(o, o->temporary, o->seed, _XzY0x8F, row);
-         _XzY0xB0(o->accumulator, o->temporary, vector[_XzY0x8F], _XzY0x8F);
+         sharkssl_mlkem_matrixRowAvx2(o, _XzY0x211, processsubpackets, o->seed, row, p->k, 0);
       }
-      _XzY0x8B(o, o->temporary, o->seed + SHARKSSL_MLKEM_SECRET_LEN, (uint8_t)(p->k + row));
-      _XzY0xAB(o->temporary);
-      for (coefficient = 0; coefficient < MLK_N; ++coefficient)
+      else
+      #endif
       {
-         o->accumulator[coefficient] = _XzY0xAD(o->accumulator[coefficient], o->temporary[coefficient]);
+         for (_XzY0x8F = 0; _XzY0x8F < p->k; ++_XzY0x8F)
+         {
+            _XzY0x8A(o, o->temporary, o->seed, _XzY0x8F, row);
+            _XzY0xB0(o->accumulator, o->temporary, processsubpackets[_XzY0x8F], _XzY0x8F);
+         }
+      }
+      deviceu2oehci(o, p, o->temporary, o->seed + SHARKSSL_MLKEM_SECRET_LEN, (U8)(p->k + row));
+      _XzY0xAB(o->temporary);
+      for (dpllcorerecalc = 0; dpllcorerecalc < MLK_N; ++dpllcorerecalc)
+      {
+         o->accumulator[dpllcorerecalc] = _XzY0xAD(o->accumulator[dpllcorerecalc], o->temporary[dpllcorerecalc]);
       }
       _XzY0x87(o, ek + (row * MLK_POLY_BYTES), NULL, o->accumulator, 12);
    }
@@ -103364,7 +104439,7 @@ int SharkSslMLKEMWorkspace_keygenInternal(SharkSslMLKEMWorkspace *o, const Shark
 }
 
 
-int SharkSslMLKEMWorkspace_encapsInternal(SharkSslMLKEMWorkspace *o, const SharkSslMLKEMParams *p, uint8_t *ct, uint8_t *secret, const uint8_t *ek, const uint8_t *message, size_t _XzY0x91)
+int SharkSslMLKEMWorkspace_encapsInternal(SharkSslMLKEMWorkspace *o, const SharkSslMLKEMParams *p, U8 *ct, U8 *secret, const U8 *ek, const U8 *message, size_t _XzY0x91)
 {
    int status;
 
@@ -103397,23 +104472,23 @@ int SharkSslMLKEMWorkspace_encapsInternal(SharkSslMLKEMWorkspace *o, const Shark
 }
 
 
-int SharkSslMLKEMWorkspace_decaps(SharkSslMLKEMWorkspace *o, const SharkSslMLKEMParams *p, uint8_t *secret, const uint8_t *ct, const uint8_t *dk, size_t _XzY0x9, size_t dkLen)
+int SharkSslMLKEMWorkspace_decaps(SharkSslMLKEMWorkspace *o, const SharkSslMLKEMParams *p, U8 *secret, const U8 *ct, const U8 *dk, size_t _XzY0x9, size_t dkLen)
 {
-   uint32_t invalid;
+   U32 flushrange;
    int status;
-   uint8_t i;
+   U8 i;
 
    status = SHARKSSL_MLKEM_BAD_INPUT;
    if (o && secret && ct && dk && (p->ctLen == _XzY0x9) && (p->dkLen == dkLen))
    {
       _XzY0x89(o, o->seed, dk + MLK_PKE_BYTES(p), NULL, p->ekLen, 0, SHARKSSL_MLKEM_SECRET_LEN, MLK_SHA3_256_RATE, MLK_SHA3_SUFFIX);
-      invalid = 0;
+      flushrange = 0;
       for (i = 0; i < SHARKSSL_MLKEM_SECRET_LEN; ++i)
       {
-         invalid |= (uint32_t)(o->seed[i] ^ dk[MLK_HASH_OFFSET(p) + i]);
+         flushrange |= (U32)(o->seed[i] ^ dk[MLK_HASH_OFFSET(p) + i]);
       }
       status = SHARKSSL_MLKEM_BAD_DK;
-      if (0 == invalid)
+      if (0 == flushrange)
       {
          _XzY0x86(o, p, ct, dk);
          _XzY0x89(o, o->keyRandomness, o->message, dk + MLK_HASH_OFFSET(p), sizeof(o->message), SHARKSSL_MLKEM_SECRET_LEN, sizeof(o->keyRandomness), MLK_SHA3_512_RATE, MLK_SHA3_SUFFIX);
@@ -103423,7 +104498,7 @@ int SharkSslMLKEMWorkspace_decaps(SharkSslMLKEMWorkspace *o, const SharkSslMLKEM
          o->difference = 0 - ((o->difference | (0 - o->difference)) >> 31);
          for (i = 0; i < SHARKSSL_MLKEM_SECRET_LEN; ++i)
          {
-            secret[i] = (uint8_t)(o->keyRandomness[i] ^ ((o->keyRandomness[i] ^ o->rejectedSecret[i]) & o->difference));
+            secret[i] = (U8)(o->keyRandomness[i] ^ ((o->keyRandomness[i] ^ o->rejectedSecret[i]) & o->difference));
          }
          status = SHARKSSL_MLKEM_OK;
       }
@@ -103437,7 +104512,7 @@ int SharkSslMLKEMWorkspace_decaps(SharkSslMLKEMWorkspace *o, const SharkSslMLKEM
 }
 
 
-int SharkSslMLKEMWorkspace_keygen(SharkSslMLKEMWorkspace *o, const SharkSslMLKEMParams *p, uint8_t *ek, uint8_t *dk, SharkSslMLKEMRng rng, void *context)
+int SharkSslMLKEMWorkspace_keygen(SharkSslMLKEMWorkspace *o, const SharkSslMLKEMParams *p, U8 *ek, U8 *dk, SharkSslMLKEMRng rng, void *context)
 {
    if ((!o) || (!ek) || (!dk) || (!rng))
    {
@@ -103454,7 +104529,7 @@ int SharkSslMLKEMWorkspace_keygen(SharkSslMLKEMWorkspace *o, const SharkSslMLKEM
 }
 
 
-int SharkSslMLKEMWorkspace_encaps(SharkSslMLKEMWorkspace *o, const SharkSslMLKEMParams *p, uint8_t *ct, uint8_t *secret, const uint8_t *ek, SharkSslMLKEMRng rng, void *context, size_t _XzY0x91)
+int SharkSslMLKEMWorkspace_encaps(SharkSslMLKEMWorkspace *o, const SharkSslMLKEMParams *p, U8 *ct, U8 *secret, const U8 *ek, SharkSslMLKEMRng rng, void *context, size_t _XzY0x91)
 {
    if ((!o) || (!ct) || (!secret) || (!ek) || (!rng) || (p->ekLen != _XzY0x91))
    {
@@ -103471,40 +104546,42 @@ int SharkSslMLKEMWorkspace_encaps(SharkSslMLKEMWorkspace *o, const SharkSslMLKEM
 }
 
 
+#if SHARKSSL_USE_MLKEM768
 void SharkSslMLKEM768Workspace_clear(SharkSslMLKEM768Workspace *o)
 {
    _XzY0x85((SharkSslMLKEMWorkspace*)o, &sharkssl_mlkem768);
 }
 
 
-int SharkSslMLKEM768Workspace_keygenInternal(SharkSslMLKEM768Workspace *o, uint8_t *ek, uint8_t *dk, const uint8_t *d, const uint8_t *z)
+int SharkSslMLKEM768Workspace_keygenInternal(SharkSslMLKEM768Workspace *o, U8 *ek, U8 *dk, const U8 *d, const U8 *z)
 {
    return SharkSslMLKEMWorkspace_keygenInternal((SharkSslMLKEMWorkspace*)o, &sharkssl_mlkem768, ek, dk, d, z);
 }
 
 
-int SharkSslMLKEM768Workspace_encapsInternal(SharkSslMLKEM768Workspace *o, uint8_t *ct, uint8_t *secret, const uint8_t *ek, const uint8_t *message, size_t _XzY0x91)
+int SharkSslMLKEM768Workspace_encapsInternal(SharkSslMLKEM768Workspace *o, U8 *ct, U8 *secret, const U8 *ek, const U8 *message, size_t _XzY0x91)
 {
    return SharkSslMLKEMWorkspace_encapsInternal((SharkSslMLKEMWorkspace*)o, &sharkssl_mlkem768, ct, secret, ek, message, _XzY0x91);
 }
 
 
-int SharkSslMLKEM768Workspace_decaps(SharkSslMLKEM768Workspace *o, uint8_t *secret, const uint8_t *ct, const uint8_t *dk, size_t _XzY0x9, size_t dkLen)
+int SharkSslMLKEM768Workspace_decaps(SharkSslMLKEM768Workspace *o, U8 *secret, const U8 *ct, const U8 *dk, size_t _XzY0x9, size_t dkLen)
 {
    return SharkSslMLKEMWorkspace_decaps((SharkSslMLKEMWorkspace*)o, &sharkssl_mlkem768, secret, ct, dk, _XzY0x9, dkLen);
 }
 
 
-int SharkSslMLKEM768Workspace_keygen(SharkSslMLKEM768Workspace *o, uint8_t *ek, uint8_t *dk, SharkSslMLKEM768Rng rng, void *context)
+int SharkSslMLKEM768Workspace_keygen(SharkSslMLKEM768Workspace *o, U8 *ek, U8 *dk, SharkSslMLKEM768Rng rng, void *context)
 {
    return SharkSslMLKEMWorkspace_keygen((SharkSslMLKEMWorkspace*)o, &sharkssl_mlkem768, ek, dk, rng, context);
 }
 
 
-int SharkSslMLKEM768Workspace_encaps(SharkSslMLKEM768Workspace *o, uint8_t *ct, uint8_t *secret, const uint8_t *ek, SharkSslMLKEM768Rng rng, void *context, size_t _XzY0x91)
+int SharkSslMLKEM768Workspace_encaps(SharkSslMLKEM768Workspace *o, U8 *ct, U8 *secret, const U8 *ek, SharkSslMLKEM768Rng rng, void *context, size_t _XzY0x91)
 {
    return SharkSslMLKEMWorkspace_encaps((SharkSslMLKEMWorkspace*)o, &sharkssl_mlkem768, ct, secret, ek, rng, context, _XzY0x91);
 }
+#endif  
 #endif  
 #endif  
 
@@ -103522,14 +104599,15 @@ int SharkSslMLKEM768Workspace_encaps(SharkSslMLKEM768Workspace *o, uint8_t *ct, 
 #if SHARKSSL_USE_MLDSA
 #include "SharkSslKeccak.h"
 
+#include <stdint.h>
 #include <string.h>
 
 
 #define MLD_N              256
 #define MLD_Q              8380417
 #define MLD_REDUCE_SHIFT   23
-#define MLD_REDUCE_MASK    ((1U << MLD_REDUCE_SHIFT) - 1)
-#define MLD_REDUCE_FACTOR  ((1U << MLD_REDUCE_SHIFT) - MLD_Q)
+#define MLD_REDUCE_MASK    ((1 << MLD_REDUCE_SHIFT) - 1)
+#define MLD_REDUCE_FACTOR  ((1 << MLD_REDUCE_SHIFT) - MLD_Q)
 #define MLD_INV_N          8347681
 #define MLD_D              13
 #define MLD_T1_BITS        10
@@ -103579,13 +104657,13 @@ static const MldsaParams *mldsaParams(size_t length)
 }
 
 
-typedef uint32_t MldsaPoly[MLD_N];
+typedef U32 MldsaPoly[MLD_N];
 
 typedef union MldsaMatrixWork
 {
    SharkSslKeccak sponge;
    #if SHARKSSL_OPTIMIZED_MLDSA_ASM
-   uint64_t sum[MLD_N];
+   U64 sum[MLD_N];
    #elif MLD_LAZY_NTT32
    MldsaPoly high;
    #endif
@@ -103600,7 +104678,7 @@ typedef struct MldsaWorkspace
       MldsaPoly t1;
    } scratch;
    SharkSslKeccak commitment;
-   uint8_t block[MLD_N * MLD_MAX_W1_BITS / 8];
+   U8 block[MLD_N * MLD_MAX_W1_BITS / 8];
    MldsaPoly z[];
 } MldsaWorkspace;
 
@@ -103613,19 +104691,19 @@ typedef struct MldsaSignWorkspace
    MldsaPoly *matrix; /* NULL, or rows * columns expanded entries */
    #endif
    SharkSslKeccak sponge;
-   uint8_t seed[128], representative[64], *publicKey;
-   uint8_t block[MLD_N * MLD_MAX_W1_BITS / 8];
+   U8 seed[128], representative[64], *publicKey;
+   U8 block[MLD_N * MLD_MAX_W1_BITS / 8];
    union
    {
       MldsaMatrixWork matrix;
-      uint8_t maskBytes[MLD_N * 20 / 8];
+      U8 maskBytes[MLD_N * 20 / 8];
    } scratch;
    MldsaPoly storage[];
 } MldsaSignWorkspace;
 #endif  
 
 
-static const uint32_t mldsaRoots[MLD_N] =
+static const U32 mldsaRoots[MLD_N] =
 {
          1, 4808194, 3765607, 3761513, 5178923, 5496691, 5234739, 5178987,
    7778734, 3542485, 2682288, 2129892, 3764867, 7375178,  557458, 7159240,
@@ -103664,41 +104742,41 @@ static const uint32_t mldsaRoots[MLD_N] =
 
 #if MLD_LAZY_NTT32
 
-static uint32_t mldsaReduceProduct32(uint32_t checkcontext, uint32_t timer0start)
+static U32 mldsaReduceProduct32(U32 checkcontext, U32 high)
 {
-   const uint32_t reciprocal = (uint32_t)((UINT64_C(1) << 54) / MLD_Q);
-   uint32_t upper = (timer0start << 10) | (checkcontext >> 22);
-   uint32_t estimate = (uint32_t)(((uint64_t)upper * reciprocal) >> 32);
-   uint32_t _XzY0x20E = checkcontext - estimate * MLD_Q - MLD_Q;
-   return _XzY0x20E + (MLD_Q & (0U - (_XzY0x20E >> 31)));
+   const U32 gpiolibtrack = (U32)((UINT64_C(1) << 54) / MLD_Q);
+   U32 hsudcplatdata = (high << 10) | (checkcontext >> 22);
+   U32 emulationhooks = (U32)(((U64)hsudcplatdata * gpiolibtrack) >> 32);
+   U32 _XzY0x20E = checkcontext - emulationhooks * MLD_Q - MLD_Q;
+   return _XzY0x20E + (MLD_Q & (0 - (_XzY0x20E >> 31)));
 }
 #endif
 
 
-static uint32_t _XzY0x9C(uint32_t a, uint32_t b)
+static U32 _XzY0x9C(U32 a, U32 b)
 {
 #if MLD_LAZY_NTT32
-   uint64_t value = (uint64_t)a * b;
-   return mldsaReduceProduct32((uint32_t)value, (uint32_t)(value >> 32));
+   U64 value = (U64)a * b;
+   return mldsaReduceProduct32((U32)value, (U32)(value >> 32));
 #elif (defined(__ARM_ARCH_7EM__) || (defined(__ICCARM__) && (__CORE__ == __ARM7EM__)))
-   uint64_t value = (uint64_t)a * b;
-   uint32_t reduced, _XzY0x20E;
+   U64 value = (U64)a * b;
+   U32 reduced, _XzY0x20E;
 
    
    value = (value & MLD_REDUCE_MASK) + (value >> MLD_REDUCE_SHIFT) * MLD_REDUCE_FACTOR;
    value = (value & MLD_REDUCE_MASK) + (value >> MLD_REDUCE_SHIFT) * MLD_REDUCE_FACTOR;
-   reduced = (uint32_t)((value & MLD_REDUCE_MASK) + (value >> MLD_REDUCE_SHIFT) * MLD_REDUCE_FACTOR);
+   reduced = (U32)((value & MLD_REDUCE_MASK) + (value >> MLD_REDUCE_SHIFT) * MLD_REDUCE_FACTOR);
    _XzY0x20E = reduced - MLD_Q;
-   return _XzY0x20E + (MLD_Q & (0U - (_XzY0x20E >> 31)));
+   return _XzY0x20E + (MLD_Q & (0 - (_XzY0x20E >> 31)));
 #else
-   return (uint32_t)(((uint64_t)a * b) % MLD_Q);
+   return (U32)(((U64)a * b) % MLD_Q);
 #endif
 }
 
 
-static uint32_t _XzY0x99(uint32_t a, uint32_t b)
+static U32 _XzY0x99(U32 a, U32 b)
 {
-   uint32_t sum = a + b;
+   U32 sum = a + b;
    return sum >= MLD_Q ? sum - MLD_Q : sum;
 }
 
@@ -103727,7 +104805,7 @@ static int mldsaHasAvx2(void)
 
 #if (SHARKSSL_OPTIMIZED_MLDSA_ASM || SHARKSSL_MLDSA_NEON || SHARKSSL_MLDSA_MVE || MLD_FIXED_ROOT_ASM)
 
-static const uint32_t mldsaRootQuotients[MLD_N] =
+static const U32 mldsaRootQuotients[MLD_N] =
 {
           512, 2464201481, 1929875197, 1927777020, 2654200252, 2817056487, 2682805975, 2654233052,
    3986604501, 1815525077, 1374673746, 1091570560, 1929495947, 3779781878,  285697463, 3669113561,
@@ -103765,7 +104843,7 @@ static const uint32_t mldsaRootQuotients[MLD_N] =
 #endif
 
 #if SHARKSSL_OPTIMIZED_MLDSA_ASM
-extern void sharkssl_mldsa_stage_avx2(uint32_t *a, int byteStride, const uint32_t *roots, const uint32_t *quotients);
+extern void sharkssl_mldsa_stage_avx2(U32 *a, int byteStride, const U32 *roots, const U32 *quotients);
 #endif
 
 #if SHARKSSL_MLDSA_NEON
@@ -103786,11 +104864,11 @@ static inline uint32x4_t mldsaNeonReduce(uint32x4_t value)
 static inline uint32x4_t mldsaNeonMul(uint32x4_t value, uint32x4_t root, uint32x4_t quotient)
 {
    uint64x2_t lower = vmull_u32(vget_low_u32(value), vget_low_u32(quotient));
-   uint64x2_t upper = vmull_high_u32(value, quotient);
-   uint32x4_t estimate = vuzp2q_u32(vreinterpretq_u32_u64(lower), vreinterpretq_u32_u64(upper));
+   uint64x2_t hsudcplatdata = vmull_high_u32(value, quotient);
+   uint32x4_t emulationhooks = vuzp2q_u32(vreinterpretq_u32_u64(lower), vreinterpretq_u32_u64(hsudcplatdata));
 
    
-   return mldsaNeonReduce(vmlsq_u32(vmulq_u32(value, root), estimate, vdupq_n_u32(MLD_Q)));
+   return mldsaNeonReduce(vmlsq_u32(vmulq_u32(value, root), emulationhooks, vdupq_n_u32(MLD_Q)));
 }
 
 
@@ -103814,8 +104892,8 @@ static inline uint32x4x2_t mldsaNeonButterflies(uint32x4x2_t _XzY0x61, uint32x4_
 }
 
 
-static void _XzY0xD3(uint32_t *a, unsigned length, const uint32_t *roots,
-                           const uint32_t *quotients, int _XzY0x97)
+static void _XzY0xD3(U32 *a, unsigned length, const U32 *roots,
+                           const U32 *quotients, int _XzY0x97)
 {
    unsigned start;
 
@@ -103894,7 +104972,7 @@ static void _XzY0xD5(MldsaPoly a, int _XzY0x97)
    if (_XzY0x97)
    {
       uint32x4_t mcbsp3sidetone = vdupq_n_u32(MLD_INV_N);
-      uint32x4_t quotient = vdupq_n_u32((uint32_t)(((uint64_t)MLD_INV_N << 32) / MLD_Q));
+      uint32x4_t quotient = vdupq_n_u32((U32)(((U64)MLD_INV_N << 32) / MLD_Q));
       unsigned i;
       for (i = 0; i < MLD_N; i += 4)
       {
@@ -103906,15 +104984,140 @@ static void _XzY0xD5(MldsaPoly a, int _XzY0x97)
 #endif  
 
 #elif SHARKSSL_MLDSA_MVE
-#include "crypto/SharkSslMLDSA_MVE.h"
+
+
+#ifndef SHARKSSL_MLDSA_MVE_H
+#define SHARKSSL_MLDSA_MVE_H
+
+#include <arm_mve.h>
+
+
+static inline uint32x4_t mldsaMveReduce(uint32x4_t value)
+{
+   return vminq_u32(value, vsubq_n_u32(value, MLD_Q));
+}
+
+
+
+static inline uint32x4_t mldsaMveMul(uint32x4_t value, uint32x4_t root, uint32x4_t quotient)
+{
+   int32x4_t factor = vreinterpretq_s32_u32(vshrq_n_u32(quotient, 1));
+   int32x4_t emulationhooks = vqdmulhq_s32(vreinterpretq_s32_u32(value), factor);
+   uint32x4_t _XzY0x41 = vmulq_u32(value, root);
+   return mldsaMveReduce(vmlaq_n_u32(_XzY0x41, vreinterpretq_u32_s32(emulationhooks), (U32)-MLD_Q));
+}
+
+
+static inline void mldsaMveButterflies(uint32x4_t *x, uint32x4_t *y, uint32x4_t root, uint32x4_t quotient, int _XzY0x97)
+{
+   uint32x4_t left = *x;
+   if (_XzY0x97)
+   {
+      uint32x4_t right = *y;
+      uint32x4_t _XzY0x20E = mldsaMveReduce(vsubq_u32(vaddq_n_u32(right, MLD_Q), left));
+      *x = mldsaMveReduce(vaddq_u32(left, right));
+      *y = mldsaMveMul(_XzY0x20E, root, quotient);
+   }
+   else
+   {
+      uint32x4_t _XzY0x41 = mldsaMveMul(*y, root, quotient);
+      *x = mldsaMveReduce(vaddq_u32(left, _XzY0x41));
+      *y = mldsaMveReduce(vsubq_u32(vaddq_n_u32(left, MLD_Q), _XzY0x41));
+   }
+}
+
+
+static void pcmciagpiod(U32 *a, unsigned length, const U32 *roots, const U32 *quotients, int _XzY0x97)
+{
+   unsigned start;
+   if (length >= 4)
+   {
+      int step = _XzY0x97 ? -1 : 1;
+      for (start = 0; start < MLD_N; start += 2 * length)
+      {
+         uint32x4_t root = vdupq_n_u32(*roots);
+         uint32x4_t quotient = vdupq_n_u32(*quotients);
+         unsigned i;
+         roots += step;
+         quotients += step;
+         for (i = start; i < start + length; i += 4)
+         {
+            uint32x4_t x = vld1q_u32(a + i), y = vld1q_u32(a + i + length);
+            mldsaMveButterflies(&x, &y, root, quotient, _XzY0x97);
+            vst1q_u32(a + i, x);
+            vst1q_u32(a + i + length, y);
+         }
+      }
+   }
+   else
+   {
+      
+      const uint32x4_t reverse = {3, 2, 1, 0};
+      unsigned stride = 2 * length * 4;
+      for (start = 0; start < MLD_N; start += stride)
+      {
+         int group = (int)(start / (2 * length));
+         int k = _XzY0x97 ? -3 - group : group;
+         uint32x4_t root, quotient;
+         if (_XzY0x97)
+         {
+            root = vldrwq_gather_shifted_offset_u32(roots + k, reverse);
+            quotient = vldrwq_gather_shifted_offset_u32(quotients + k, reverse);
+         }
+         else
+         {
+            root = vld1q_u32(roots + k);
+            quotient = vld1q_u32(quotients + k);
+         }
+         if (length == 2)
+         {
+            uint32x4x4_t flushthread = vld4q_u32(a + start);
+            mldsaMveButterflies(&flushthread.val[0], &flushthread.val[2], root, quotient, _XzY0x97);
+            mldsaMveButterflies(&flushthread.val[1], &flushthread.val[3], root, quotient, _XzY0x97);
+            vst4q_u32(a + start, flushthread);
+         }
+         else
+         {
+            uint32x4x2_t flushthread = vld2q_u32(a + start);
+            mldsaMveButterflies(&flushthread.val[0], &flushthread.val[1], root, quotient, _XzY0x97);
+            vst2q_u32(a + start, flushthread);
+         }
+      }
+   }
+}
+
+
+static void pcmciaresource(MldsaPoly a, int _XzY0x97)
+{
+   unsigned length;
+   for (length = _XzY0x97 ? 1 : MLD_N / 2; length && length < MLD_N;
+        length = _XzY0x97 ? length * 2 : length / 2)
+   {
+      unsigned first = _XzY0x97 ? MLD_N / length - 1 : MLD_N / (2 * length);
+      pcmciagpiod(a, length, mldsaRoots + first, mldsaRootQuotients + first, _XzY0x97);
+   }
+   if (_XzY0x97)
+   {
+      uint32x4_t mcbsp3sidetone = vdupq_n_u32(MLD_INV_N);
+      uint32x4_t quotient = vdupq_n_u32((U32)(((U64)MLD_INV_N << 32) / MLD_Q));
+      unsigned i;
+      for (i = 0; i < MLD_N; i += 4)
+      {
+         vst1q_u32(a + i, mldsaMveMul(vld1q_u32(a + i), mcbsp3sidetone, quotient));
+      }
+   }
+}
+
+#endif  
+
 #endif
 
 #if SHARKSSL_MLDSA_M4_ASM
 
-extern void sharkssl_mldsa_ntt_normalized_m4(uint32_t *a, int _XzY0x97, const uint32_t *roots, const uint32_t *quotients);
+extern void sharkssl_mldsa_ntt_normalized_m4(U32 *a, int _XzY0x97, const U32 *roots, const U32 *quotients);
 #if SHARKSSL_ARM32_PQC_NEON
 
-extern void sharkssl_arm32_mldsa_ntt(uint32_t *a, int _XzY0x97, const uint32_t *roots, const uint32_t *quotients);
+extern void sharkssl_arm32_mldsa_ntt(U32 *a, int _XzY0x97, const U32 *roots, const U32 *quotients);
 #define sharkssl_mldsa_ntt_normalized_m4 sharkssl_arm32_mldsa_ntt
 #endif
 #elif MLD_FIXED_ROOT_ASM
@@ -103929,7 +105132,7 @@ extern void sharkssl_arm32_mldsa_ntt(uint32_t *a, int _XzY0x97, const uint32_t *
 #else
 #define mldsaStageFixedRoot sharkssl_mldsa_stage_s3
 #endif
-extern void mldsaStageFixedRoot(uint32_t *a, int byteStride, const uint32_t *roots, const uint32_t *quotients);
+extern void mldsaStageFixedRoot(U32 *a, int byteStride, const U32 *roots, const U32 *quotients);
 
 
 static void _XzY0xDA(MldsaPoly a, int _XzY0x97)
@@ -103944,13 +105147,13 @@ static void _XzY0xDA(MldsaPoly a, int _XzY0x97)
    }
    if (_XzY0x97)
    {
-      const uint32_t quotient = (uint32_t)(((uint64_t)MLD_INV_N << 32) / MLD_Q);
+      const U32 quotient = (U32)(((U64)MLD_INV_N << 32) / MLD_Q);
       unsigned i;
       for (i = 0; i < MLD_N; ++i)
       {
-         uint32_t estimate = (uint32_t)(((uint64_t)a[i] * quotient) >> 32);
-         uint32_t _XzY0x20E = a[i] * (uint32_t)MLD_INV_N - estimate * MLD_Q - MLD_Q;
-         a[i] = _XzY0x20E + (MLD_Q & (0U - (_XzY0x20E >> 31)));
+         U32 emulationhooks = (U32)(((U64)a[i] * quotient) >> 32);
+         U32 _XzY0x20E = a[i] * (U32)MLD_INV_N - emulationhooks * MLD_Q - MLD_Q;
+         a[i] = _XzY0x20E + (MLD_Q & (0 - (_XzY0x20E >> 31)));
       }
    }
    #if MLD_LAZY_NTT32
@@ -103960,8 +105163,8 @@ static void _XzY0xDA(MldsaPoly a, int _XzY0x97)
       for (i = 0; i < MLD_N; ++i)
       {
          
-         uint32_t _XzY0x20E = a[i] - (a[i] >> MLD_REDUCE_SHIFT) * MLD_Q - MLD_Q;
-         a[i] = _XzY0x20E + (MLD_Q & (0U - (_XzY0x20E >> 31)));
+         U32 _XzY0x20E = a[i] - (a[i] >> MLD_REDUCE_SHIFT) * MLD_Q - MLD_Q;
+         a[i] = _XzY0x20E + (MLD_Q & (0 - (_XzY0x20E >> 31)));
       }
    }
    #endif
@@ -103974,7 +105177,7 @@ static void _XzY0x9D(MldsaPoly a, int _XzY0x97)
    #if SHARKSSL_MLDSA_NEON
    _XzY0xD5(a, _XzY0x97);
    #elif SHARKSSL_MLDSA_MVE
-   mldsaTransformMve(a, _XzY0x97);
+   pcmciaresource(a, _XzY0x97);
    #elif SHARKSSL_MLDSA_M4_ASM
    sharkssl_mldsa_ntt_normalized_m4(a, _XzY0x97, mldsaRoots, mldsaRootQuotients);
    #elif MLD_FIXED_ROOT_ASM
@@ -103999,10 +105202,10 @@ static void _XzY0x9D(MldsaPoly a, int _XzY0x97)
       #endif
       for (start = 0; start < MLD_N; start += 2 * length)
       {
-         uint32_t root = _XzY0x97 ? MLD_Q - mldsaRoots[--k] : mldsaRoots[++k];
+         U32 root = _XzY0x97 ? MLD_Q - mldsaRoots[--k] : mldsaRoots[++k];
          for (i = start; i < start + length; ++i)
          {
-            uint32_t x = a[i], y = a[i + length];
+            U32 x = a[i], y = a[i + length];
             if (_XzY0x97)
             {
                a[i] = _XzY0x99(x, y);
@@ -104029,16 +105232,16 @@ static void _XzY0x9D(MldsaPoly a, int _XzY0x97)
 
 
 
-static int _XzY0x9B(MldsaPoly out, const uint8_t *_XzY0x339, unsigned _XzY0x2F3, unsigned beta)
+static int _XzY0x9B(MldsaPoly out, const U8 *_XzY0x339, unsigned _XzY0x2F3, unsigned beta)
 {
-   uint32_t pending = 0, mask = ((uint32_t)1 << _XzY0x2F3) - 1;
+   U32 pending = 0, mask = ((U32)1 << _XzY0x2F3) - 1;
    unsigned _XzY0x111 = 0, i;
    for (i = 0; i < MLD_N; ++i)
    {
-      uint32_t value;
+      U32 value;
       while (_XzY0x111 < _XzY0x2F3)
       {
-         pending |= (uint32_t)*_XzY0x339++ << _XzY0x111;
+         pending |= (U32)*_XzY0x339++ << _XzY0x111;
          _XzY0x111 += 8;
       }
       value = pending & mask;
@@ -104046,12 +105249,12 @@ static int _XzY0x9B(MldsaPoly out, const uint8_t *_XzY0x339, unsigned _XzY0x2F3,
       _XzY0x111 -= _XzY0x2F3;
       if (beta)
       {
-         uint32_t gamma1 = (uint32_t)1 << (_XzY0x2F3 - 1);
-         if ((value <= beta) || (value >= 2 * gamma1 - beta))
+         U32 extendcmdline = (U32)1 << (_XzY0x2F3 - 1);
+         if ((value <= beta) || (value >= 2 * extendcmdline - beta))
          {
             return 0;
          }
-         out[i] = _XzY0x99(gamma1, MLD_Q - value);
+         out[i] = _XzY0x99(extendcmdline, MLD_Q - value);
       }
       else
       {
@@ -104063,14 +105266,14 @@ static int _XzY0x9B(MldsaPoly out, const uint8_t *_XzY0x339, unsigned _XzY0x2F3,
 }
 
 
-static void _XzY0x9A(MldsaPoly challenge, SharkSslKeccak *_XzY0x3E3, const uint8_t *seed, const MldsaParams *p)
+static void _XzY0x9A(MldsaPoly challenge, SharkSslKeccak *_XzY0x3E3, const U8 *seed, const MldsaParams *p)
 {
-   uint8_t signs[8], index;
+   U8 hibernationheader[8], index;
    unsigned i, bit = 0;
    SharkSslKeccak_init(_XzY0x3E3, SHARKSSL_KECCAK_RATE_SHAKE256);
    SharkSslKeccak_absorb(_XzY0x3E3, seed, p->challengeLen);
    SharkSslKeccak_finalize(_XzY0x3E3, SHARKSSL_KECCAK_SUFFIX_SHAKE);
-   SharkSslKeccak_squeeze(_XzY0x3E3, signs, sizeof(signs));
+   SharkSslKeccak_squeeze(_XzY0x3E3, hibernationheader, sizeof(hibernationheader));
    memset(challenge, 0, sizeof(MldsaPoly));
    for (i = MLD_N - p->tau; i < MLD_N; ++i, ++bit)
    {
@@ -104079,22 +105282,319 @@ static void _XzY0x9A(MldsaPoly challenge, SharkSslKeccak *_XzY0x3E3, const uint8
          SharkSslKeccak_squeeze(_XzY0x3E3, &index, 1);
       } while (index > i);
       challenge[i] = challenge[index];
-      challenge[index] = (signs[bit / 8] & (1 << (bit % 8))) ? MLD_Q - 1 : 1;
+      challenge[index] = (hibernationheader[bit / 8] & (1 << (bit % 8))) ? MLD_Q - 1 : 1;
    }
    _XzY0x9D(challenge, 0);
 }
 
 
 #if SHARKSSL_MLDSA_M4_ASM
-#include "crypto/SharkSslMLDSAMatrix_M4.h"
+
+
+
+#if (SHARKSSL_MLKEM_M4_ASM && SHARKSSL_ARM32_PQC_NEON)
+#define MLD_MATRIX_NATIVE 1
+
+extern void sharkssl_arm32_keccak(U64 state[25]);
+#define MLD_MATRIX_PERMUTE(s) sharkssl_arm32_keccak((s)->lanes)
+#else
+#define MLD_MATRIX_NATIVE 0
+extern void sharkssl_mldsa_matrix_permute_m4(U32 state[50], const U32 rc[][2]);
+#define MLD_MATRIX_PERMUTE(s) sharkssl_mldsa_matrix_permute_m4((s)->words, mldsaIotaM4)
+#endif
+
+#if (!MLD_MATRIX_NATIVE)
+#define MLD_ODD_RC(v,p) ((U32)((UINT64_C(v) >> (p)) & 1) << ((p) / 2))
+#define KECCAK_RC(v) { (U32)(UINT64_C(v) & 1), \
+   MLD_ODD_RC(v,1) | MLD_ODD_RC(v,3) | MLD_ODD_RC(v,7) | MLD_ODD_RC(v,15) | MLD_ODD_RC(v,31) | MLD_ODD_RC(v,63) }
+static const U32 mldsaIotaM4[][2] =
+{
+#include "crypto/SharkSslKeccakIota.inc"
+};
+#undef KECCAK_RC
+#undef MLD_ODD_RC
+
+
+static U32 operationindex(U32 x)
+{
+   x &= 0x55555555;
+   x = (x | (x >> 1)) & 0x33333333;
+   x = (x | (x >> 2)) & 0x0f0f0f0f;
+   x = (x | (x >> 4)) & 0x00ff00ff;
+   return (x | (x >> 8)) & 0xffff;
+}
+
+
+
+static U32 pcsxxstatus2(U32 x)
+{
+   U32 t;
+   t = (x ^ (x >> 8)) & 0x0000ff00;
+   x ^= t ^ (t << 8);
+   t = (x ^ (x >> 4)) & 0x00f000f0;
+   x ^= t ^ (t << 4);
+   t = (x ^ (x >> 2)) & 0x0c0c0c0c;
+   x ^= t ^ (t << 2);
+   t = (x ^ (x >> 1)) & 0x22222222;
+   return x ^ t ^ (t << 1);
+}
+#endif  
+
+
+
+static void patternlength(U32 *writepmresrn, const U32 *state)
+{
+   #if MLD_MATRIX_NATIVE
+   memcpy(writepmresrn, state, SHARKSSL_KECCAK_RATE_SHAKE128);
+   #else
+   unsigned i;
+   for (i = 0; i < SHARKSSL_KECCAK_RATE_SHAKE128 / 4; i += 2)
+   {
+      U32 even = state[i], odd = state[i + 1];
+      writepmresrn[i] = pcsxxstatus2((even & 0xffff) | (odd << 16));
+      writepmresrn[i + 1] = pcsxxstatus2((even >> 16) | (odd & 0xffff0000));
+   }
+   #endif  
+}
+
+
+
+static void mldsaCandidatesM4(U32 v[4], const U32 *w)
+{
+   v[0] = w[0] & 0x7fffff;
+   v[1] = ((w[0] >> 24) | (w[1] << 8)) & 0x7fffff;
+   v[2] = ((w[1] >> 16) | (w[2] << 16)) & 0x7fffff;
+   v[3] = (w[2] >> 8) & 0x7fffff;
+}
+
+
+typedef union
+{
+   U64 lanes[25];
+   U32 words[50];
+} MldsaStateM4;
+
+
+
+static void mldsaSeedM4(U32 seed[MLD_RHO_LEN / 4], const U8 *rho)
+{
+   #if MLD_MATRIX_NATIVE
+   memcpy(seed, rho, MLD_RHO_LEN);
+   #else
+   unsigned i;
+   for (i = 0; i < MLD_RHO_LEN / 8; ++i)
+   {
+      U32 lo, hi;
+      memcpy(&lo, rho + 8 * i, sizeof(lo));
+      memcpy(&hi, rho + 8 * i + 4, sizeof(hi));
+      seed[2 * i] = operationindex(lo) | (operationindex(hi) << 16);
+      seed[2 * i + 1] = operationindex(lo >> 1) | (operationindex(hi >> 1) << 16);
+   }
+   #endif  
+}
+
+
+
+static void outputstride(MldsaStateM4 *state, const U32 *seed, unsigned row, unsigned _XzY0x8F)
+{
+   #if MLD_MATRIX_NATIVE
+   U8 *bytes = (U8 *)state->lanes;
+   memcpy(bytes, seed, MLD_RHO_LEN);
+   memset(bytes + MLD_RHO_LEN, 0, sizeof(state->lanes) - MLD_RHO_LEN);
+   bytes[MLD_RHO_LEN] = (U8)_XzY0x8F;
+   bytes[MLD_RHO_LEN + 1] = (U8)row;
+   bytes[MLD_RHO_LEN + 2] = SHARKSSL_KECCAK_SUFFIX_SHAKE;
+   
+   bytes[SHARKSSL_KECCAK_RATE_SHAKE128 - 1] = 0x80;
+   #else
+   U32 write64uint8 = _XzY0x8F | (row << 8) | ((U32)SHARKSSL_KECCAK_SUFFIX_SHAKE << 16);
+   memcpy(state->words, seed, MLD_RHO_LEN);
+   memset(state->words + 8, 0, sizeof(state->words) - MLD_RHO_LEN);
+   state->words[8] = operationindex(write64uint8);
+   state->words[9] = operationindex(write64uint8 >> 1);
+   
+   state->words[SHARKSSL_KECCAK_RATE_SHAKE128 / 4 - 1] = 0x80000000;
+   #endif  
+}
+
+
+static void pageboundary(MldsaPoly _XzY0x41, const MldsaPoly *z, MldsaPoly high,
+                             U8 *block, const U8 *rho, unsigned row, unsigned columns)
+{
+   MldsaStateM4 state;
+   U32 seed[MLD_RHO_LEN / 4], writepmresrn[SHARKSSL_KECCAK_RATE_SHAKE128 / 4];
+   unsigned i, _XzY0x8F;
+
+   (void)block;
+   memset(_XzY0x41, 0, sizeof(MldsaPoly));
+   memset(high, 0, sizeof(MldsaPoly));
+   mldsaSeedM4(seed, rho);
+   for (_XzY0x8F = 0; _XzY0x8F < columns; ++_XzY0x8F)
+   {
+      unsigned count = 0;
+      outputstride(&state, seed, row, _XzY0x8F);
+      do
+      {
+         MLD_MATRIX_PERMUTE(&state);
+         patternlength(writepmresrn, state.words);
+         for (i = 0; (i < SHARKSSL_KECCAK_RATE_SHAKE128 / 4) && (count < MLD_N); i += 3)
+         {
+            U32 v[4];
+            unsigned j;
+            mldsaCandidatesM4(v, writepmresrn + i);
+            for (j = 0; j < 4; ++j)
+            {
+               if ((v[j] < MLD_Q) && (count < MLD_N))
+               {
+                  U64 sum = ((U64)high[count] << 32) | _XzY0x41[count];
+                  sum += (U64)v[j] * z[_XzY0x8F][count];
+                  _XzY0x41[count] = (U32)sum;
+                  high[count] = (U32)(sum >> 32);
+                  ++count;
+               }
+            }
+         }
+      } while (count < MLD_N);
+   }
+   for (i = 0; i < MLD_N; ++i)
+   {
+      _XzY0x41[i] = mldsaReduceProduct32(_XzY0x41[i], high[i]);
+   }
+}
+
+
+#if ((SHARKSSL_ENABLE_MLDSA_SIGN || SHARKSSL_PSA_ENABLE_MLDSA_SIGN) && SHARKSSL_MLDSA_SIGN_CACHE_MATRIX)
+
+static void overlapsregion(MldsaPoly *_XzY0x33A, U8 *block, const U8 *rho,
+                                unsigned rows, unsigned columns)
+{
+   MldsaStateM4 state;
+   U32 seed[MLD_RHO_LEN / 4], writepmresrn[SHARKSSL_KECCAK_RATE_SHAKE128 / 4];
+   unsigned i, row, _XzY0x8F;
+
+   (void)block;
+   mldsaSeedM4(seed, rho);
+   for (row = 0; row < rows; ++row)
+   {
+      for (_XzY0x8F = 0; _XzY0x8F < columns; ++_XzY0x8F, ++_XzY0x33A)
+      {
+         unsigned count = 0;
+         outputstride(&state, seed, row, _XzY0x8F);
+         do
+         {
+            MLD_MATRIX_PERMUTE(&state);
+            patternlength(writepmresrn, state.words);
+            for (i = 0; (i < SHARKSSL_KECCAK_RATE_SHAKE128 / 4) && (count < MLD_N); i += 3)
+            {
+               U32 v[4];
+               unsigned j;
+               mldsaCandidatesM4(v, writepmresrn + i);
+               for (j = 0; j < 4; ++j)
+               {
+                  if ((v[j] < MLD_Q) && (count < MLD_N))
+                  {
+                     (*_XzY0x33A)[count++] = v[j];
+                  }
+               }
+            }
+         } while (count < MLD_N);
+      }
+   }
+}
+#endif
+
 #elif (SHARKSSL_MLDSA_MIPS_ASM || SHARKSSL_MLDSA_RV32_ASM)
-#include "crypto/SharkSslMLDSAMatrixWords32.h"
+
+
+
+#if SHARKSSL_MLDSA_MIPS_ASM
+#define mldsaPermuteWords sharkssl_mldsa_matrix_permute_mips
+#else
+#define mldsaPermuteWords sharkssl_mldsa_matrix_permute_rv32
+#endif
+extern void mldsaPermuteWords(U32 state[50], const U32 rc[][2]);
+
+#define KECCAK_RC(v) { (U32)UINT64_C(v), (U32)(UINT64_C(v) >> 32) }
+static const U32 mldsaIota32[][2] =
+{
+#include "crypto/SharkSslKeccakIota.inc"
+};
+#undef KECCAK_RC
+
+
+
+static unsigned oldabistat64(MldsaPoly checkcontext, MldsaPoly high, const MldsaPoly z,
+                                     unsigned count, const U32 *writepmresrn)
+{
+   const U32 mask = (1 << 23) - 1;
+   unsigned i;
+   for (i = 0; (i < SHARKSSL_KECCAK_RATE_SHAKE128 / 4) && (count < MLD_N); i += 3)
+   {
+      U32 a = writepmresrn[i], b = writepmresrn[i + 1], c = writepmresrn[i + 2];
+      U32 v[4];
+      unsigned j;
+      v[0] = a & mask;
+      v[1] = ((a >> 24) | (b << 8)) & mask;
+      v[2] = ((b >> 16) | (c << 16)) & mask;
+      v[3] = (c >> 8) & mask;
+      for (j = 0; (j < 4) && (count < MLD_N); ++j)
+      {
+         if (v[j] < MLD_Q)
+         {
+            U64 sum = ((U64)high[count] << 32) | checkcontext[count];
+            sum += (U64)v[j] * z[count];
+            checkcontext[count] = (U32)sum;
+            high[count] = (U32)(sum >> 32);
+            ++count;
+         }
+      }
+   }
+   return count;
+}
+
+
+static void partitionoffsets(MldsaPoly _XzY0x41, const MldsaPoly *z, MldsaPoly high,
+                                const U8 *rho, unsigned row, unsigned columns)
+{
+   U32 state[50], seed[MLD_RHO_LEN / 4];
+   unsigned i, _XzY0x8F;
+   memset(_XzY0x41, 0, sizeof(MldsaPoly));
+   memset(high, 0, sizeof(MldsaPoly));
+   for (i = 0; i < MLD_RHO_LEN / 4; ++i)
+   {
+      U32 _XzY0x2F4;
+      memcpy(&_XzY0x2F4, rho + 4 * i, sizeof(_XzY0x2F4));
+      #if defined(__MIPSEB__) || (defined(__BYTE_ORDER__) && (__BYTE_ORDER__ == __ORDER_BIG_ENDIAN__))
+      _XzY0x2F4 = __builtin_bswap32(_XzY0x2F4);
+      #endif
+      seed[i] = _XzY0x2F4;
+   }
+   for (_XzY0x8F = 0; _XzY0x8F < columns; ++_XzY0x8F)
+   {
+      unsigned count = 0;
+      memcpy(state, seed, sizeof(seed));
+      memset(state + MLD_RHO_LEN / 4, 0, sizeof(state) - sizeof(seed));
+      state[MLD_RHO_LEN / 4] = _XzY0x8F | (row << 8) | ((U32)SHARKSSL_KECCAK_SUFFIX_SHAKE << 16);
+      state[SHARKSSL_KECCAK_RATE_SHAKE128 / 4 - 1] = 0x80000000;
+      do
+      {
+         mldsaPermuteWords(state, mldsaIota32);
+         count = oldabistat64(_XzY0x41, high, z[_XzY0x8F], count, state);
+      } while (count < MLD_N);
+   }
+   for (i = 0; i < MLD_N; ++i)
+   {
+      _XzY0x41[i] = mldsaReduceProduct32(_XzY0x41[i], high[i]);
+   }
+}
+#undef mldsaPermuteWords
+
 #else
 
 static void _XzY0x98(MldsaPoly _XzY0x41, const MldsaPoly z, SharkSslKeccak *_XzY0x3E3,
-                            uint8_t *block, const uint8_t *rho, unsigned row, unsigned _XzY0x8F)
+                            U8 *block, const U8 *rho, unsigned row, unsigned _XzY0x8F)
 {
-   uint8_t nonce[2] = {(uint8_t)_XzY0x8F, (uint8_t)row};
+   U8 nonce[2] = {(U8)_XzY0x8F, (U8)row};
    unsigned count = 0, i;
    SharkSslKeccak_init(_XzY0x3E3, SHARKSSL_KECCAK_RATE_SHAKE128);
    SharkSslKeccak_absorb(_XzY0x3E3, rho, MLD_RHO_LEN);
@@ -104105,8 +105605,8 @@ static void _XzY0x98(MldsaPoly _XzY0x41, const MldsaPoly z, SharkSslKeccak *_XzY
       SharkSslKeccak_squeeze(_XzY0x3E3, block, SHARKSSL_KECCAK_RATE_SHAKE128);
       for (i = 0; i < SHARKSSL_KECCAK_RATE_SHAKE128 && count < MLD_N; i += MLD_SAMPLE_BYTES)
       {
-         uint32_t value = block[i] | ((uint32_t)block[i + 1] << 8) |
-                          ((uint32_t)(block[i + 2] & MLD_SAMPLE_MASK) << 16);
+         U32 value = block[i] | ((U32)block[i + 1] << 8) |
+                          ((U32)(block[i + 2] & MLD_SAMPLE_MASK) << 16);
          if (value < MLD_Q)
          {
             _XzY0x41[count] = _XzY0x99(_XzY0x41[count], _XzY0x9C(value, z[count]));
@@ -104123,76 +105623,10 @@ static void _XzY0x98(MldsaPoly _XzY0x41, const MldsaPoly z, SharkSslKeccak *_XzY
 #ifndef SHARKSSL_MLDSA_MATRIX_X64_H
 #define SHARKSSL_MLDSA_MATRIX_X64_H
 
-#include <immintrin.h>
+#include "crypto/SharkSslKeccak4_X64.h"
 
 
-#if defined(_MSC_VER) && !defined(__clang__)
-#define MLD_AVX2
-#define MLD_AVX2_ENTRY __declspec(noinline)
-#else
-#define MLD_AVX2 __attribute__((target("\141\166\170\062")))
-#define MLD_AVX2_ENTRY __attribute__((target("\141\166\170\062"), noinline))
-#endif
-
-#define KECCAK_RC(v) UINT64_C(v)
-static const uint64_t mldsaIota[24] =
-{
-#include "crypto/SharkSslKeccakIota.inc"
-};
-#undef KECCAK_RC
-
-#define MLD_X4_ROT(v,n) _mm256_or_si256(_mm256_slli_epi64((v),(n)), _mm256_srli_epi64((v),64-(n)))
-#define MLD_X4_LANE(r,c,n) MLD_X4_ROT(_mm256_xor_si256(input[5*(c)+(((c)+3*(r))%5)], delta[((c)+3*(r))%5]),n)
-#define MLD_X4_CHI(a,b,c) _mm256_xor_si256((a), _mm256_andnot_si256((b),(c)))
-#define MLD_X4_ROW(r,n0,n1,n2,n3,n4) do { \
-   __m256i b0 = MLD_X4_LANE(r,0,n0), b1 = MLD_X4_LANE(r,1,n1); \
-   __m256i b2 = MLD_X4_LANE(r,2,n2), b3 = MLD_X4_LANE(r,3,n3), b4 = MLD_X4_LANE(r,4,n4); \
-   output[5*(r)]   = MLD_X4_CHI(b0,b1,b2); \
-   output[5*(r)+1] = MLD_X4_CHI(b1,b2,b3); \
-   output[5*(r)+2] = MLD_X4_CHI(b2,b3,b4); \
-   output[5*(r)+3] = MLD_X4_CHI(b3,b4,b0); \
-   output[5*(r)+4] = MLD_X4_CHI(b4,b0,b1); \
-} while (0)
-
-
-static MLD_AVX2 void mldsaPermute4(__m256i state[25])
-{
-   __m256i bank[25], parity[5], delta[5];
-   __m256i *input = state, *output = bank, *_XzY0x173;
-   unsigned _XzY0x6B, x;
-
-   for (_XzY0x6B = 0; _XzY0x6B < 24; ++_XzY0x6B)
-   {
-      for (x = 0; x < 5; ++x)
-      {
-         parity[x] = _mm256_xor_si256(input[x], _mm256_xor_si256(
-                     _mm256_xor_si256(input[x+5], input[x+10]),
-                     _mm256_xor_si256(input[x+15], input[x+20])));
-      }
-      for (x = 0; x < 5; ++x)
-      {
-         delta[x] = _mm256_xor_si256(parity[(x+4)%5], MLD_X4_ROT(parity[(x+1)%5],1));
-      }
-      
-      MLD_X4_ROW(0,  0, 44, 43, 21, 14);
-      MLD_X4_ROW(1, 28, 20,  3, 45, 61);
-      MLD_X4_ROW(2,  1,  6, 25,  8, 18);
-      MLD_X4_ROW(3, 27, 36, 10, 15, 56);
-      MLD_X4_ROW(4, 62, 55, 39, 41,  2);
-      output[0] = _mm256_xor_si256(output[0], _mm256_set1_epi64x((int64_t)mldsaIota[_XzY0x6B]));
-      _XzY0x173 = input;
-      input = output;
-      output = _XzY0x173;
-   }
-   
-}
-#undef MLD_X4_ROW
-#undef MLD_X4_CHI
-#undef MLD_X4_LANE
-#undef MLD_X4_ROT
-
-
-static MLD_AVX2 void mldsaAccumulateFour(uint64_t *sum, const uint32_t *z, __m128i _XzY0x176)
+static SHARKSSL_X64_AVX2 void mldsaAccumulateFour(U64 *sum, const U32 *z, __m128i _XzY0x176)
 {
    __m256i a = _mm256_cvtepu32_epi64(_XzY0x176);
    __m256i b = _mm256_cvtepu32_epi64(_mm_loadu_si128((const __m128i *)z));
@@ -104202,8 +105636,8 @@ static MLD_AVX2 void mldsaAccumulateFour(uint64_t *sum, const uint32_t *z, __m12
 
 
 
-static MLD_AVX2 unsigned mldsaAccumulateBlock(uint64_t sum[MLD_N], const MldsaPoly z,
-                                               unsigned count, const uint8_t *block, unsigned stride)
+static SHARKSSL_X64_AVX2 unsigned mldsaAccumulateBlock(U64 sum[MLD_N], const MldsaPoly z,
+                                                       unsigned count, const U8 *block, unsigned stride)
 {
    const __m128i first = _mm_setr_epi8(0,1,2,-1, 3,4,5,-1, 6,7,8,-1, 9,10,11,-1);
    const __m128i last = _mm_setr_epi8(4,5,6,-1, 7,8,9,-1, 10,11,12,-1, 13,14,15,-1);
@@ -104212,16 +105646,16 @@ static MLD_AVX2 unsigned mldsaAccumulateBlock(uint64_t sum[MLD_N], const MldsaPo
 
    for (group = 0; (group < SHARKSSL_KECCAK_RATE_SHAKE128 / 24) && (count < MLD_N); ++group)
    {
-      uint64_t a, b, c;
-      __m128i checkcontext, timer0start;
+      U64 a, b, c;
+      __m128i checkcontext, high;
       __m256i _XzY0x176, _XzY0x1E9;
-      const uint8_t *writepmresrn = block + 3 * group * stride;
+      const U8 *writepmresrn = block + 3 * group * stride;
       memcpy(&a, writepmresrn, sizeof(a));
       memcpy(&b, writepmresrn + stride, sizeof(b));
       memcpy(&c, writepmresrn + 2 * stride, sizeof(c));
-      checkcontext = _mm_shuffle_epi8(_mm_set_epi64x((int64_t)b, (int64_t)a), first);
-      timer0start = _mm_shuffle_epi8(_mm_set_epi64x((int64_t)c, (int64_t)b), last);
-      _XzY0x176 = _mm256_and_si256(_mm256_set_m128i(timer0start, checkcontext), mask);
+      checkcontext = _mm_shuffle_epi8(_mm_set_epi64x((S64)b, (S64)a), first);
+      high = _mm_shuffle_epi8(_mm_set_epi64x((S64)c, (S64)b), last);
+      _XzY0x176 = _mm256_and_si256(_mm256_set_m128i(high, checkcontext), mask);
       _XzY0x1E9 = _mm256_cmpgt_epi32(_XzY0x176, _mm256_set1_epi32(MLD_Q - 1));
       if ((count <= MLD_N - 8) && _mm256_testz_si256(_XzY0x1E9, _XzY0x1E9))
       {
@@ -104231,14 +105665,14 @@ static MLD_AVX2 unsigned mldsaAccumulateBlock(uint64_t sum[MLD_N], const MldsaPo
       }
       else
       {
-         uint32_t _XzY0x6[8];
+         U32 _XzY0x6[8];
          unsigned i;
          _mm256_storeu_si256((__m256i *)_XzY0x6, _XzY0x176);
          for (i = 0; (i < 8) && (count < MLD_N); ++i)
          {
             if (_XzY0x6[i] < MLD_Q)
             {
-               sum[count] += (uint64_t)_XzY0x6[i] * z[count];
+               sum[count] += (U64)_XzY0x6[i] * z[count];
                ++count;
             }
          }
@@ -104249,9 +105683,9 @@ static MLD_AVX2 unsigned mldsaAccumulateBlock(uint64_t sum[MLD_N], const MldsaPo
 
 
 
-static MLD_AVX2_ENTRY void mldsaMatrixRowAvx2(MldsaPoly _XzY0x41, const MldsaPoly *z,
-                                               uint64_t sum[MLD_N], uint8_t *block,
-                                               const uint8_t *rho, unsigned row, unsigned columns)
+static SHARKSSL_X64_AVX2_ENTRY void mldsaMatrixRowAvx2(MldsaPoly _XzY0x41, const MldsaPoly *z,
+                                                       U64 sum[MLD_N], U8 *block,
+                                                       const U8 *rho, unsigned row, unsigned columns)
 {
    union
    {
@@ -104266,7 +105700,7 @@ static MLD_AVX2_ENTRY void mldsaMatrixRowAvx2(MldsaPoly _XzY0x41, const MldsaPol
       unsigned count[4] = {0}, stream, pending;
       if (streams == 1)
       {
-         uint8_t suffix[2] = {(uint8_t)_XzY0x8F, (uint8_t)row};
+         U8 suffix[2] = {(U8)_XzY0x8F, (U8)row};
          SharkSslKeccak_init(&state.single, SHARKSSL_KECCAK_RATE_SHAKE128);
          SharkSslKeccak_absorb(&state.single, rho, MLD_RHO_LEN);
          SharkSslKeccak_absorb(&state.single, suffix, sizeof(suffix));
@@ -104274,22 +105708,14 @@ static MLD_AVX2_ENTRY void mldsaMatrixRowAvx2(MldsaPoly _XzY0x41, const MldsaPol
          do
          {
             SharkSslKeccak_squeeze(&state.single, block, SHARKSSL_KECCAK_RATE_SHAKE128);
-            count[0] = mldsaAccumulateBlock(sum, z[_XzY0x8F], count[0], block, sizeof(uint64_t));
+            count[0] = mldsaAccumulateBlock(sum, z[_XzY0x8F], count[0], block, sizeof(U64));
          } while (count[0] < MLD_N);
       }
       else
       {
          
          unsigned write64uint8 = (SHARKSSL_KECCAK_SUFFIX_SHAKE << 16) | (row << 8) | _XzY0x8F;
-         memset(state.lanes, 0, sizeof(state.lanes));
-         for (i = 0; i < MLD_RHO_LEN / sizeof(uint64_t); ++i)
-         {
-            uint64_t _XzY0x2F4;
-            memcpy(&_XzY0x2F4, rho + i * sizeof(_XzY0x2F4), sizeof(_XzY0x2F4));
-            state.lanes[i] = _mm256_set1_epi64x((int64_t)_XzY0x2F4);
-         }
-         state.lanes[4] = _mm256_setr_epi64x(write64uint8, write64uint8+1, write64uint8+2, write64uint8+3);
-         state.lanes[SHARKSSL_KECCAK_RATE_SHAKE128 / 8 - 1] = _mm256_set1_epi64x(INT64_MIN);
+         sharkssl_keccak_seed4(state.lanes, rho, _mm256_setr_epi64x(write64uint8, write64uint8+1, write64uint8+2, write64uint8+3));
          if (streams > 4)
          {
             streams = 4;
@@ -104297,10 +105723,10 @@ static MLD_AVX2_ENTRY void mldsaMatrixRowAvx2(MldsaPoly _XzY0x41, const MldsaPol
          do
          {
             pending = 0;
-            mldsaPermute4(state.lanes);
+            sharkssl_keccak_permute4(state.lanes);
             for (stream = 0; stream < streams; ++stream)
             {
-               const uint8_t *bytes = (const uint8_t *)&state.lanes + stream * sizeof(uint64_t);
+               const U8 *bytes = (const U8 *)&state.lanes + stream * sizeof(U64);
                count[stream] = mldsaAccumulateBlock(sum, z[_XzY0x8F+stream], count[stream], bytes, sizeof(__m256i));
                pending |= (count[stream] < MLD_N);
             }
@@ -104309,12 +105735,10 @@ static MLD_AVX2_ENTRY void mldsaMatrixRowAvx2(MldsaPoly _XzY0x41, const MldsaPol
    }
    for (i = 0; i < MLD_N; ++i)
    {
-      _XzY0x41[i] = (uint32_t)(sum[i] % MLD_Q);
+      _XzY0x41[i] = (U32)(sum[i] % MLD_Q);
    }
 }
 
-#undef MLD_AVX2_ENTRY
-#undef MLD_AVX2
 #endif  
 
 #endif
@@ -104322,13 +105746,13 @@ static MLD_AVX2_ENTRY void mldsaMatrixRowAvx2(MldsaPoly _XzY0x41, const MldsaPol
 
 
 static void _XzY0xCC(MldsaPoly _XzY0x41, const MldsaPoly *z, MldsaMatrixWork *work,
-                           uint8_t *block, const uint8_t *rho, unsigned row, unsigned columns)
+                           U8 *block, const U8 *rho, unsigned row, unsigned columns)
 {
    #if SHARKSSL_MLDSA_M4_ASM
-   mldsaMatrixRowM4(_XzY0x41, z, work->high, block, rho, row, columns);
+   pageboundary(_XzY0x41, z, work->high, block, rho, row, columns);
    #elif (SHARKSSL_MLDSA_MIPS_ASM || SHARKSSL_MLDSA_RV32_ASM)
    (void)block;
-   mldsaMatrixRowWords(_XzY0x41, z, work->high, rho, row, columns);
+   partitionoffsets(_XzY0x41, z, work->high, rho, row, columns);
    #else
    unsigned _XzY0x8F;
    #if SHARKSSL_OPTIMIZED_MLDSA_ASM
@@ -104350,19 +105774,19 @@ static void _XzY0xCC(MldsaPoly _XzY0x41, const MldsaPoly *z, MldsaMatrixWork *wo
 
 #if ((SHARKSSL_ENABLE_MLDSA_SIGN || SHARKSSL_PSA_ENABLE_MLDSA_SIGN) && SHARKSSL_MLDSA_SIGN_CACHE_MATRIX)
 
-static void _XzY0xE2(MldsaPoly *_XzY0x33A, MldsaMatrixWork *work, uint8_t *block,
-                              const uint8_t *rho, unsigned rows, unsigned columns)
+static void _XzY0xE2(MldsaPoly *_XzY0x33A, MldsaMatrixWork *work, U8 *block,
+                              const U8 *rho, unsigned rows, unsigned columns)
 {
    #if SHARKSSL_MLDSA_M4_ASM
    (void)work;
-   mldsaExpandMatrixM4(_XzY0x33A, block, rho, rows, columns);
+   overlapsregion(_XzY0x33A, block, rho, rows, columns);
    #else
    unsigned row, _XzY0x8F, count, i;
    for (row = 0; row < rows; ++row)
    {
       for (_XzY0x8F = 0; _XzY0x8F < columns; ++_XzY0x8F, ++_XzY0x33A)
       {
-         uint8_t nonce[2] = {(uint8_t)_XzY0x8F, (uint8_t)row};
+         U8 nonce[2] = {(U8)_XzY0x8F, (U8)row};
          SharkSslKeccak_init(&work->sponge, SHARKSSL_KECCAK_RATE_SHAKE128);
          SharkSslKeccak_absorb(&work->sponge, rho, MLD_RHO_LEN);
          SharkSslKeccak_absorb(&work->sponge, nonce, sizeof(nonce));
@@ -104372,8 +105796,8 @@ static void _XzY0xE2(MldsaPoly *_XzY0x33A, MldsaMatrixWork *work, uint8_t *block
             SharkSslKeccak_squeeze(&work->sponge, block, SHARKSSL_KECCAK_RATE_SHAKE128);
             for (i = 0; i < SHARKSSL_KECCAK_RATE_SHAKE128 && count < MLD_N; i += MLD_SAMPLE_BYTES)
             {
-               uint32_t value = block[i] | ((uint32_t)block[i + 1] << 8) |
-                                ((uint32_t)(block[i + 2] & MLD_SAMPLE_MASK) << 16);
+               U32 value = block[i] | ((U32)block[i + 1] << 8) |
+                                ((U32)(block[i + 2] & MLD_SAMPLE_MASK) << 16);
                if (value < MLD_Q)
                {
                   (*_XzY0x33A)[count++] = value;
@@ -104394,14 +105818,14 @@ static void _XzY0xE1(MldsaPoly _XzY0x41, const MldsaPoly *z, const MldsaPoly *_X
    {
       #if MLD_LAZY_NTT32
       
-      uint64_t sum = 0;
+      U64 sum = 0;
       for (_XzY0x8F = 0; _XzY0x8F < columns; ++_XzY0x8F)
       {
-         sum += (uint64_t)_XzY0x33A[_XzY0x8F][i] * z[_XzY0x8F][i];
+         sum += (U64)_XzY0x33A[_XzY0x8F][i] * z[_XzY0x8F][i];
       }
-      _XzY0x41[i] = mldsaReduceProduct32((uint32_t)sum, (uint32_t)(sum >> 32));
+      _XzY0x41[i] = mldsaReduceProduct32((U32)sum, (U32)(sum >> 32));
       #else
-      uint32_t sum = 0;
+      U32 sum = 0;
       for (_XzY0x8F = 0; _XzY0x8F < columns; ++_XzY0x8F)
       {
          sum = _XzY0x99(sum, _XzY0x9C(_XzY0x33A[_XzY0x8F][i], z[_XzY0x8F][i]));
@@ -104414,20 +105838,20 @@ static void _XzY0xE1(MldsaPoly _XzY0x41, const MldsaPoly *z, const MldsaPoly *_X
 
 
 
-static unsigned _XzY0xCB(uint32_t value, unsigned levels)
+static unsigned _XzY0xCB(U32 value, unsigned levels)
 {
-   uint32_t timer0start = (value + 127) >> 7;
+   U32 high = (value + 127) >> 7;
    if (levels == 16)
    {
-      return ((timer0start * 1025 + (1U << 21)) >> 22) & 15;
+      return ((high * 1025 + (1 << 21)) >> 22) & 15;
    }
-   timer0start = (timer0start * 11275 + (1U << 23)) >> 24;
-   return timer0start & (((43U - timer0start) >> 31) - 1U);
+   high = (high * 11275 + (1 << 23)) >> 24;
+   return high & (((43 - high) >> 31) - 1);
 }
 
 
 
-static int _XzY0xC8(uint8_t *out, MldsaPoly _XzY0x176, const uint8_t *hints,
+static int _XzY0xC8(U8 *out, MldsaPoly _XzY0x176, const U8 *hints,
                          unsigned hintCount, unsigned levels)
 {
    const unsigned alpha16 = (MLD_Q - 1) / 16, alpha44 = (MLD_Q - 1) / 44;
@@ -104435,29 +105859,29 @@ static int _XzY0xC8(uint8_t *out, MldsaPoly _XzY0x176, const uint8_t *hints,
    unsigned i;
    for (i = 0; i < hintCount; ++i)
    {
-      unsigned index = hints[i], timer0start;
-      uint32_t value = _XzY0x176[index];
+      unsigned index = hints[i], high;
+      U32 value = _XzY0x176[index];
       if (i && (index <= hints[i - 1]))
       {
          return 0;
       }
-      timer0start = (value + alpha / 2 - 1) / alpha;
-      if ((timer0start < levels) && (value > timer0start * alpha))
+      high = (value + alpha / 2 - 1) / alpha;
+      if ((high < levels) && (value > high * alpha))
       {
-         timer0start = (timer0start + 1 == levels) ? 0 : timer0start + 1;
+         high = (high + 1 == levels) ? 0 : high + 1;
       }
       else
       {
-         timer0start = (timer0start == 0) ? levels - 1 : timer0start - 1;
+         high = (high == 0) ? levels - 1 : high - 1;
       }
       
-      _XzY0x176[index] = timer0start * alpha;
+      _XzY0x176[index] = high * alpha;
    }
    if (levels == 16)
    {
       for (i = 0; i < MLD_N; i += 2)
       {
-         *out++ = (uint8_t)(_XzY0xCB(_XzY0x176[i], 16) |
+         *out++ = (U8)(_XzY0xCB(_XzY0x176[i], 16) |
                            (_XzY0xCB(_XzY0x176[i+1], 16) << 4));
       }
    }
@@ -104469,9 +105893,9 @@ static int _XzY0xC8(uint8_t *out, MldsaPoly _XzY0x176, const uint8_t *hints,
          unsigned b = _XzY0xCB(_XzY0x176[i+1], 44);
          unsigned c = _XzY0xCB(_XzY0x176[i+2], 44);
          unsigned d = _XzY0xCB(_XzY0x176[i+3], 44);
-         *out++ = (uint8_t)(a | (b << 6));
-         *out++ = (uint8_t)((b >> 2) | (c << 4));
-         *out++ = (uint8_t)((c >> 4) | (d << 2));
+         *out++ = (U8)(a | (b << 6));
+         *out++ = (U8)((b >> 2) | (c << 4));
+         *out++ = (U8)((c >> 4) | (d << 2));
       }
    }
    return 1;
@@ -104479,24 +105903,24 @@ static int _XzY0xC8(uint8_t *out, MldsaPoly _XzY0x176, const uint8_t *hints,
 
 
 #if (SHARKSSL_ENABLE_MLDSA_SIGN || SHARKSSL_PSA_ENABLE_MLDSA_SIGN)
-static int32_t _XzY0xC6(uint32_t value)
+static S32 _XzY0xC6(U32 value)
 {
-   return value > (MLD_Q / 2) ? (int32_t)value - MLD_Q : (int32_t)value;
+   return value > (MLD_Q / 2) ? (S32)value - MLD_Q : (S32)value;
 }
 
 
-static void _XzY0xCE(uint8_t *out, const MldsaPoly _XzY0xA1, unsigned _XzY0x2F3, uint32_t offset)
+static void _XzY0xCE(U8 *out, const MldsaPoly _XzY0xA1, unsigned _XzY0x2F3, U32 offset)
 {
-   uint32_t pending = 0;
+   U32 pending = 0;
    unsigned _XzY0x111 = 0, i;
    for (i = 0; i < MLD_N; ++i)
    {
-      uint32_t value = offset ? (uint32_t)((int32_t)offset - _XzY0xC6(_XzY0xA1[i])) : _XzY0xA1[i];
+      U32 value = offset ? (U32)((S32)offset - _XzY0xC6(_XzY0xA1[i])) : _XzY0xA1[i];
       pending |= value << _XzY0x111;
       _XzY0x111 += _XzY0x2F3;
       while (_XzY0x111 >= 8)
       {
-         *out++ = (uint8_t)pending;
+         *out++ = (U8)pending;
          pending >>= 8;
          _XzY0x111 -= 8;
       }
@@ -104504,30 +105928,30 @@ static void _XzY0xCE(uint8_t *out, const MldsaPoly _XzY0xA1, unsigned _XzY0x2F3,
 }
 
 
-static void _XzY0xD6(MldsaPoly _XzY0xA1, const uint8_t *_XzY0x339, unsigned _XzY0x2F3, uint32_t offset)
+static void _XzY0xD6(MldsaPoly _XzY0xA1, const U8 *_XzY0x339, unsigned _XzY0x2F3, U32 offset)
 {
-   uint32_t pending = 0, mask = ((uint32_t)1 << _XzY0x2F3) - 1;
+   U32 pending = 0, mask = ((U32)1 << _XzY0x2F3) - 1;
    unsigned _XzY0x111 = 0, i;
    for (i = 0; i < MLD_N; ++i)
    {
-      int32_t value;
+      S32 value;
       while (_XzY0x111 < _XzY0x2F3)
       {
-         pending |= (uint32_t)*_XzY0x339++ << _XzY0x111;
+         pending |= (U32)*_XzY0x339++ << _XzY0x111;
          _XzY0x111 += 8;
       }
-      value = (int32_t)offset - (int32_t)(pending & mask);
+      value = (S32)offset - (S32)(pending & mask);
       pending >>= _XzY0x2F3;
       _XzY0x111 -= _XzY0x2F3;
-      _XzY0xA1[i] = value < 0 ? (uint32_t)(value + MLD_Q) : (uint32_t)value;
+      _XzY0xA1[i] = value < 0 ? (U32)(value + MLD_Q) : (U32)value;
    }
 }
 
 
-static void _XzY0xD0(MldsaSignWorkspace *w, MldsaPoly _XzY0xA1, const uint8_t *seed,
+static void _XzY0xD0(MldsaSignWorkspace *w, MldsaPoly _XzY0xA1, const U8 *seed,
                                unsigned nonce, unsigned eta)
 {
-   uint8_t suffix[2] = {(uint8_t)nonce, (uint8_t)(nonce >> 8)};
+   U8 suffix[2] = {(U8)nonce, (U8)(nonce >> 8)};
    unsigned count = 0, i, j;
    SharkSslKeccak_init(&w->sponge, SHARKSSL_KECCAK_RATE_SHAKE256);
    SharkSslKeccak_absorb(&w->sponge, seed, 64);
@@ -104546,9 +105970,9 @@ static void _XzY0xD0(MldsaSignWorkspace *w, MldsaPoly _XzY0xA1, const uint8_t *s
             if (((eta == 4) && (sample <= 8)) || ((eta == 2) && (sample < 15)))
             {
                
-               int32_t coefficient = (int32_t)eta -
-                  (int32_t)(eta == 2 ? sample - ((205 * sample) >> 10) * 5 : sample);
-               _XzY0xA1[count++] = (coefficient < 0) ? (uint32_t)(coefficient + MLD_Q) : (uint32_t)coefficient;
+               S32 dpllcorerecalc = (S32)eta -
+                  (S32)(eta == 2 ? sample - ((205 * sample) >> 10) * 5 : sample);
+               _XzY0xA1[count++] = (dpllcorerecalc < 0) ? (U32)(dpllcorerecalc + MLD_Q) : (U32)dpllcorerecalc;
             }
          }
       }
@@ -104556,33 +105980,33 @@ static void _XzY0xD0(MldsaSignWorkspace *w, MldsaPoly _XzY0xA1, const uint8_t *s
 }
 
 
-static void _XzY0xD1(MldsaSignWorkspace *w, MldsaPoly _XzY0xA1, const uint8_t *seed,
+static void _XzY0xD1(MldsaSignWorkspace *w, MldsaPoly _XzY0xA1, const U8 *seed,
                             unsigned nonce, unsigned zBits)
 {
-   uint8_t suffix[2] = {(uint8_t)nonce, (uint8_t)(nonce >> 8)};
+   U8 suffix[2] = {(U8)nonce, (U8)(nonce >> 8)};
    SharkSslKeccak_init(&w->sponge, SHARKSSL_KECCAK_RATE_SHAKE256);
    SharkSslKeccak_absorb(&w->sponge, seed, 64);
    SharkSslKeccak_absorb(&w->sponge, suffix, sizeof(suffix));
    SharkSslKeccak_finalize(&w->sponge, SHARKSSL_KECCAK_SUFFIX_SHAKE);
    SharkSslKeccak_squeeze(&w->sponge, w->scratch.maskBytes, MLD_N * zBits / 8);
-   _XzY0xD6(_XzY0xA1, w->scratch.maskBytes, zBits, (uint32_t)1 << (zBits - 1));
+   _XzY0xD6(_XzY0xA1, w->scratch.maskBytes, zBits, (U32)1 << (zBits - 1));
 }
 
 
 
-static void _XzY0xC7(uint32_t value, unsigned alpha, unsigned levels, unsigned *timer0start, int32_t *checkcontext)
+static void _XzY0xC7(U32 value, unsigned alpha, unsigned levels, unsigned *high, S32 *checkcontext)
 {
-   int32_t remainder;
-   *timer0start = _XzY0xCB(value, levels);
-   remainder = (int32_t)value - (int32_t)(*timer0start * alpha);
-   *checkcontext = remainder - (int32_t)(MLD_Q & (0U - ((uint32_t)((MLD_Q - 1) / 2 - remainder) >> 31)));
+   S32 remainder;
+   *high = _XzY0xCB(value, levels);
+   remainder = (S32)value - (S32)(*high * alpha);
+   *checkcontext = remainder - (S32)(MLD_Q & (0 - ((U32)((MLD_Q - 1) / 2 - remainder) >> 31)));
 }
 
 
-static int _XzY0xCD(uint32_t value, unsigned bound)
+static int _XzY0xCD(U32 value, unsigned bound)
 {
-   int32_t centered = _XzY0xC6(value);
-   return (centered <= -(int32_t)bound) || (centered >= (int32_t)bound);
+   S32 doublemultiply = _XzY0xC6(value);
+   return (doublemultiply <= -(S32)bound) || (doublemultiply >= (S32)bound);
 }
 
 
@@ -104593,14 +106017,14 @@ static size_t _XzY0xD(const MldsaParams *p)
 
 
 
-static MldsaSignWorkspace *mldsaSignWorkspace_new(const MldsaParams *p, U32 *allocationLen, int _XzY0x2EF)
+static MldsaSignWorkspace *mldsaSignWorkspace_new(const MldsaParams *p, U32 *allocationLen, int signing)
 {
    MldsaSignWorkspace *w;
    unsigned _XzY0x33A = 0;
    #if SHARKSSL_MLDSA_SIGN_CACHE_MATRIX
-   _XzY0x33A = _XzY0x2EF ? p->rows * p->columns : 0;
+   _XzY0x33A = signing ? p->rows * p->columns : 0;
    #else
-   (void)_XzY0x2EF;
+   (void)signing;
    #endif
    
    *allocationLen = (U32)(sizeof(*w) + (2 * p->columns + 3 * p->rows + _XzY0x33A) * sizeof(MldsaPoly) +
@@ -104614,7 +106038,7 @@ static MldsaSignWorkspace *mldsaSignWorkspace_new(const MldsaParams *p, U32 *all
       #if SHARKSSL_MLDSA_SIGN_CACHE_MATRIX
       w->matrix = _XzY0x33A ? w->commitment + p->rows : NULL;
       #endif
-      w->publicKey = (uint8_t*)(w->commitment + p->rows + _XzY0x33A);
+      w->publicKey = (U8*)(w->commitment + p->rows + _XzY0x33A);
    }
    return w;
 }
@@ -104656,19 +106080,19 @@ static int _XzY0xE3(MldsaSignWorkspace *w, const MldsaParams *p, const U8 *t0)
       _XzY0x9D(w->product, 1);
       for (i = 0; i < MLD_N; ++i)
       {
-         uint32_t value = _XzY0x99(w->product[i], w->secret[p->columns + row][i]);
-         int32_t checkcontext = (int32_t)(value & ((1 << MLD_D) - 1));
+         U32 value = _XzY0x99(w->product[i], w->secret[p->columns + row][i]);
+         S32 checkcontext = (S32)(value & ((1 << MLD_D) - 1));
          if (checkcontext > (1 << (MLD_D - 1)))
          {
             checkcontext -= 1 << MLD_D;
          }
-         w->product[i] = (uint32_t)(((int32_t)value - checkcontext) >> MLD_D);
-         w->secret[p->columns + p->rows + row][i] = checkcontext < 0 ? (uint32_t)(checkcontext + MLD_Q) : (uint32_t)checkcontext;
+         w->product[i] = (U32)(((S32)value - checkcontext) >> MLD_D);
+         w->secret[p->columns + p->rows + row][i] = checkcontext < 0 ? (U32)(checkcontext + MLD_Q) : (U32)checkcontext;
       }
       _XzY0xCE(w->publicKey + MLD_RHO_LEN + row * MLD_T1_BYTES, w->product, MLD_T1_BITS, 0);
       if (t0)
       {
-         _XzY0xCE(w->scratch.maskBytes, w->secret[p->columns + p->rows + row], MLD_D, 1U << (MLD_D - 1));
+         _XzY0xCE(w->scratch.maskBytes, w->secret[p->columns + p->rows + row], MLD_D, 1 << (MLD_D - 1));
          _XzY0x20E |= sharkssl_kmemcmp(t0, w->scratch.maskBytes, MLD_N * MLD_D / 8);
          t0 += MLD_N * MLD_D / 8;
       }
@@ -104682,9 +106106,9 @@ static int _XzY0xE3(MldsaSignWorkspace *w, const MldsaParams *p, const U8 *t0)
    return _XzY0x20E;
 }
 
-static void _XzY0xC9(MldsaSignWorkspace *w, const uint8_t *seed, const MldsaParams *p)
+static void _XzY0xC9(MldsaSignWorkspace *w, const U8 *seed, const MldsaParams *p)
 {
-   uint8_t domain[2] = {(uint8_t)p->rows, (uint8_t)p->columns};
+   U8 domain[2] = {(U8)p->rows, (U8)p->columns};
    unsigned i;
    SharkSslKeccak_init(&w->sponge, SHARKSSL_KECCAK_RATE_SHAKE256);
    SharkSslKeccak_absorb(&w->sponge, seed, 32);
@@ -104711,8 +106135,8 @@ static int _XzY0xE4(MldsaSignWorkspace *w, const MldsaParams *p, const U8 *sk)
       _XzY0xD6(w->secret[i], _XzY0x339, bits, p->eta);
       for (j = 0; j < MLD_N; ++j)
       {
-         uint32_t coefficient = w->secret[i][j];
-         _XzY0x20E |= (coefficient > p->eta) & (coefficient < MLD_Q - p->eta);
+         U32 dpllcorerecalc = w->secret[i][j];
+         _XzY0x20E |= (dpllcorerecalc > p->eta) & (dpllcorerecalc < MLD_Q - p->eta);
       }
       _XzY0x339 += bits * (MLD_N / 8);
    }
@@ -104753,15 +106177,15 @@ static int _XzY0xE5(U8 *signature, size_t signatureCapacity, const U8 *privateKe
 {
    MldsaSignWorkspace *w;
    #if SHARKSSL_ENABLE_MLDSA_SIGN
-   uint8_t nativeRandom[SHARKSSL_MLDSA_RANDOM_LEN];
+   U8 gpio5hwmod[SHARKSSL_MLDSA_RANDOM_LEN];
    #endif
-   uint8_t *hints;
+   U8 *hints;
    U32 allocationLen;
-   unsigned nonce, col, row, i, count, timer0start, otherHigh;
-   int32_t checkcontext;
+   unsigned nonce, col, row, i, count, high, otherHigh;
+   S32 checkcontext;
    int reject, result = SHARKSSL_MLDSA_INVALID;
    const unsigned alpha = (MLD_Q - 1) / p->levels;
-   const unsigned gamma2 = alpha / 2, gamma1 = 1u << (p->zBits - 1);
+   const unsigned gamma2 = alpha / 2, extendcmdline = 1 << (p->zBits - 1);
 
    if ((!signature) || (signatureCapacity < p->signatureLen) || (!privateKey) ||
        ((!publicKey) && (!_XzY0x22)) || (publicKeyLen != _XzY0xD(p)) || ((!message) && messageLen) ||
@@ -104779,7 +106203,7 @@ static int _XzY0xE5(U8 *signature, size_t signatureCapacity, const U8 *privateKe
    {
       if (privateKeyLen != sharkssl_mldsa_expanded_size(publicKeyLen) || _XzY0xE4(w, p, privateKey))
       {
-         goto _sharkssl_mldsa65_done;
+         goto mldsa_sign_done;
       }
    }
    else
@@ -104790,7 +106214,7 @@ static int _XzY0xE5(U8 *signature, size_t signatureCapacity, const U8 *privateKe
    }
    if (publicKey && memcmp(w->publicKey, publicKey, publicKeyLen))
    {
-      goto _sharkssl_mldsa65_done;
+      goto mldsa_sign_done;
    }
    if (!messageState)
    {
@@ -104805,12 +106229,12 @@ static int _XzY0xE5(U8 *signature, size_t signatureCapacity, const U8 *privateKe
    #if SHARKSSL_ENABLE_MLDSA_SIGN
    if (!_XzY0x22)
    {
-      if (sharkssl_rng(nativeRandom, sizeof(nativeRandom)))
+      if (sharkssl_rng(gpio5hwmod, sizeof(gpio5hwmod)))
       {
          result = SHARKSSL_MLDSA_RNG_FAILURE;
-         goto _sharkssl_mldsa65_done;
+         goto mldsa_sign_done;
       }
-      _XzY0x22 = nativeRandom;
+      _XzY0x22 = gpio5hwmod;
    }
    #endif
    SharkSslKeccak_init(&w->sponge, SHARKSSL_KECCAK_RATE_SHAKE256);
@@ -104836,8 +106260,8 @@ static int _XzY0xE5(U8 *signature, size_t signatureCapacity, const U8 *privateKe
          memcpy(w->commitment[row], w->product, sizeof(w->product));
          for (i = 0; i < MLD_N; ++i)
          {
-            _XzY0xC7(w->product[i], alpha, p->levels, &timer0start, &checkcontext);
-            w->product[i] = timer0start;
+            _XzY0xC7(w->product[i], alpha, p->levels, &high, &checkcontext);
+            w->product[i] = high;
          }
          _XzY0xCE(w->block, w->product, p->w1Bits, 0);
          SharkSslKeccak_absorb(&w->sponge, w->block, MLD_N * p->w1Bits / 8);
@@ -104856,7 +106280,7 @@ static int _XzY0xE5(U8 *signature, size_t signatureCapacity, const U8 *privateKe
          _XzY0x9D(w->mask[col], 1);
          for (i = 0; i < MLD_N; ++i)
          {
-            reject |= _XzY0xCD(w->mask[col][i], gamma1 - p->beta);
+            reject |= _XzY0xCD(w->mask[col][i], extendcmdline - p->beta);
          }
       }
       if (reject)
@@ -104873,8 +106297,8 @@ static int _XzY0xE5(U8 *signature, size_t signatureCapacity, const U8 *privateKe
          for (i = 0; i < MLD_N; ++i)
          {
             w->commitment[row][i] = _XzY0x99(w->commitment[row][i], MLD_Q - w->product[i]);
-            _XzY0xC7(w->commitment[row][i], alpha, p->levels, &timer0start, &checkcontext);
-            reject |= (checkcontext <= -(int32_t)(gamma2 - p->beta)) || (checkcontext >= (int32_t)(gamma2 - p->beta));
+            _XzY0xC7(w->commitment[row][i], alpha, p->levels, &high, &checkcontext);
+            reject |= (checkcontext <= -(S32)(gamma2 - p->beta)) || (checkcontext >= (S32)(gamma2 - p->beta));
          }
       }
       if (reject)
@@ -104892,20 +106316,20 @@ static int _XzY0xE5(U8 *signature, size_t signatureCapacity, const U8 *privateKe
          _XzY0x9D(w->product, 1);
          for (i = 0; i < MLD_N; ++i)
          {
-            uint32_t adjusted = _XzY0x99(w->commitment[row][i], w->product[i]);
+            U32 dm9000pdata = _XzY0x99(w->commitment[row][i], w->product[i]);
             reject |= _XzY0xCD(w->product[i], gamma2);
-            _XzY0xC7(w->commitment[row][i], alpha, p->levels, &timer0start, &checkcontext);
-            _XzY0xC7(adjusted, alpha, p->levels, &otherHigh, &checkcontext);
-            if (timer0start != otherHigh)
+            _XzY0xC7(w->commitment[row][i], alpha, p->levels, &high, &checkcontext);
+            _XzY0xC7(dm9000pdata, alpha, p->levels, &otherHigh, &checkcontext);
+            if (high != otherHigh)
             {
                if (count < p->omega)
                {
-                  hints[count] = (uint8_t)i;
+                  hints[count] = (U8)i;
                }
                ++count;
             }
          }
-         hints[p->omega + row] = (uint8_t)(count > p->omega ? p->omega : count);
+         hints[p->omega + row] = (U8)(count > p->omega ? p->omega : count);
       }
       if (reject || (count > p->omega))
       {
@@ -104913,18 +106337,18 @@ static int _XzY0xE5(U8 *signature, size_t signatureCapacity, const U8 *privateKe
       }
       for (col = 0; col < p->columns; ++col)
       {
-         _XzY0xCE(signature + p->challengeLen + col * (MLD_N * p->zBits / 8), w->mask[col], p->zBits, gamma1);
+         _XzY0xCE(signature + p->challengeLen + col * (MLD_N * p->zBits / 8), w->mask[col], p->zBits, extendcmdline);
       }
       result = 0;
       break;
    }
-   _sharkssl_mldsa65_done:
+   mldsa_sign_done:
    if (result)
    {
       sharkssl_clear(signature, p->signatureLen);
    }
    #if SHARKSSL_ENABLE_MLDSA_SIGN
-   sharkssl_clear(nativeRandom, sizeof(nativeRandom));
+   sharkssl_clear(gpio5hwmod, sizeof(gpio5hwmod));
    #endif
    sharkssl_clear(w, allocationLen);
    baFree(w);
@@ -105038,7 +106462,7 @@ int sharkssl_mldsa_import_private(U8 *publicKey, size_t publicKeyLen, const U8 *
    for (i = 0; i < (shortPolys + p->rows); ++i)
    {
       unsigned bits = i < shortPolys ? etaBits : MLD_D;
-      unsigned offset = i < shortPolys ? p->eta : (1U << (MLD_D - 1));
+      unsigned offset = i < shortPolys ? p->eta : (1 << (MLD_D - 1));
       unsigned bytes = bits * (MLD_N / 8);
       _XzY0x9D(w->secret[i], 1);
       _XzY0xCE(w->scratch.maskBytes, w->secret[i], bits, offset);
@@ -105123,12 +106547,12 @@ int sharkssl_mldsa87_sign_seed(U8 *signature, size_t signatureCapacity, const U8
 #endif  
 
 
-static int _XzY0x9F(MldsaWorkspace *w, const uint8_t *pk, const uint8_t *sig,
+static int _XzY0x9F(MldsaWorkspace *w, const U8 *pk, const U8 *sig,
                        SharkSslKeccak *_XzY0x1A8, const MldsaParams *p)
 {
    const unsigned zBytes = MLD_N * p->zBits / 8, w1Bytes = MLD_N * p->w1Bits / 8;
-   const uint8_t *hints = sig + p->challengeLen + p->columns * zBytes;
-   uint8_t digest[MLD_DIGEST_LEN];
+   const U8 *hints = sig + p->challengeLen + p->columns * zBytes;
+   U8 digest[MLD_DIGEST_LEN];
    unsigned _XzY0x8F, row, i, _XzY0x93 = 0;
    for (_XzY0x8F = 0; _XzY0x8F < p->columns; ++_XzY0x8F)
    {
@@ -105179,7 +106603,7 @@ static int _XzY0x9F(MldsaWorkspace *w, const uint8_t *pk, const uint8_t *sig,
 static int _XzY0xD4(SharkSslMldsa65VerifyCtx *ctx, const U8 *publicKey, size_t publicKeyLen,
                       const U8 *context, size_t contextLen, U8 prehashOid)
 {
-   uint8_t tr[MLD_DIGEST_LEN];
+   U8 tr[MLD_DIGEST_LEN];
    if ((!ctx) || (!publicKey) || ((!context) && contextLen) || (contextLen > SHARKSSL_MLDSA_CONTEXT_MAX_LEN))
    {
       return SHARKSSL_MLDSA_INVALID;
@@ -106273,6 +107697,12 @@ NsTree_printNsAttrList(NsTree* o, const char nsprfx, BufPrint* out)
 #include "SharkSslASN1.h"
 
 #include "SharkSslCrypto.h"
+#if (SHARKSSL_HAS_MLDSA_RSA_CERT && SHARKSSL_ENABLE_MLDSA_SIGN)
+
+#endif
+#if SHARKSSL_HAS_MLDSA_ED448_CERT
+#include "SharkSslKeccak.h"
+#endif
 #if SHARKSSL_ENABLE_MLDSA_SIGN
 
 #endif
@@ -106283,6 +107713,7 @@ NsTree_printNsAttrList(NsTree* o, const char nsprfx, BufPrint* out)
 #include "psa-consumer/SharkSslPSAConsumerPBKDF2.h"
 #endif
 #include <string.h>
+
 
 #if SHARKSSL_ENABLE_MLDSA_CERT
 U8 SharkSslCertKey_validMldsaLengths(U16 expLen, U16 _XzY0x2D9)
@@ -106304,6 +107735,7 @@ U8 SharkSslCertKey_validMldsaLengths(U16 expLen, U16 _XzY0x2D9)
 }
 #endif
 
+
 #if SHARKSSL_ENABLE_EDDSA
 #if ((SHARKSSL_ASN1_ALGO_ID_ED25519 != (SHARKSSL_SIGNATUREALGORITHM_ED25519 << 4)) || (SHARKSSL_ASN1_ALGO_ID_ED448 != (SHARKSSL_SIGNATUREALGORITHM_ED448 << 4)))
 #error EdDSA ASN.1 IDs must match signature algorithm IDs
@@ -106317,11 +107749,334 @@ U8 SharkSslCertKey_validMldsaLengths(U16 expLen, U16 _XzY0x2D9)
 #endif
 #endif  
 
+
+#define SHARKSSL_DIM_ARR(a)  (sizeof(a)/sizeof(a[0]))
+
+#if SHARKSSL_ENABLE_MLDSA_COMPOSITE_CERT
+
+typedef struct SharkSslCompositeProfile
+{
+   const U8 *oid;
+   U16 publicLen;      /* ML-DSA component */
+   U16 signatureLen;   /* ML-DSA component */
+   U16 width;          /* ECDSA coordinate, EdDSA encoding or RSA modulus in bytes */
+   U8  id;
+   U8  prehash;
+   U8  traditionalAlgo;
+   U8  traditionalHash;
+   U8  curve;
+   U8  label[sizeof("COMPSIG-MLDSA65-RSA4096-PKCS15-SHA512")];
+} SharkSslCompositeProfile;
+
+
+static const SharkSslCompositeProfile compositeProfiles[] =
+{
+   #if (SHARKSSL_HAS_MLDSA_RSA2048_CERT && SHARKSSL_ENABLE_RSASSA_PSS)
+   {
+      sharkssl_oid_mldsa44Rsa2048PssSha256,
+      SHARKSSL_MLDSA44_PUBLIC_KEY_LEN, SHARKSSL_MLDSA44_SIGNATURE_LEN, 2048 / 8,
+      SHARKSSL_ASN1_ALGO_ID_MLDSA44_RSA2048_PSS, domainnumber,
+      SHARKSSL_SIGNATUREALGORITHM_RSA_PSS, domainnumber, 0,
+      "\103\117\115\120\123\111\107\055\115\114\104\123\101\064\064\055\122\123\101\062\060\064\070\055\120\123\123\055\123\110\101\062\065\066"
+   },
+   #endif
+   #if (SHARKSSL_HAS_MLDSA_RSA2048_CERT && SHARKSSL_ENABLE_RSA_PKCS1)
+   {
+      sharkssl_oid_mldsa44Rsa2048Pkcs15Sha256,
+      SHARKSSL_MLDSA44_PUBLIC_KEY_LEN, SHARKSSL_MLDSA44_SIGNATURE_LEN, 2048 / 8,
+      SHARKSSL_ASN1_ALGO_ID_MLDSA44_RSA2048_PKCS15, domainnumber,
+      SHARKSSL_SIGNATUREALGORITHM_RSA_PKCS1, domainnumber, 0,
+      "\103\117\115\120\123\111\107\055\115\114\104\123\101\064\064\055\122\123\101\062\060\064\070\055\120\113\103\123\061\065\055\123\110\101\062\065\066"
+   },
+   #endif
+   #if (SHARKSSL_HAS_MLDSA_RSA3072_CERT && SHARKSSL_ENABLE_RSASSA_PSS)
+   {
+      sharkssl_oid_mldsa65Rsa3072PssSha512,
+      SHARKSSL_MLDSA65_PUBLIC_KEY_LEN, SHARKSSL_MLDSA65_SIGNATURE_LEN, 3072 / 8,
+      SHARKSSL_ASN1_ALGO_ID_MLDSA65_RSA3072_PSS, batterythread,
+      SHARKSSL_SIGNATUREALGORITHM_RSA_PSS, domainnumber, 0,
+      "\103\117\115\120\123\111\107\055\115\114\104\123\101\066\065\055\122\123\101\063\060\067\062\055\120\123\123\055\123\110\101\065\061\062"
+   },
+   #endif
+   #if (SHARKSSL_HAS_MLDSA_RSA3072_CERT && SHARKSSL_ENABLE_RSA_PKCS1)
+   {
+      sharkssl_oid_mldsa65Rsa3072Pkcs15Sha512,
+      SHARKSSL_MLDSA65_PUBLIC_KEY_LEN, SHARKSSL_MLDSA65_SIGNATURE_LEN, 3072 / 8,
+      SHARKSSL_ASN1_ALGO_ID_MLDSA65_RSA3072_PKCS15, batterythread,
+      SHARKSSL_SIGNATUREALGORITHM_RSA_PKCS1, domainnumber, 0,
+      "\103\117\115\120\123\111\107\055\115\114\104\123\101\066\065\055\122\123\101\063\060\067\062\055\120\113\103\123\061\065\055\123\110\101\065\061\062"
+   },
+   #endif
+   #if (SHARKSSL_HAS_MLDSA_RSA4096_CERT && SHARKSSL_ENABLE_RSASSA_PSS)
+   {
+      sharkssl_oid_mldsa65Rsa4096PssSha512,
+      SHARKSSL_MLDSA65_PUBLIC_KEY_LEN, SHARKSSL_MLDSA65_SIGNATURE_LEN, 4096 / 8,
+      SHARKSSL_ASN1_ALGO_ID_MLDSA65_RSA4096_PSS, batterythread,
+      SHARKSSL_SIGNATUREALGORITHM_RSA_PSS, probewrite, 0,
+      "\103\117\115\120\123\111\107\055\115\114\104\123\101\066\065\055\122\123\101\064\060\071\066\055\120\123\123\055\123\110\101\065\061\062"
+   },
+   #endif
+   #if (SHARKSSL_HAS_MLDSA_RSA4096_CERT && SHARKSSL_ENABLE_RSA_PKCS1)
+   {
+      sharkssl_oid_mldsa65Rsa4096Pkcs15Sha512,
+      SHARKSSL_MLDSA65_PUBLIC_KEY_LEN, SHARKSSL_MLDSA65_SIGNATURE_LEN, 4096 / 8,
+      SHARKSSL_ASN1_ALGO_ID_MLDSA65_RSA4096_PKCS15, batterythread,
+      SHARKSSL_SIGNATUREALGORITHM_RSA_PKCS1, probewrite, 0,
+      "\103\117\115\120\123\111\107\055\115\114\104\123\101\066\065\055\122\123\101\064\060\071\066\055\120\113\103\123\061\065\055\123\110\101\065\061\062"
+   },
+   #endif
+   #if (SHARKSSL_HAS_MLDSA_RSA3072_CERT && SHARKSSL_ENABLE_RSASSA_PSS)
+   {
+      sharkssl_oid_mldsa87Rsa3072PssSha512,
+      SHARKSSL_MLDSA87_PUBLIC_KEY_LEN, SHARKSSL_MLDSA87_SIGNATURE_LEN, 3072 / 8,
+      SHARKSSL_ASN1_ALGO_ID_MLDSA87_RSA3072_PSS, batterythread,
+      SHARKSSL_SIGNATUREALGORITHM_RSA_PSS, domainnumber, 0,
+      "\103\117\115\120\123\111\107\055\115\114\104\123\101\070\067\055\122\123\101\063\060\067\062\055\120\123\123\055\123\110\101\065\061\062"
+   },
+   #endif
+   #if (SHARKSSL_HAS_MLDSA_RSA4096_CERT && SHARKSSL_ENABLE_RSASSA_PSS)
+   {
+      sharkssl_oid_mldsa87Rsa4096PssSha512,
+      SHARKSSL_MLDSA87_PUBLIC_KEY_LEN, SHARKSSL_MLDSA87_SIGNATURE_LEN, 4096 / 8,
+      SHARKSSL_ASN1_ALGO_ID_MLDSA87_RSA4096_PSS, batterythread,
+      SHARKSSL_SIGNATUREALGORITHM_RSA_PSS, probewrite, 0,
+      "\103\117\115\120\123\111\107\055\115\114\104\123\101\070\067\055\122\123\101\064\060\071\066\055\120\123\123\055\123\110\101\065\061\062"
+   },
+   #endif
+   #if SHARKSSL_HAS_MLDSA_P256_CERT
+   {
+      sharkssl_oid_mldsa44EcdsaP256Sha256,
+      SHARKSSL_MLDSA44_PUBLIC_KEY_LEN, SHARKSSL_MLDSA44_SIGNATURE_LEN, SHARKSSL_SECP256R1_POINTLEN,
+      SHARKSSL_ASN1_ALGO_ID_MLDSA44_P256, domainnumber,
+      accessactive, domainnumber, SHARKSSL_EC_CURVE_ID_SECP256R1,
+      "\103\117\115\120\123\111\107\055\115\114\104\123\101\064\064\055\105\103\104\123\101\055\120\062\065\066\055\123\110\101\062\065\066"
+   },
+   #if SHARKSSL_USE_SHA_512
+   {
+      sharkssl_oid_mldsa65EcdsaP256Sha512,
+      SHARKSSL_MLDSA65_PUBLIC_KEY_LEN, SHARKSSL_MLDSA65_SIGNATURE_LEN, SHARKSSL_SECP256R1_POINTLEN,
+      SHARKSSL_ASN1_ALGO_ID_MLDSA65_P256, batterythread,
+      accessactive, domainnumber, SHARKSSL_EC_CURVE_ID_SECP256R1,
+      "\103\117\115\120\123\111\107\055\115\114\104\123\101\066\065\055\105\103\104\123\101\055\120\062\065\066\055\123\110\101\065\061\062"
+   },
+   #endif
+   #endif
+   #if SHARKSSL_HAS_MLDSA_P384_CERT
+   {
+      sharkssl_oid_mldsa65EcdsaP384Sha512,
+      SHARKSSL_MLDSA65_PUBLIC_KEY_LEN, SHARKSSL_MLDSA65_SIGNATURE_LEN, SHARKSSL_SECP384R1_POINTLEN,
+      SHARKSSL_ASN1_ALGO_ID_MLDSA65_P384, batterythread,
+      accessactive, probewrite, SHARKSSL_EC_CURVE_ID_SECP384R1,
+      "\103\117\115\120\123\111\107\055\115\114\104\123\101\066\065\055\105\103\104\123\101\055\120\063\070\064\055\123\110\101\065\061\062"
+   },
+   {
+      sharkssl_oid_mldsa87EcdsaP384Sha512,
+      SHARKSSL_MLDSA87_PUBLIC_KEY_LEN, SHARKSSL_MLDSA87_SIGNATURE_LEN, SHARKSSL_SECP384R1_POINTLEN,
+      SHARKSSL_ASN1_ALGO_ID_MLDSA87_P384, batterythread,
+      accessactive, probewrite, SHARKSSL_EC_CURVE_ID_SECP384R1,
+      "\103\117\115\120\123\111\107\055\115\114\104\123\101\070\067\055\105\103\104\123\101\055\120\063\070\064\055\123\110\101\065\061\062"
+   },
+   #endif
+   #if SHARKSSL_HAS_MLDSA_BP256_CERT
+   {
+      sharkssl_oid_mldsa65EcdsaBp256Sha512,
+      SHARKSSL_MLDSA65_PUBLIC_KEY_LEN, SHARKSSL_MLDSA65_SIGNATURE_LEN, SHARKSSL_BRAINPOOLP256R1_POINTLEN,
+      SHARKSSL_ASN1_ALGO_ID_MLDSA65_BP256, batterythread,
+      accessactive, domainnumber, SHARKSSL_EC_CURVE_ID_BRAINPOOLP256R1,
+      "\103\117\115\120\123\111\107\055\115\114\104\123\101\066\065\055\105\103\104\123\101\055\102\120\062\065\066\055\123\110\101\065\061\062"
+   },
+   #endif
+   #if SHARKSSL_HAS_MLDSA_BP384_CERT
+   {
+      sharkssl_oid_mldsa87EcdsaBp384Sha512,
+      SHARKSSL_MLDSA87_PUBLIC_KEY_LEN, SHARKSSL_MLDSA87_SIGNATURE_LEN, SHARKSSL_BRAINPOOLP384R1_POINTLEN,
+      SHARKSSL_ASN1_ALGO_ID_MLDSA87_BP384, batterythread,
+      accessactive, probewrite, SHARKSSL_EC_CURVE_ID_BRAINPOOLP384R1,
+      "\103\117\115\120\123\111\107\055\115\114\104\123\101\070\067\055\105\103\104\123\101\055\102\120\063\070\064\055\123\110\101\065\061\062"
+   },
+   #endif
+   #if SHARKSSL_HAS_MLDSA_P521_CERT
+   {
+      sharkssl_oid_mldsa87EcdsaP521Sha512,
+      SHARKSSL_MLDSA87_PUBLIC_KEY_LEN, SHARKSSL_MLDSA87_SIGNATURE_LEN, SHARKSSL_SECP521R1_POINTLEN,
+      SHARKSSL_ASN1_ALGO_ID_MLDSA87_P521, batterythread,
+      accessactive, batterythread, SHARKSSL_EC_CURVE_ID_SECP521R1,
+      "\103\117\115\120\123\111\107\055\115\114\104\123\101\070\067\055\105\103\104\123\101\055\120\065\062\061\055\123\110\101\065\061\062"
+   },
+   #endif
+   #if SHARKSSL_HAS_MLDSA_ED25519_CERT
+   {
+      sharkssl_oid_mldsa44Ed25519Sha512,
+      SHARKSSL_MLDSA44_PUBLIC_KEY_LEN, SHARKSSL_MLDSA44_SIGNATURE_LEN, SHARKSSL_ED25519_PUBLIC_KEY_LEN,
+      SHARKSSL_ASN1_ALGO_ID_MLDSA44_ED25519, batterythread,
+      SHARKSSL_SIGNATUREALGORITHM_ED25519, processsdccr, 0,
+      "\103\117\115\120\123\111\107\055\115\114\104\123\101\064\064\055\105\144\062\065\065\061\071\055\123\110\101\065\061\062"
+   },
+   #endif
+   #if SHARKSSL_HAS_MLDSA_ED25519_CERT
+   {
+      sharkssl_oid_mldsa65Ed25519Sha512,
+      SHARKSSL_MLDSA65_PUBLIC_KEY_LEN, SHARKSSL_MLDSA65_SIGNATURE_LEN, SHARKSSL_ED25519_PUBLIC_KEY_LEN,
+      SHARKSSL_ASN1_ALGO_ID_MLDSA65_ED25519, batterythread,
+      SHARKSSL_SIGNATUREALGORITHM_ED25519, processsdccr, 0,
+      "\103\117\115\120\123\111\107\055\115\114\104\123\101\066\065\055\105\144\062\065\065\061\071\055\123\110\101\065\061\062"
+   },
+   #endif
+   #if SHARKSSL_HAS_MLDSA_ED448_CERT
+   {
+      sharkssl_oid_mldsa87Ed448Shake256,
+      SHARKSSL_MLDSA87_PUBLIC_KEY_LEN, SHARKSSL_MLDSA87_SIGNATURE_LEN, SHARKSSL_ED448_PUBLIC_KEY_LEN,
+      SHARKSSL_ASN1_ALGO_ID_MLDSA87_ED448, SHARKSSL_HASHALGORITHM_SHAKE256_512,
+      SHARKSSL_SIGNATUREALGORITHM_ED448, processsdccr, 0,
+      "\103\117\115\120\123\111\107\055\115\114\104\123\101\070\067\055\105\144\064\064\070\055\123\110\101\113\105\062\065\066"
+   },
+   #endif
+};
+
+
+static const SharkSslCompositeProfile *SharkSslCompositeProfile_get(U8 id)
+{
+   U8 i;
+   for (i = 0; i < SHARKSSL_DIM_ARR(compositeProfiles); i++)
+   {
+      if (compositeProfiles[i].id == id)
+      {
+         return &compositeProfiles[i];
+      }
+   }
+   return NULL;
+}
+
+
+static const SharkSslCompositeProfile *SharkSslCompositeProfile_fromAlgorithm(SharkSslMldsaCompositeAlgorithm algorithm)
+{
+   U8 i;
+   
+   for (i = 0; i < SHARKSSL_DIM_ARR(compositeProfiles); i++)
+   {
+      if (compositeProfiles[i].oid[7] == algorithm)
+      {
+         return &compositeProfiles[i];
+      }
+   }
+   return NULL;
+}
+
+
+
+#if SHARKSSL_HAS_MLDSA_RSA_CERT
+static int buffersegment(const SharkSslCompositeProfile *profile,
+                                              U8 *data, U32 len, SharkSslCertKey *rsa)
+{
+   static const U8 patchimm64[] = {0x02, 0x03, 0x01, 0x00, 0x01};
+   SharkSslParseASN1 der;
+   der.ptr = data;
+   der.len = len;
+   if ((len != profile->width + 9 + sizeof(patchimm64)) || (data[1] != 0x82) ||
+       (SharkSslParseASN1_getSequence(&der) != (int)len - 4) ||
+       (der.ptr[1] != 0x82) || der.ptr[4] || (SharkSslParseASN1_getInt(&der) < 0) ||
+       (der.datalen != profile->width) || !(der.dataptr[0] & 0x80) ||
+       !(der.dataptr[der.datalen - 1] & 1) || (der.len != sizeof(patchimm64)) ||
+       sharkssl_kmemcmp(der.ptr, patchimm64, sizeof(patchimm64)))
+   {
+      return -1;
+   }
+   if (rsa)
+   {
+      rsa->mod = der.dataptr;
+      rsa->modLen = profile->width;
+      rsa->exp = der.ptr + 2;
+      rsa->expLen = 3;
+      specialmapping(rsa->expLen);
+   }
+   return 0;
+}
+#endif
+
+
+static int componentlinks(const SharkSslCompositeProfile *profile, const U8 *data, size_t len,
+                                             SharkSslCertKey *rsa)
+{
+   if (!data || (len <= profile->publicLen))
+   {
+      return 0;
+   }
+   data += profile->publicLen;
+   len -= profile->publicLen;
+   #if SHARKSSL_HAS_MLDSA_EDDSA_CERT
+   if ((SHARKSSL_SIGNATUREALGORITHM_ED25519 == profile->traditionalAlgo) ||
+       (SHARKSSL_SIGNATUREALGORITHM_ED448 == profile->traditionalAlgo))
+   {
+      return len == profile->width;
+   }
+   #endif
+   #if SHARKSSL_HAS_MLDSA_RSA_CERT
+   if (accessactive != profile->traditionalAlgo)
+   {
+      
+      return (len <= 0xFFFF) && (0 == buffersegment(profile, (U8*)data, (U32)len, rsa));
+   }
+   #else
+   (void)rsa;
+   #endif
+   return (len == 1 + 2 * (size_t)profile->width) && (data[0] == SHARKSSL_EC_POINT_UNCOMPRESSED);
+}
+
+
+static U16 branchposition(const SharkSslCompositeProfile *profile)
+{
+   if (!profile)
+   {
+      return 0;
+   }
+   if (profile->traditionalAlgo == accessactive)
+   {
+      
+      #if SHARKSSL_HAS_MLDSA_P521_CERT
+      if (profile->curve == SHARKSSL_EC_CURVE_ID_SECP521R1)
+      {
+         return (U16)(profile->signatureLen + 139);
+      }
+      #endif
+      
+      return (U16)(profile->signatureLen + 8 + 2 * profile->width);
+   }
+   if ((profile->traditionalAlgo == SHARKSSL_SIGNATUREALGORITHM_ED25519) || (profile->traditionalAlgo == SHARKSSL_SIGNATUREALGORITHM_ED448))
+   {
+      return (U16)(profile->signatureLen + 2 * profile->width);
+   }
+   return (U16)(profile->signatureLen + profile->width);
+}
+
+
+static int contextslots(const SharkSslCompositeProfile *profile, size_t len)
+{
+   U16 maxLen = branchposition(profile);
+   if (!maxLen || (len > maxLen))
+   {
+      return 0;
+   }
+   if (accessactive == profile->traditionalAlgo)
+   {
+      return len >= (size_t)profile->signatureLen + 8;
+   }
+   return len == maxLen;
+}
+
+
+const SharkSslCompositeProfile *SharkSslCertKey_compositeProfile(const SharkSslCertKey *key, U8 printtimestamp)
+{
+   if (!key || !key->mod || !SHARKSSL_ASN1_IS_MLDSA_COMPOSITE(printtimestamp) || (SHARKSSL_EXPLEN_COMPOSITE_PUB(printtimestamp) != key->expLen))
+   {
+      return NULL;
+   }
+   return SharkSslCompositeProfile_get(printtimestamp);
+}
+#endif
+
 #ifndef EXT_SHARK_LIB
 #define sharkStrstr strstr
 #endif
-
-#define SHARKSSL_DIM_ARR(a)  (sizeof(a)/sizeof(a[0]))
 
 #if SHARKSSL_USE_ECC
 #if   SHARKSSL_ECC_USE_SECP521R1
@@ -106346,7 +108101,7 @@ U8 SharkSslCertKey_validMldsaLengths(U16 expLen, U16 _XzY0x2D9)
 #endif
 
 
-#if (((SHARKSSL_SSL_CLIENT_CODE || SHARKSSL_SSL_SERVER_CODE) && SHARKSSL_HAS_X509) || \
+#if (SHARKSSL_ENABLE_MLDSA_COMPOSITE_CERT || ((SHARKSSL_SSL_CLIENT_CODE || SHARKSSL_SSL_SERVER_CODE) && SHARKSSL_HAS_X509) || \
      (SHARKSSL_ENABLE_ECDSA && SHARKSSL_ENABLE_ECDSA_API) || SHARKSSL_ENABLE_CERTSTORE_API || SHARKSSL_ENABLE_PEM_API || SHARKSSL_ENABLE_SIGNER_CHAIN)
 
 #define ALGO_ID_UNKNOWN                    processsdccr
@@ -106527,6 +108282,18 @@ U8 SharkSslParseASN1_getAlgoID(const SharkSslParseASN1 *o)
          break;
 
       case 8:
+         #if SHARKSSL_ENABLE_MLDSA_COMPOSITE_CERT
+         {
+            U8 i;
+            for (i = 0; i < SHARKSSL_DIM_ARR(compositeProfiles); i++)
+            {
+               if (0 == sharkssl_kmemcmp(o->dataptr, compositeProfiles[i].oid, o->datalen))
+               {
+                  return compositeProfiles[i].id;
+               }
+            }
+         }
+         #endif
          #if SHARKSSL_USE_MD5
          if (0 == sharkssl_kmemcmp(o->dataptr, sharkssl_oid_md5, SHARKSSL_DIM_ARR(sharkssl_oid_md5)))
          {
@@ -106763,7 +108530,7 @@ U8 SharkSslParseASN1_getCurveID(const SharkSslParseASN1 *o)
 #endif
 
 
-#if (((SHARKSSL_SSL_CLIENT_CODE || SHARKSSL_SSL_SERVER_CODE) && SHARKSSL_HAS_X509) || SHARKSSL_ENABLE_CERTSTORE_API || SHARKSSL_ENABLE_SIGNER_CHAIN)
+#if (SHARKSSL_HAS_CERT_PARSER || SHARKSSL_ENABLE_CERTSTORE_API)
 static int sha256final(SharkSslParseASN1 *o)
 {
    if (o->len < 1)
@@ -106901,12 +108668,12 @@ static int deltacamera(SharkSslParseASN1 *o, SharkSslCertDN *dn)
 #endif
 
 
-#if ((SHARKSSL_SSL_CLIENT_CODE && SHARKSSL_HAS_X509) || SHARKSSL_SSL_SERVER_CODE || SHARKSSL_ENABLE_CSR_SIGNING || SHARKSSL_SSL_TOOLS_CODE || SHARKSSL_ENABLE_SIGNER_CHAIN)
+#if SHARKSSL_HAS_CERT_PARSER
 
 int spromregister(SharkSslCertParam *o, const U8 *p, U32 len, U8 *doublefnmul)
 {
    SharkSslParseASN1 parseCert, parseBitString;
-   U8 *pTemp, tag;
+   U8 *pTemp, tag, contiguousearly, printtimestamp;
    #if (SHARKSSL_ENABLE_EDDSA || SHARKSSL_ENABLE_MLDSA_CERT)
    U8 *_XzY0x277;
    #endif
@@ -106921,6 +108688,10 @@ int spromregister(SharkSslCertParam *o, const U8 *p, U32 len, U8 *doublefnmul)
    int l, v;
    U16 pathLenConstraint = 0;
    U8 _XzY0x186 = 0;
+   #if SHARKSSL_ENABLE_MLDSA_COMPOSITE_CERT
+   const SharkSslCompositeProfile *compositeKey = NULL;
+   const SharkSslCompositeProfile *compositeSignature = NULL;
+   #endif
    #if SHARKSSL_TLS_1_3
    U8 *keyUsage = (len < (U32)-5) ? doublefnmul : (U8*)0;
 
@@ -106981,16 +108752,30 @@ int spromregister(SharkSslCertParam *o, const U8 *p, U32 len, U8 *doublefnmul)
       return -1;
    }
    tag = (U8)v;
+   contiguousearly = GET_ALGO_HASH_ID(tag);
+   printtimestamp = GET_ALGO_SIGNATURE_ID(tag);
+   #if SHARKSSL_ENABLE_MLDSA_COMPOSITE_CERT
+   if (SHARKSSL_ASN1_IS_MLDSA_COMPOSITE(tag))
+   {
+      compositeSignature = SharkSslCompositeProfile_get(tag);
+      if (!compositeSignature)
+      {
+         return -1;
+      }
+      contiguousearly = compositeSignature->prehash;
+      printtimestamp = tag;
+   }
+   #endif
 
    if ((doublefnmul == NULL) && ((U32)-1 == len))  
    {
-      return ((U16)(GET_ALGO_HASH_ID(tag)) << 8) + GET_ALGO_SIGNATURE_ID(tag);
+      return ((U16)contiguousearly << 8) + printtimestamp;
    }
 
    #if (SHARKSSL_SSL_SERVER_CODE && SHARKSSL_ENABLE_SNI)
    if ((doublefnmul != NULL) && ((U32)-3 == len))  
    {
-      *(int*)doublefnmul = ((U16)(GET_ALGO_HASH_ID(tag)) << 8) + GET_ALGO_SIGNATURE_ID(tag);
+      *(int*)doublefnmul = ((U16)contiguousearly << 8) + printtimestamp;
       goto SharkSslCertParam_parseCert_1;
    }
    #endif
@@ -107003,8 +108788,8 @@ int spromregister(SharkSslCertParam *o, const U8 *p, U32 len, U8 *doublefnmul)
    }
    #endif
 
-   o->signature.hashAlgo = GET_ALGO_HASH_ID(tag);
-   o->signature.signatureAlgo = GET_ALGO_SIGNATURE_ID(tag);
+   o->signature.hashAlgo = contiguousearly;
+   o->signature.signatureAlgo = printtimestamp;
 
    
    if (tag == ALGO_ID_MD2_WITH_RSA_ENCRYPTION)  
@@ -107030,6 +108815,16 @@ int spromregister(SharkSslCertParam *o, const U8 *p, U32 len, U8 *doublefnmul)
    {
       o->signature.message = pTemp;
       o->signature.messageLen = (U32)l + (U32)(parseCert.ptr - pTemp);
+   }
+   #endif
+   #if SHARKSSL_HAS_MLDSA_ED448_CERT
+   else if (SHARKSSL_ASN1_ALGO_ID_MLDSA87_ED448 == tag)
+   {
+      SharkSslKeccak sponge;
+      SharkSslKeccak_init(&sponge, SHARKSSL_KECCAK_RATE_SHAKE256);
+      SharkSslKeccak_absorb(&sponge, pTemp, (U32)l + (U32)(parseCert.ptr - pTemp));
+      SharkSslKeccak_finalize(&sponge, SHARKSSL_KECCAK_SUFFIX_SHAKE);
+      SharkSslKeccak_squeeze(&sponge, o->signature.hash, 64);
    }
    #endif
    else if (sharkssl_hash(o->signature.hash, pTemp, (U32)l + (U32)(parseCert.ptr - pTemp), o->signature.hashAlgo) < 0)
@@ -107245,9 +109040,28 @@ int spromregister(SharkSslCertParam *o, const U8 *p, U32 len, U8 *doublefnmul)
       case SHARKSSL_ASN1_ALGO_ID_MLDSA44:
       case SHARKSSL_ASN1_ALGO_ID_MLDSA65:
       case SHARKSSL_ASN1_ALGO_ID_MLDSA87:
+      #if SHARKSSL_ENABLE_MLDSA_COMPOSITE_CERT
+      case SHARKSSL_ASN1_ALGO_ID_MLDSA44_RSA2048_PSS:
+      case SHARKSSL_ASN1_ALGO_ID_MLDSA44_RSA2048_PKCS15:
+      case SHARKSSL_ASN1_ALGO_ID_MLDSA65_RSA3072_PSS:
+      case SHARKSSL_ASN1_ALGO_ID_MLDSA65_RSA3072_PKCS15:
+      case SHARKSSL_ASN1_ALGO_ID_MLDSA65_RSA4096_PSS:
+      case SHARKSSL_ASN1_ALGO_ID_MLDSA65_RSA4096_PKCS15:
+      case SHARKSSL_ASN1_ALGO_ID_MLDSA87_RSA3072_PSS:
+      case SHARKSSL_ASN1_ALGO_ID_MLDSA87_RSA4096_PSS:
+      case SHARKSSL_ASN1_ALGO_ID_MLDSA44_P256:
+      case SHARKSSL_ASN1_ALGO_ID_MLDSA65_P256:
+      case SHARKSSL_ASN1_ALGO_ID_MLDSA65_P384:
+      case SHARKSSL_ASN1_ALGO_ID_MLDSA87_P384:
+      case SHARKSSL_ASN1_ALGO_ID_MLDSA65_BP256:
+      case SHARKSSL_ASN1_ALGO_ID_MLDSA87_BP384:
+      case SHARKSSL_ASN1_ALGO_ID_MLDSA87_P521:
+      case SHARKSSL_ASN1_ALGO_ID_MLDSA44_ED25519:
+      case SHARKSSL_ASN1_ALGO_ID_MLDSA65_ED25519:
+      case SHARKSSL_ASN1_ALGO_ID_MLDSA87_ED448:
+      #endif
       {
-         U16 _XzY0x2D9 = (SHARKSSL_ASN1_ALGO_ID_MLDSA44 == l) ? SHARKSSL_MLDSA44_PUBLIC_KEY_LEN :
-                         (SHARKSSL_ASN1_ALGO_ID_MLDSA65 == l) ? SHARKSSL_MLDSA65_PUBLIC_KEY_LEN : SHARKSSL_MLDSA87_PUBLIC_KEY_LEN;
+         U32 _XzY0x2D9;
          #if SHARKSSL_ENABLE_CSR_SIGNING
          if ((U32)-4 == len)
          {
@@ -107256,9 +109070,29 @@ int spromregister(SharkSslCertParam *o, const U8 *p, U32 len, U8 *doublefnmul)
          #endif
          if ((parseCert.ptr != _XzY0x277) || (parseCert.ptr != parseCert.dataptr + parseCert.datalen) ||
              (SharkSslParseASN1_getBitString(&parseCert) < 0) || (parseCert.ptr != spkiEnd) ||
-             (parseCert.datalen != (U32)_XzY0x2D9 + 1) || (0 != parseCert.dataptr[0]))
+             (parseCert.datalen < 2) || (0 != parseCert.dataptr[0]))
          {
             return -1;
+         }
+         _XzY0x2D9 = parseCert.datalen - 1;
+         #if SHARKSSL_ENABLE_MLDSA_COMPOSITE_CERT
+         if (SHARKSSL_ASN1_IS_MLDSA_COMPOSITE(l))
+         {
+            compositeKey = SharkSslCompositeProfile_get((U8)l);
+            if ((!compositeKey) || (_XzY0x2D9 > 0xFFFF) || (!componentlinks(compositeKey, parseCert.dataptr + 1, (size_t)_XzY0x2D9, NULL)))
+            {
+               return -1;
+            }
+         }
+         else
+         #endif
+         {
+            U16 _XzY0x26F = (SHARKSSL_ASN1_ALGO_ID_MLDSA44 == l) ? SHARKSSL_MLDSA44_PUBLIC_KEY_LEN :
+                              (SHARKSSL_ASN1_ALGO_ID_MLDSA65 == l) ? SHARKSSL_MLDSA65_PUBLIC_KEY_LEN : SHARKSSL_MLDSA87_PUBLIC_KEY_LEN;
+            if (_XzY0x2D9 != _XzY0x26F)
+            {
+               return -1;
+            }
          }
          #if (SHARKSSL_SSL_SERVER_CODE && SHARKSSL_ENABLE_SNI)
          if ((U32)-3 == len)
@@ -107267,10 +109101,19 @@ int spromregister(SharkSslCertParam *o, const U8 *p, U32 len, U8 *doublefnmul)
          }
          #endif
          o->certKey.mod = parseCert.dataptr + 1;
-         o->certKey.modLen = _XzY0x2D9;
+         o->certKey.modLen = (U16)_XzY0x2D9;
          o->certKey.exp = NULL;
          o->certKey.expLen = 0;
-         SHARKSSL_EXPLEN_SET_KEYTYPE_MLDSA_PUB(o->certKey.expLen);
+         #if SHARKSSL_ENABLE_MLDSA_COMPOSITE_CERT
+         if (compositeKey)
+         {
+            o->certKey.expLen = SHARKSSL_EXPLEN_COMPOSITE_PUB(compositeKey->id);
+         }
+         else
+         #endif
+         {
+            SHARKSSL_EXPLEN_SET_KEYTYPE_MLDSA_PUB(o->certKey.expLen);
+         }
          parseBitString.ptr = parseCert.ptr;
          break;
       }
@@ -107692,6 +109535,13 @@ int spromregister(SharkSslCertParam *o, const U8 *p, U32 len, U8 *doublefnmul)
                l = (int)parseBitString.datalen - 1;
                v = l * 8 - *pb;
                pb++;
+               #if SHARKSSL_ENABLE_MLDSA_COMPOSITE_CERT
+               
+               if (compositeKey && ((1 != l) || (!(pb[0] & 0xC6)) || (pb[0] & 0x39)))
+               {
+                  return -1;
+               }
+               #endif
                _XzY0x186 |= SHARKSSL_CERTPOLICY_KEYUSAGE_PRESENT;
                if (pb[0] & 0x04)
                {
@@ -107859,6 +109709,18 @@ int spromregister(SharkSslCertParam *o, const U8 *p, U32 len, U8 *doublefnmul)
    }
    o->signature.signature = parseBitString.dataptr;
    o->signature.signLen   = (U16)parseBitString.datalen;
+   #if SHARKSSL_ENABLE_MLDSA_COMPOSITE_CERT
+   if (compositeSignature)
+   {
+      if (parseBitString.len || !parseBitString.datalen || (parseBitString.datalen > 0xFFFF) ||
+          parseBitString.dataptr[0] || !contextslots(compositeSignature, (size_t)parseBitString.datalen - 1))
+      {
+         return -1;
+      }
+      o->signature.signature++;
+      o->signature.signLen--;
+   }
+   #endif
    #if SHARKSSL_ENABLE_MLDSA_CERT
    if ((SHARKSSL_SIGNATUREALGORITHM_MLDSA44 == o->signature.signatureAlgo) ||
        (SHARKSSL_SIGNATUREALGORITHM_MLDSA65 == o->signature.signatureAlgo) ||
@@ -108370,7 +110232,7 @@ U8 SharkSslCertInfo_matchesSNI(const SharkSslCertInfo *o, const char *name, U16 
 #endif  
 
 
-#if SHARKSSL_ENABLE_ECDSA
+#if (SHARKSSL_ENABLE_ECDSA && (!SHARKSSL_ECDSA_ONLY_VERIFY))
 static U16 _XzY0x2F6(U16 keyLen)
 {
    
@@ -108453,7 +110315,7 @@ static sharkssl_ECDSA_RetVal registerboard(SharkSslECDSAParam *audioshutdown, U8
 
 #if (((SHARKSSL_SSL_CLIENT_CODE || SHARKSSL_SSL_SERVER_CODE || SHARKSSL_SSL_TOOLS_CODE) && SHARKSSL_HAS_X509) || \
      (SHARKSSL_ENABLE_ECDSA && SHARKSSL_ENABLE_ECDSA_API) || \
-     SHARKSSL_ENABLE_CSR_SIGNING || SHARKSSL_ENABLE_CSR_CREATION || SHARKSSL_ENABLE_SIGNER_CHAIN)
+     SHARKSSL_ENABLE_CSR_SIGNING || SHARKSSL_ENABLE_CSR_CREATION || SHARKSSL_ENABLE_SIGNER_CHAIN || SHARKSSL_ENABLE_MLDSA_COMPOSITE_CERT)
 #if (SHARKSSL_ENABLE_RSA && SHARKSSL_ENABLE_RSASSA_PSS && (!SHARKSSL_PSA_CONSUMER))
 
 static int resetquirks(const U8 *singleunpack, U16 seedLen, U8 *resourceaddress64, U16 pxacameraplatform, U8 hashID)
@@ -108553,7 +110415,7 @@ static int _XzY0xC4(int requested, int hashLen, int maxLen, int _XzY0xC)
 
 static int _XzY0xC2(U8 *out, const SharkSslSignature *sig, U16 hashLen, U8 *em, U8 *salt, U16 saltLen)
 {
-   U32 _XzY0xC0 = 8U + hashLen + saltLen;
+   U32 _XzY0xC0 = 8 + hashLen + saltLen;
    U8 *doublefnmul = NULL, *input;
    int ret;
    if ((salt - em) >= (8 + hashLen))
@@ -108808,7 +110670,7 @@ static int _XzY0xBF(SharkSslSignParam *o, const void *_XzY0xC5)
    int len;
    #endif
    U8 *dest;
-   #if (SHARKSSL_ENABLE_RSA || SHARKSSL_ENABLE_ECDSA)
+   #if (SHARKSSL_ENABLE_RSA || (SHARKSSL_ENABLE_ECDSA && (!SHARKSSL_ECDSA_ONLY_VERIFY)))
    U16 hashLen;
    #endif
 
@@ -108816,13 +110678,13 @@ static int _XzY0xBF(SharkSslSignParam *o, const void *_XzY0xC5)
    const U8 *oid;
    U8  oidLen;
    #endif
-   #if SHARKSSL_ENABLE_ECDSA
+   #if (SHARKSSL_ENABLE_ECDSA && (!SHARKSSL_ECDSA_ONLY_VERIFY))
    SharkSslECDSAParam audioshutdown;
    #endif
 
    dest = o->signature.signature;
    o->signature.signLen = 0;
-   #if (SHARKSSL_ENABLE_RSA || SHARKSSL_ENABLE_ECDSA)
+   #if (SHARKSSL_ENABLE_RSA || (SHARKSSL_ENABLE_ECDSA && (!SHARKSSL_ECDSA_ONLY_VERIFY)))
    hashLen = sharkssl_getHashLen(o->signature.hashAlgo);
    #endif
 
@@ -108891,21 +110753,21 @@ static int _XzY0xBF(SharkSslSignParam *o, const void *_XzY0xC5)
             case batterythread:
                oid    = sharkssl_oid_sha512;
                oidLen = SHARKSSL_DIM_ARR(sharkssl_oid_sha512);
-               goto _sharkssl_cs_common_1_2;
+               goto ssp_digest_info;
             #endif
 
             #if SHARKSSL_USE_SHA_384
             case probewrite:
                oid    = sharkssl_oid_sha384;
                oidLen = SHARKSSL_DIM_ARR(sharkssl_oid_sha384);
-               goto _sharkssl_cs_common_1_2;
+               goto ssp_digest_info;
             #endif
 
             #if SHARKSSL_USE_SHA_256
             case domainnumber:
                oid    = sharkssl_oid_sha256;
                oidLen = SHARKSSL_DIM_ARR(sharkssl_oid_sha256);
-               goto _sharkssl_cs_common_1_2;
+               goto ssp_digest_info;
             #endif
 
             #if SHARKSSL_USE_SHA1
@@ -108913,7 +110775,7 @@ static int _XzY0xBF(SharkSslSignParam *o, const void *_XzY0xC5)
                oid    = sharkssl_oid_sha1;
                oidLen = SHARKSSL_DIM_ARR(sharkssl_oid_sha1);
             #endif
-               _sharkssl_cs_common_1_2:
+               ssp_digest_info:
                len = (oidLen + hashLen + 10);
                baAssert(len < 0x80);  
                *dest++ = 0x30;  
@@ -108953,7 +110815,7 @@ static int _XzY0xBF(SharkSslSignParam *o, const void *_XzY0xC5)
       #endif  
       #endif  
 
-      #if SHARKSSL_ENABLE_ECDSA
+      #if (SHARKSSL_ENABLE_ECDSA && (!SHARKSSL_ECDSA_ONLY_VERIFY))
       case accessactive:
          if (!machinereboot(o->pCertKey->expLen))
          {
@@ -109072,6 +110934,947 @@ int SharkSslSignParam_signTSIP(SharkSslSignParam *o, const void *_XzY0xC5)
 {
    return _XzY0xBF(o, _XzY0xC5);
 }
+#endif
+
+
+#if (SHARKSSL_ENABLE_RSA && (!SHARKSSL_PSA_CONSUMER))
+
+static int kernelmapping(SharkSslSignParam *o)
+{
+   U8 *gpio1direction, *original = o->signature.signature;
+   int status;
+   if (!machinekexec(o->pCertKey->expLen) || (o->signature.signLen != supportedvector(o->pCertKey->modLen)))
+   {
+      return -1;
+   }
+   gpio1direction = (U8*)baMalloc(o->signature.signLen);
+   if (NULL == gpio1direction)
+   {
+      return -1;
+   }
+   memcpy(gpio1direction, original, o->signature.signLen);
+   o->signature.signature = gpio1direction;
+   status = systemcapabilities(o);
+   o->signature.signature = original;
+   baFree(gpio1direction);
+   return status;
+}
+#endif
+
+
+#if SHARKSSL_ENABLE_MLDSA_COMPOSITE_CERT
+#if SHARKSSL_HAS_MLDSA_ECDSA_CERT
+
+static int inputsegments(SharkSslParseASN1 *o, U8 *handleunaligned, U8 _XzY0x2F3)
+{
+   if ((o->len < 3) || (o->ptr[1] > (_XzY0x2F3 + 1)) || (o->ptr[2] & 0x80) ||
+       ((0 == o->ptr[2]) && ((o->len < 4) || (o->ptr[1] < 2) || (!(o->ptr[3] & 0x80)))) ||
+       (SharkSslParseASN1_getInt(o) < 0) || (o->datalen > _XzY0x2F3))
+   {
+      return -1;
+   }
+   memset(handleunaligned, 0, _XzY0x2F3 - o->datalen);
+   memcpy(handleunaligned + (_XzY0x2F3 - o->datalen), o->dataptr, o->datalen);
+   return 0;
+}
+
+
+static int cursorlimit(const SharkSslCompositeProfile *profile, const U8 *physicalpackage,
+                                                const U8 *signature, U16 signatureLen, U8 *message, U32 messageLen)
+{
+   #if SHARKSSL_HAS_MLDSA_P521_CERT
+   U8 r[SHARKSSL_SECP521R1_POINTLEN], s[SHARKSSL_SECP521R1_POINTLEN], digest[SHARKSSL_SHA512_HASH_LEN];
+   #elif (SHARKSSL_HAS_MLDSA_P384_CERT || SHARKSSL_HAS_MLDSA_BP384_CERT)
+   U8 r[SHARKSSL_SECP384R1_POINTLEN], s[SHARKSSL_SECP384R1_POINTLEN], digest[SHARKSSL_SHA384_HASH_LEN];
+   #else
+   U8 r[SHARKSSL_SECP256R1_POINTLEN], s[SHARKSSL_SECP256R1_POINTLEN], digest[SHARKSSL_SHA256_HASH_LEN];
+   #endif
+   SharkSslParseASN1 der;
+   SharkSslECDSAParam ec;
+   int len;
+
+   der.ptr = (U8*)signature;
+   der.len = signatureLen;
+   len = SharkSslParseASN1_getSequence(&der);
+   
+   if ((len < 0) || ((U32)len != der.len) || (der.ptr != signature + ((len < 128) ? 2 : 3)) ||
+       inputsegments(&der, r, (U8)profile->width) ||
+       inputsegments(&der, s, (U8)profile->width) || der.len ||
+       (sharkssl_hash(digest, message, messageLen, profile->traditionalHash) < 0))
+   {
+      return -1;
+   }
+   ec.key = (U8*)physicalpackage;
+   ec.keyLen = (U8)profile->width;
+   ec.curveType = profile->curve;
+   ec.R = r;
+   ec.S = s;
+   ec.hash = digest;
+   ec.hashLen = sharkssl_getHashLen(profile->traditionalHash);
+   return SharkSslECDSAParam_ECDSA(&ec, fixupdevices) ? -1 : 0;
+}
+#endif
+
+
+static const U8 compositePrefix[] = "\103\157\155\160\157\163\151\164\145\101\154\147\157\162\151\164\150\155\123\151\147\156\141\164\165\162\145\163\062\060\062\065";
+
+
+
+static U16 blockoffsets(const SharkSslCompositeProfile *profile, U8 *message,
+                                           const U8 *context, U8 contextLen)
+{
+   U16 len = sizeof(compositePrefix) - 1;
+   U8 labelLen = (U8)strlen((const char*)profile->label);
+   memcpy(message, compositePrefix, len);
+   memcpy(message + len, profile->label, labelLen);
+   len += labelLen;
+   message[len++] = contextLen;
+   if (contextLen)
+   {
+      memcpy(message + len, context, contextLen);
+   }
+   return (U16)(len + contextLen);
+}
+
+
+static int controlflags(const SharkSslCompositeProfile *profile,
+                                           const U8 *publicKey, size_t publicKeyLen,
+                                           const U8 *signature, size_t signatureLen,
+                                           U8 *message, U32 messageLen)
+{
+   SharkSslCertKey rsa;
+   int result;
+
+   if (!signature || !contextslots(profile, signatureLen) ||
+       !componentlinks(profile, publicKey, publicKeyLen, &rsa))
+   {
+      return SHARKSSL_MLDSA_INVALID;
+   }
+   result = sharkssl_mldsa_verify(publicKey, profile->publicLen, signature, profile->signatureLen,
+                                  message, messageLen, profile->label, strlen((const char*)profile->label));
+   if (result)
+   {
+      return result;
+   }
+   
+   publicKey += profile->publicLen;
+   signature += profile->signatureLen;
+   signatureLen -= profile->signatureLen;
+   #if SHARKSSL_HAS_MLDSA_EDDSA_CERT
+   if ((SHARKSSL_SIGNATUREALGORITHM_ED25519 == profile->traditionalAlgo) ||
+       (SHARKSSL_SIGNATUREALGORITHM_ED448 == profile->traditionalAlgo))
+   {
+      return SharkSslEdDSA_verify(publicKey, profile->width, signature, (U16)signatureLen, message, messageLen);
+   }
+   #endif
+   #if SHARKSSL_HAS_MLDSA_ECDSA_CERT
+   if (accessactive == profile->traditionalAlgo)
+   {
+      return cursorlimit(profile, publicKey + 1, signature, (U16)signatureLen, message, messageLen);
+   }
+   #endif
+   #if SHARKSSL_HAS_MLDSA_RSA_CERT
+   {
+      SharkSslSignParam traditional;
+      traditional.pCertKey = &rsa;
+      traditional.signature.signatureAlgo = profile->traditionalAlgo;
+      traditional.signature.hashAlgo = profile->traditionalHash;
+      traditional.signature.signature = (U8*)signature;
+      traditional.signature.signLen = profile->width;
+      if ((memcmp(signature, rsa.mod, rsa.modLen) >= 0) ||
+          (sharkssl_hash(traditional.signature.hash, message, messageLen, profile->traditionalHash) < 0))
+      {
+         return SHARKSSL_MLDSA_INVALID;
+      }
+      
+      return kernelmapping(&traditional);
+   }
+   #else
+   return SHARKSSL_MLDSA_INVALID;
+   #endif
+}
+
+
+#if SHARKSSL_ENABLE_MLDSA_SIGN
+static U16 channelmask(const SharkSslCompositeProfile *profile)
+{
+   #if SHARKSSL_ECDSA_ONLY_VERIFY
+   if (profile && (profile->traditionalAlgo == accessactive))
+   {
+      return 0;
+   }
+   #endif
+   return branchposition(profile);
+}
+
+
+SHARKSSL_API size_t sharkssl_mldsa_composite_signature_max_len(SharkSslMldsaCompositeAlgorithm algorithm)
+{
+   return channelmask(SharkSslCompositeProfile_fromAlgorithm(algorithm));
+}
+
+
+#if (SHARKSSL_HAS_MLDSA_ECDSA_KEYGEN || SHARKSSL_HAS_MLDSA_EDDSA_KEYGEN)
+#define SHARKSSL_COMPOSITE_SEED_LEN  32
+
+typedef struct SharkSslCompositeCurve
+{
+   const U8 *oid;
+   U8 oidLen;
+   U8 curve;
+} SharkSslCompositeCurve;
+
+
+static int SharkSslCompositeProfile_keySizes(const SharkSslCompositeProfile *profile, size_t *_XzY0x2D9,
+                                             size_t *privateLen, const SharkSslCompositeCurve **curve)
+{
+   #if SHARKSSL_HAS_MLDSA_ECDSA_KEYGEN
+   static const SharkSslCompositeCurve curves[] =
+   {
+      #if SHARKSSL_HAS_MLDSA_P256_CERT
+      { sharkssl_oid_ex(prime256v1), SHARKSSL_EC_CURVE_ID_SECP256R1 },
+      #endif
+      #if SHARKSSL_HAS_MLDSA_P384_CERT
+      { sharkssl_oid_ex(secp384r1), SHARKSSL_EC_CURVE_ID_SECP384R1 },
+      #endif
+      #if SHARKSSL_HAS_MLDSA_P521_CERT
+      { sharkssl_oid_ex(secp521r1), SHARKSSL_EC_CURVE_ID_SECP521R1 },
+      #endif
+      #if SHARKSSL_HAS_MLDSA_BP256_CERT
+      { sharkssl_oid_ex(brainpoolP256r1), SHARKSSL_EC_CURVE_ID_BRAINPOOLP256R1 },
+      #endif
+      #if SHARKSSL_HAS_MLDSA_BP384_CERT
+      { sharkssl_oid_ex(brainpoolP384r1), SHARKSSL_EC_CURVE_ID_BRAINPOOLP384R1 },
+      #endif
+   };
+   U8 i;
+   if (profile && (profile->traditionalAlgo == accessactive))
+   {
+      for (i = 0; i < SHARKSSL_DIM_ARR(curves); i++)
+      {
+         if (curves[i].curve == profile->curve)
+         {
+            
+            *_XzY0x2D9 = profile->publicLen + 1 + 2 * profile->width;
+            *privateLen = SHARKSSL_COMPOSITE_SEED_LEN + 2 + 3 + 2 + profile->width + 2 + 2 + curves[i].oidLen;
+            *curve = &curves[i];
+            return 0;
+         }
+      }
+   }
+   #endif
+   #if SHARKSSL_HAS_MLDSA_EDDSA_KEYGEN
+   if (profile && ((profile->traditionalAlgo == SHARKSSL_SIGNATUREALGORITHM_ED25519) ||
+                   (profile->traditionalAlgo == SHARKSSL_SIGNATUREALGORITHM_ED448)))
+   {
+      *_XzY0x2D9 = profile->publicLen + profile->width;
+      *privateLen = SHARKSSL_COMPOSITE_SEED_LEN + profile->width;
+      *curve = NULL;
+      return 0;
+   }
+   #endif
+   return SHARKSSL_MLDSA_INVALID;
+}
+
+
+SHARKSSL_API int sharkssl_mldsa_composite_key_sizes(SharkSslMldsaCompositeAlgorithm algorithm,
+                                                    size_t *publicKeyLen, size_t *privateKeyLen)
+{
+   const SharkSslCompositeCurve *curve;
+   if (!publicKeyLen || !privateKeyLen || (publicKeyLen == privateKeyLen))
+   {
+      return SHARKSSL_MLDSA_INVALID;
+   }
+   return SharkSslCompositeProfile_keySizes(SharkSslCompositeProfile_fromAlgorithm(algorithm),
+                                            publicKeyLen, privateKeyLen, &curve);
+}
+
+
+#if SHARKSSL_HAS_MLDSA_EDDSA_KEYGEN
+static int bankselector(const SharkSslCompositeProfile *profile, const U8 *seed,
+                                                  U8 *publicKey, U8 *privateKey)
+{
+   
+   #if SHARKSSL_HAS_MLDSA_ED448_CERT
+   U8 memorycursor[(SHARKSSL_ED448_PUBLIC_KEY_LEN + 3) & ~3], edKey[SHARKSSL_ED448_PUBLIC_KEY_LEN];
+   #else
+   U8 memorycursor[SHARKSSL_ED25519_PUBLIC_KEY_LEN], edKey[SHARKSSL_ED25519_PUBLIC_KEY_LEN];
+   #endif
+   int result = SHARKSSL_MLDSA_RNG_FAILURE;
+   if (!sharkssl_rng(memorycursor, (U16)((profile->width + 3) & ~3)))
+   {
+      result = SharkSslEdDSA_publicKey(edKey, memorycursor, profile->width);
+      if (!result)
+      {
+         result = sharkssl_mldsa_import_private(publicKey, profile->publicLen, seed, NULL, 0);
+      }
+      if (!result)
+      {
+         memcpy(publicKey + profile->publicLen, edKey, profile->width);
+         memcpy(privateKey, seed, SHARKSSL_COMPOSITE_SEED_LEN);
+         memcpy(privateKey + SHARKSSL_COMPOSITE_SEED_LEN, memorycursor, profile->width);
+      }
+   }
+   sharkssl_clear(memorycursor, sizeof(memorycursor));
+   return result;
+}
+#endif
+
+
+SHARKSSL_API int sharkssl_mldsa_composite_keygen(SharkSslMldsaCompositeAlgorithm algorithm,
+   U8 *publicKey, size_t publicKeyCapacity, U8 *privateKey, size_t privateKeyCapacity)
+{
+   const SharkSslCompositeProfile *profile = SharkSslCompositeProfile_fromAlgorithm(algorithm);
+   const SharkSslCompositeCurve *curve;
+   #if SHARKSSL_HAS_MLDSA_ECDSA_KEYGEN
+   SharkSslECCKey ec = NULL;
+   SharkSslCertKey key;
+   U8 *der;
+   int mapentries = 0;
+   #endif
+   size_t _XzY0x2D9, privateLen;
+   U8 seed[SHARKSSL_COMPOSITE_SEED_LEN];
+   int result = SHARKSSL_MLDSA_RNG_FAILURE;
+
+   if (SharkSslCompositeProfile_keySizes(profile, &_XzY0x2D9, &privateLen, &curve) ||
+       !publicKey || !privateKey || (publicKeyCapacity < _XzY0x2D9) || (privateKeyCapacity < privateLen) ||
+       (((UPTR)privateKey >= (UPTR)publicKey) ? ((UPTR)privateKey - (UPTR)publicKey < _XzY0x2D9) :
+                                                ((UPTR)publicKey - (UPTR)privateKey < privateLen)))
+   {
+      return SHARKSSL_MLDSA_INVALID;
+   }
+
+   
+   if (sharkssl_rng(seed, sizeof(seed)))
+   {
+      goto sharkssl_mck_cleanup;
+   }
+   #if SHARKSSL_HAS_MLDSA_EDDSA_KEYGEN
+   if (!curve)
+   {
+      result = bankselector(profile, seed, publicKey, privateKey);
+      goto sharkssl_mck_cleanup;
+   }
+   #endif
+   #if SHARKSSL_HAS_MLDSA_ECDSA_KEYGEN
+   mapentries = SharkSslECCKey_create(&ec, profile->curve);
+   if ((mapentries <= 0) || !interrupthandler(&key, ec))
+   {
+      result = (mapentries == -2) ? SHARKSSL_MLDSA_RNG_FAILURE : SHARKSSL_MLDSA_INVALID;
+      goto sharkssl_mck_cleanup;
+   }
+
+   
+   result = sharkssl_mldsa_import_private(publicKey, profile->publicLen, seed, NULL, 0);
+   if (!result)
+   {
+      publicKey[profile->publicLen] = SHARKSSL_EC_POINT_UNCOMPRESSED;
+      memcpy(publicKey + profile->publicLen + 1, key.mod, 2 * profile->width);
+      memcpy(privateKey, seed, sizeof(seed));
+      der = privateKey + sizeof(seed);
+      *der++ = SHARKSSL_ASN1_CONSTRUCTED | SHARKSSL_ASN1_SEQUENCE;
+      *der++ = (U8)(privateLen - sizeof(seed) - 2);
+      *der++ = SHARKSSL_ASN1_INTEGER;
+      *der++ = 1;
+      *der++ = 1;
+      *der++ = SHARKSSL_ASN1_OCTET_STRING;
+      *der++ = (U8)profile->width;
+      memcpy(der, key.exp, profile->width);
+      der += profile->width;
+      *der++ = SHARKSSL_ASN1_CONTEXT_SPECIFIC | SHARKSSL_ASN1_CONSTRUCTED;
+      *der++ = (U8)(2 + curve->oidLen);
+      *der++ = SHARKSSL_ASN1_OID;
+      *der++ = curve->oidLen;
+      memcpy(der, curve->oid, curve->oidLen);
+   }
+   #endif
+   sharkssl_mck_cleanup:
+   #if SHARKSSL_HAS_MLDSA_ECDSA_KEYGEN
+   if (ec)
+   {
+      sharkssl_clear(ec, (U32)mapentries);
+      SharkSslECCKey_free(ec);
+   }
+   #endif
+   sharkssl_clear(seed, sizeof(seed));
+   return result;
+}
+#endif
+
+
+#if (SHARKSSL_HAS_MLDSA_RSA_CERT || (SHARKSSL_HAS_MLDSA_ECDSA_CERT && (!SHARKSSL_ECDSA_ONLY_VERIFY)))
+
+static int buspriority(SharkSslParseASN1 *der, const U8 *data, U16 len, U8 version)
+{
+   int linkcapacity;
+   der->ptr = (U8*)data;
+   der->len = len;
+   linkcapacity = SharkSslParseASN1_getSequence(der);
+   if ((linkcapacity < 3) || ((U32)linkcapacity != der->len) ||
+       (der->ptr != data + ((linkcapacity < 128) ? 2 : ((linkcapacity < 256) ? 3 : 4))) ||
+       (der->ptr[0] != SHARKSSL_ASN1_INTEGER) || (der->ptr[1] != 1) || (der->ptr[2] != version))
+   {
+      return -1;
+   }
+   der->ptr += 3;
+   der->len -= 3;
+   return 0;
+}
+#endif
+
+
+#if (SHARKSSL_HAS_MLDSA_ECDSA_CERT && (!SHARKSSL_ECDSA_ONLY_VERIFY))
+
+static int clockprescale(const SharkSslCompositeProfile *profile,
+                                              const U8 *data, U16 len, U8 *digest, U8 *signature)
+{
+   SharkSslParseASN1 der;
+   SharkSslECDSAParam ec;
+   U16 capacity = (U16)(branchposition(profile) - profile->signatureLen);
+   if (buspriority(&der, data, len, 1) ||
+       (der.len < (U32)profile->width + 6) || (der.len >= 128) ||
+       (der.ptr[0] != SHARKSSL_ASN1_OCTET_STRING) || (der.ptr[1] != profile->width))
+   {
+      return -1;
+   }
+   ec.key = der.ptr + 2;
+   ec.keyLen = (U8)profile->width;
+   ec.curveType = profile->curve;
+   ec.hash = digest;
+   ec.hashLen = sharkssl_getHashLen(profile->traditionalHash);
+   der.ptr += profile->width + 2;
+   der.len -= profile->width + 2;
+   if ((der.ptr[0] != (SHARKSSL_ASN1_CONTEXT_SPECIFIC | SHARKSSL_ASN1_CONSTRUCTED)) ||
+       (der.ptr[1] != der.len - 2) || (der.ptr[2] != SHARKSSL_ASN1_OID) || (der.ptr[3] != der.len - 4))
+   {
+      return -1;
+   }
+   der.dataptr = der.ptr + 4;
+   der.datalen = der.len - 4;
+   if ((SharkSslParseASN1_getCurveID(&der) != profile->curve) ||
+       (registerboard(&ec, signature, &capacity, NULL) != SHARKSSL_ECDSA_OK))
+   {
+      return -1;
+   }
+   return (int)capacity;
+}
+#endif
+
+
+#if SHARKSSL_HAS_MLDSA_RSA_CERT
+
+static int cachegeometry(SharkSslParseASN1 *der, U8 *out, U16 _XzY0x2F3)
+{
+   const U8 *start = der->ptr;
+   int size = SharkSslParseASN1_getSetSeq(der, SHARKSSL_ASN1_INTEGER);
+   if ((size < 1) || (size > _XzY0x2F3 + 1) ||
+       (der->ptr != start + ((size < 128) ? 2 : ((size < 256) ? 3 : 4))) ||
+       (der->ptr[0] & 0x80))
+   {
+      return -1;
+   }
+   if (!der->ptr[0])
+   {
+      if ((size == 1) || !(der->ptr[1] & 0x80))
+      {
+         return -1;
+      }
+      der->ptr++;
+      der->len--;
+      size--;
+   }
+   if (size > _XzY0x2F3)
+   {
+      return -1;
+   }
+   memset(out, 0, _XzY0x2F3 - size);
+   memcpy(out + _XzY0x2F3 - size, der->ptr, size);
+   der->ptr += size;
+   der->len -= size;
+   return 0;
+}
+
+
+
+static int arraystride(const U8 *d, const U8 *mod, U16 _XzY0x33F, SharkSslBigIntWord *_XzY0x44)
+{
+   SharkSslBigInt p, q, patchimm64, memorycommon;
+   const U8 *crt = mod + 2 * _XzY0x33F;
+   U16 n = (U16)(_XzY0x33F / SHARKSSL__M);
+   SharkSslBigIntWord *rem = _XzY0x44 + 3 * n, *resetcounter = rem + n + 1;
+   int i, flushrange = 0;
+   SharkSslBigInt_constructor_w(&patchimm64, (U16)(2 * n), _XzY0x44);
+   SharkSslBigInt_constructor_w(&p, n, _XzY0x44 + 2 * n);
+   SharkSslBigInt_constructor_w(&q, n, _XzY0x44 + 3 * n);
+   memmove_endianness((U8*)p.beg, crt, _XzY0x33F);
+   memmove_endianness((U8*)q.beg, crt + _XzY0x33F, _XzY0x33F);
+   SharkSslBigInt_mult(&p, &q, &patchimm64);
+   memmove_endianness((U8*)patchimm64.beg, (U8*)patchimm64.beg, (U16)(2 * _XzY0x33F));
+   flushrange = sharkssl_kmemcmp(patchimm64.beg, mod, 2 * _XzY0x33F);
+   SharkSslBigInt_constructor_w(&memorycommon, n, _XzY0x44 + 2 * n);
+   for (i = 0; i < 2; i++)
+   {
+      memmove_endianness((U8*)patchimm64.beg, d, (U16)(2 * _XzY0x33F));
+      memmove_endianness((U8*)memorycommon.beg, crt + i * _XzY0x33F, _XzY0x33F);
+      memorycommon.beg[n - 1]--;
+      SharkSslBigInt_moduloRSACT(&patchimm64, &memorycommon, rem, resetcounter);
+      memmove_endianness((U8*)rem, (U8*)(patchimm64.beg + n), _XzY0x33F);
+      flushrange |= sharkssl_kmemcmp(rem, crt + (i + 2) * _XzY0x33F, _XzY0x33F);
+   }
+   return flushrange;
+}
+
+
+static int columnwidths(const SharkSslCompositeProfile *profile,
+                                            const U8 *data, U16 len, SharkSslCertKey *key,
+                                            SharkSslSignature *signature)
+{
+   SharkSslParseASN1 der;
+   SharkSslSignParam signer;
+   const U16 _XzY0x2F3 = profile->width, _XzY0x33F = (U16)(_XzY0x2F3 / 2);
+   U8 *mod, *crt, *d;
+   U8 patchimm64[3];
+   U16 i;
+   int result = -1;
+   
+   U32 bytes = pcmciapdata(7 * _XzY0x2F3 + 2 * sizeof(SharkSslBigIntWord));
+   void *mem;
+   if (buspriority(&der, data, len, 0))
+   {
+      return -1;
+   }
+   mem = baMalloc(bytes);
+   if (!mem)
+   {
+      return -1;
+   }
+   mod = (U8*)selectaudio(mem);
+   crt = mod + _XzY0x2F3;
+   d = crt + 5 * _XzY0x33F;
+   if (cachegeometry(&der, mod, _XzY0x2F3) || sharkssl_kmemcmp(mod, key->mod, _XzY0x2F3) ||
+       cachegeometry(&der, patchimm64, sizeof(patchimm64)) ||
+       sharkssl_kmemcmp(patchimm64, key->exp, sizeof(patchimm64)) ||
+       cachegeometry(&der, d, _XzY0x2F3))
+   {
+      goto scp_sr_cleanup;
+   }
+   for (i = 0; i < 5; i++)
+   {
+      if (cachegeometry(&der, crt + i * _XzY0x33F, _XzY0x33F))
+      {
+         goto scp_sr_cleanup;
+      }
+   }
+   if (der.len || !(crt[0] & crt[_XzY0x33F] & 0x80) || !(crt[_XzY0x33F - 1] & crt[_XzY0x2F3 - 1] & 1) ||
+       arraystride(d, mod, _XzY0x33F, (SharkSslBigIntWord*)(d + _XzY0x2F3)))
+   {
+      goto scp_sr_cleanup;
+   }
+   key->mod = mod;
+   key->expLen = sizeof(patchimm64);
+   cryptoresources(key->expLen);
+   signer.pCertKey = key;
+   signer.signature = *signature;
+   if (!checkactions(&signer) && (signer.signature.signLen == _XzY0x2F3))
+   {
+      result = _XzY0x2F3;
+   }
+   scp_sr_cleanup:
+   sharkssl_clear(mem, bytes);
+   baFree(mem);
+   return result;
+}
+#endif
+
+
+static int commanddepth(const SharkSslCompositeProfile *profile,
+                                                    const SharkSslMldsaCompositeSignCtx *ctx, U32 messageLen,
+                                                    const U8 *privateKey, U16 privateKeyLen, U8 *signature)
+{
+   SharkSslCertKey key;
+   if (!componentlinks(profile, ctx->publicKey, ctx->publicKeyLen, &key))
+   {
+      return -1;
+   }
+   #if SHARKSSL_HAS_MLDSA_EDDSA_SIGN
+   if ((profile->traditionalAlgo == SHARKSSL_SIGNATUREALGORITHM_ED25519) ||
+       (profile->traditionalAlgo == SHARKSSL_SIGNATUREALGORITHM_ED448))
+   {
+      if ((privateKeyLen != profile->width) ||
+          SharkSslEdDSA_sign(privateKey, ctx->publicKey + profile->publicLen, profile->width,
+                             signature, ctx->combined, messageLen))
+      {
+         return -1;
+      }
+      return 2 * profile->width;
+   }
+   #endif
+   #if (SHARKSSL_HAS_MLDSA_RSA_CERT || (SHARKSSL_HAS_MLDSA_ECDSA_CERT && (!SHARKSSL_ECDSA_ONLY_VERIFY)))
+   {
+      SharkSslSignature sig;
+      memset(&sig, 0, sizeof(sig));
+      sig.signature = signature;
+      sig.signatureAlgo = profile->traditionalAlgo;
+      sig.hashAlgo = profile->traditionalHash;
+      if (sharkssl_hash(sig.hash, (U8*)ctx->combined, messageLen, sig.hashAlgo) < 0)
+      {
+         return -1;
+      }
+      #if (SHARKSSL_HAS_MLDSA_ECDSA_CERT && (!SHARKSSL_ECDSA_ONLY_VERIFY))
+      if (profile->traditionalAlgo == accessactive)
+      {
+         return clockprescale(profile, privateKey, privateKeyLen, sig.hash, signature);
+      }
+      #endif
+      #if SHARKSSL_HAS_MLDSA_RSA_CERT
+      if ((profile->traditionalAlgo == SHARKSSL_SIGNATUREALGORITHM_RSA_PSS) ||
+          (profile->traditionalAlgo == SHARKSSL_SIGNATUREALGORITHM_RSA_PKCS1))
+      {
+         return columnwidths(profile, privateKey, privateKeyLen, &key, &sig);
+      }
+      #endif
+   }
+   #endif
+   return -1;
+}
+#endif  
+
+
+
+static int interrupttable(const SharkSslSignParam *o)
+{
+   const SharkSslCertKey *key = o->pCertKey;
+   const SharkSslCompositeProfile *profile = SharkSslCertKey_compositeProfile(key, o->signature.signatureAlgo);
+   U8 message[sizeof(compositePrefix) - 1 + sizeof(profile->label) + SHARKSSL_MAX_HASH_LEN];
+   U16 len, digestLen;
+
+   if (!profile || (o->signature.hashAlgo != profile->prehash))
+   {
+      return -1;
+   }
+   len = blockoffsets(profile, message, NULL, 0);
+   digestLen = (profile->prehash == SHARKSSL_HASHALGORITHM_SHAKE256_512) ? 64 : sharkssl_getHashLen(profile->prehash);
+   memcpy(message + len, o->signature.hash, digestLen);
+   return controlflags(profile, key->mod, key->modLen, o->signature.signature,
+                                          o->signature.signLen, message, (U32)len + digestLen) ? -1 : 0;
+}
+
+
+SHARKSSL_API int sharkssl_mldsa_composite_verify_start(SharkSslMldsaCompositeVerifyCtx *ctx,
+   SharkSslMldsaCompositeAlgorithm algorithm, const U8 *publicKey, size_t publicKeyLen,
+   const U8 *context, size_t contextLen)
+{
+   const SharkSslCompositeProfile *profile;
+   if (!ctx)
+   {
+      return SHARKSSL_MLDSA_INVALID;
+   }
+   memset(ctx, 0, sizeof(*ctx));
+   profile = SharkSslCompositeProfile_fromAlgorithm(algorithm);
+   if (!profile || (contextLen > SHARKSSL_MLDSA_CONTEXT_MAX_LEN) || (!context && contextLen) ||
+       (sizeof(compositePrefix) - 1 + sizeof(profile->label) + contextLen + SHARKSSL_SHA512_HASH_LEN > sizeof(ctx->combined)) ||
+       !componentlinks(profile, publicKey, publicKeyLen, NULL))
+   {
+      return SHARKSSL_MLDSA_INVALID;
+   }
+   switch (profile->prehash)
+   {
+      #if SHARKSSL_USE_SHA_256
+      case domainnumber:
+         if (SharkSslSha256Ctx_constructor(&ctx->hash.sha256))
+         {
+            return SHARKSSL_MLDSA_INVALID;
+         }
+         break;
+      #endif
+      #if SHARKSSL_USE_SHA_512
+      case batterythread:
+         if (SharkSslSha512Ctx_constructor(&ctx->hash.sha512))
+         {
+            return SHARKSSL_MLDSA_INVALID;
+         }
+         break;
+      #endif
+      #if SHARKSSL_HAS_MLDSA_ED448_CERT
+      case SHARKSSL_HASHALGORITHM_SHAKE256_512:
+         SharkSslKeccak_init(&ctx->hash.shake256, SHARKSSL_KECCAK_RATE_SHAKE256);
+         break;
+      #endif
+      default:
+         return SHARKSSL_MLDSA_INVALID;
+   }
+   ctx->headerLen = blockoffsets(profile, ctx->combined, context, (U8)contextLen);
+   ctx->publicKey = publicKey;
+   ctx->publicKeyLen = publicKeyLen;
+   ctx->profileId = profile->id;
+   return 0;
+}
+
+
+SHARKSSL_API int sharkssl_mldsa_composite_verify_update(SharkSslMldsaCompositeVerifyCtx *ctx,
+                                                        const U8 *message, size_t messageLen)
+{
+   const SharkSslCompositeProfile *profile;
+   if (!ctx || !ctx->publicKey)
+   {
+      return SHARKSSL_MLDSA_INVALID;
+   }
+   profile = SharkSslCompositeProfile_get(ctx->profileId);
+   if (!profile || (!message && messageLen))
+   {
+      goto sharkssl_mcvu_invalid;
+   }
+   while (messageLen)
+   {
+      
+      U32 devicelcdspi = (messageLen > 0x7FFFFFFF) ? 0x7FFFFFFF : (U32)messageLen;
+      switch (profile->prehash)
+      {
+         #if SHARKSSL_USE_SHA_256
+         case domainnumber:
+            if (SharkSslSha256Ctx_append(&ctx->hash.sha256, message, devicelcdspi))
+            {
+               goto sharkssl_mcvu_invalid;
+            }
+            break;
+         #endif
+
+         #if SHARKSSL_USE_SHA_512
+         case batterythread:
+            if (SharkSslSha512Ctx_append(&ctx->hash.sha512, message, devicelcdspi))
+            {
+               goto sharkssl_mcvu_invalid;
+            }
+            break;
+         #endif
+
+         #if SHARKSSL_HAS_MLDSA_ED448_CERT
+         case SHARKSSL_HASHALGORITHM_SHAKE256_512:
+            SharkSslKeccak_absorb(&ctx->hash.shake256, message, devicelcdspi);
+            break;
+         #endif
+
+         default:
+            goto sharkssl_mcvu_invalid;
+      }
+      message += devicelcdspi;
+      messageLen -= devicelcdspi;
+   }
+   return 0;
+
+   sharkssl_mcvu_invalid:
+   sharkssl_clear(ctx, sizeof(*ctx));
+   return SHARKSSL_MLDSA_INVALID;
+}
+
+
+
+static U16 assignedregion(const SharkSslCompositeProfile *profile,
+                                                  SharkSslMldsaCompositeVerifyCtx *ctx)
+{
+   U8 *digest;
+   U16 digestLen;
+   if (ctx->headerLen > sizeof(ctx->combined) - SHARKSSL_SHA512_HASH_LEN)
+   {
+      return 0;
+   }
+   digest = ctx->combined + ctx->headerLen;
+   switch (profile->prehash)
+   {
+      #if SHARKSSL_USE_SHA_256
+      case domainnumber:
+         if (SharkSslSha256Ctx_finish(&ctx->hash.sha256, digest))
+         {
+            return 0;
+         }
+         digestLen = SHARKSSL_SHA256_HASH_LEN;
+         break;
+      #endif
+
+      #if SHARKSSL_USE_SHA_512
+      case batterythread:
+         if (SharkSslSha512Ctx_finish(&ctx->hash.sha512, digest))
+         {
+            return 0;
+         }
+         digestLen = SHARKSSL_SHA512_HASH_LEN;
+         break;
+      #endif
+
+      #if SHARKSSL_HAS_MLDSA_ED448_CERT
+      case SHARKSSL_HASHALGORITHM_SHAKE256_512:
+         SharkSslKeccak_finalize(&ctx->hash.shake256, SHARKSSL_KECCAK_SUFFIX_SHAKE);
+         SharkSslKeccak_squeeze(&ctx->hash.shake256, digest, 64);
+         digestLen = 64;
+         break;
+      #endif
+
+      default:
+         return 0;
+   }
+   return (U16)(ctx->headerLen + digestLen);
+}
+
+
+SHARKSSL_API int sharkssl_mldsa_composite_verify_finish(SharkSslMldsaCompositeVerifyCtx *ctx,
+                                                        const U8 *signature, size_t signatureLen)
+{
+   const SharkSslCompositeProfile *profile;
+   int result = SHARKSSL_MLDSA_INVALID;
+   if (!ctx || !ctx->publicKey)
+   {
+      return result;
+   }
+   profile = SharkSslCompositeProfile_get(ctx->profileId);
+   if (profile && signature)
+   {
+      U16 messageLen = assignedregion(profile, ctx);
+      if (messageLen)
+      {
+         result = controlflags(profile, ctx->publicKey, ctx->publicKeyLen,
+                                                  signature, signatureLen, ctx->combined, messageLen);
+      }
+   }
+   sharkssl_clear(ctx, sizeof(*ctx));
+   return result;
+}
+
+
+SHARKSSL_API int sharkssl_mldsa_composite_verify(SharkSslMldsaCompositeAlgorithm algorithm,
+   const U8 *publicKey, size_t publicKeyLen, const U8 *signature, size_t signatureLen,
+   const U8 *message, size_t messageLen, const U8 *context, size_t contextLen)
+{
+   SharkSslMldsaCompositeVerifyCtx ctx;
+   if (!signature || (!message && messageLen) || sharkssl_mldsa_composite_verify_start(&ctx, algorithm, publicKey, publicKeyLen, context, contextLen))
+   {
+      return SHARKSSL_MLDSA_INVALID;
+   }
+   if (!contextslots(SharkSslCompositeProfile_get(ctx.profileId), signatureLen))
+   {
+      sharkssl_clear(&ctx, sizeof(ctx));
+      return SHARKSSL_MLDSA_INVALID;
+   }
+   if (sharkssl_mldsa_composite_verify_update(&ctx, message, messageLen))
+   {
+      return SHARKSSL_MLDSA_INVALID;
+   }
+   return sharkssl_mldsa_composite_verify_finish(&ctx, signature, signatureLen);
+}
+
+
+#if SHARKSSL_ENABLE_MLDSA_SIGN
+SHARKSSL_API int sharkssl_mldsa_composite_sign_start(SharkSslMldsaCompositeSignCtx *ctx,
+   SharkSslMldsaCompositeAlgorithm algorithm, const U8 *publicKey, size_t publicKeyLen,
+   const U8 *context, size_t contextLen)
+{
+   if (!sharkssl_mldsa_composite_signature_max_len(algorithm))
+   {
+      if (ctx)
+      {
+         sharkssl_clear(ctx, sizeof(*ctx));
+      }
+      return SHARKSSL_MLDSA_INVALID;
+   }
+   return sharkssl_mldsa_composite_verify_start(ctx, algorithm, publicKey, publicKeyLen, context, contextLen);
+}
+
+
+SHARKSSL_API int sharkssl_mldsa_composite_sign_update(SharkSslMldsaCompositeSignCtx *ctx,
+                                                      const U8 *message, size_t messageLen)
+{
+   return sharkssl_mldsa_composite_verify_update(ctx, message, messageLen);
+}
+
+
+SHARKSSL_API int sharkssl_mldsa_composite_sign_finish(SharkSslMldsaCompositeSignCtx *ctx,
+                                                      U8 *signature, size_t signatureCapacity, size_t *signatureLen,
+                                                      const U8 *privateKey, size_t privateKeyLen)
+{
+   const SharkSslCompositeProfile *profile;
+   int result = SHARKSSL_MLDSA_INVALID, traditionalLen;
+   U16 capacity, messageLen;
+   U8 *doublefnmul = NULL;
+   if (signatureLen)
+   {
+      *signatureLen = 0;
+   }
+   if (!ctx)
+   {
+      return result;
+   }
+   profile = SharkSslCompositeProfile_get(ctx->profileId);
+   capacity = channelmask(profile);
+   if (!ctx->publicKey || !capacity || !signature || !signatureLen || (signatureCapacity < capacity) ||
+       !privateKey || (privateKeyLen <= 32) || (privateKeyLen > 0xFFFF))
+   {
+      goto sharkssl_mcsf_cleanup;
+   }
+   messageLen = assignedregion(profile, ctx);
+   if (!messageLen)
+   {
+      goto sharkssl_mcsf_cleanup;
+   }
+
+   
+   doublefnmul = (U8*)baMalloc(capacity);
+   if (!doublefnmul)
+   {
+      result = SHARKSSL_MLDSA_NO_MEMORY;
+      goto sharkssl_mcsf_cleanup;
+   }
+   traditionalLen = commanddepth(profile, ctx, messageLen, privateKey + 32,
+                                                            (U16)(privateKeyLen - 32), doublefnmul + profile->signatureLen);
+   if ((traditionalLen <= 0) || (traditionalLen > capacity - profile->signatureLen))
+   {
+      goto sharkssl_mcsf_cleanup;
+   }
+   result = sharkssl_mldsa_sign_private(doublefnmul, profile->signatureLen, privateKey, 32,
+                                        ctx->publicKey, profile->publicLen, ctx->combined, messageLen,
+                                        profile->label, strlen((const char*)profile->label));
+   if (!result)
+   {
+      size_t len = (size_t)profile->signatureLen + traditionalLen;
+      result = controlflags(profile, ctx->publicKey, ctx->publicKeyLen,
+                                               doublefnmul, len, ctx->combined, messageLen);
+      if (!result)
+      {
+         memcpy(signature, doublefnmul, len);
+         *signatureLen = len;
+      }
+   }
+   sharkssl_mcsf_cleanup:
+   if (doublefnmul)
+   {
+      sharkssl_clear(doublefnmul, capacity);
+      baFree(doublefnmul);
+   }
+   sharkssl_clear(ctx, sizeof(*ctx));
+   return result;
+}
+
+
+SHARKSSL_API int sharkssl_mldsa_composite_sign(SharkSslMldsaCompositeAlgorithm algorithm,
+   U8 *signature, size_t signatureCapacity, size_t *signatureLen,
+   const U8 *privateKey, size_t privateKeyLen, const U8 *publicKey, size_t publicKeyLen,
+   const U8 *message, size_t messageLen, const U8 *context, size_t contextLen)
+{
+   SharkSslMldsaCompositeSignCtx ctx;
+   if (!signatureLen)
+   {
+      return SHARKSSL_MLDSA_INVALID;
+   }
+   *signatureLen = 0;
+   if (!signature || !privateKey || (privateKeyLen <= 32) || (privateKeyLen > 0xFFFF) ||
+       (signatureCapacity < sharkssl_mldsa_composite_signature_max_len(algorithm)) ||
+       sharkssl_mldsa_composite_sign_start(&ctx, algorithm, publicKey, publicKeyLen, context, contextLen) ||
+       sharkssl_mldsa_composite_sign_update(&ctx, message, messageLen))
+   {
+      return SHARKSSL_MLDSA_INVALID;
+   }
+   return sharkssl_mldsa_composite_sign_finish(&ctx, signature, signatureCapacity, signatureLen,
+                                                privateKey, privateKeyLen);
+}
+#endif  
 #endif
 
 
@@ -109309,27 +112112,16 @@ int SharkSslSignParam_verifyCertSignature(SharkSslSignParam *o, const SharkSslSi
    }
    
    memcpy(&o->signature, signature, sizeof(o->signature));
+   #if SHARKSSL_ENABLE_MLDSA_COMPOSITE_CERT
+   if (SHARKSSL_ASN1_IS_MLDSA_COMPOSITE(signature->signatureAlgo))
+   {
+      return interrupttable(o);
+   }
+   #endif
    #if (SHARKSSL_ENABLE_RSA && (!SHARKSSL_PSA_CONSUMER))
    if (_XzY0xFB && ((entryearly == signature->signatureAlgo) || (SHARKSSL_SIGNATUREALGORITHM_RSA_PSS == signature->signatureAlgo)))
    {
-      U8 *gpio1direction;
-      int status;
-      if ((!machinekexec(o->pCertKey->expLen)) || (signature->signLen != supportedvector(o->pCertKey->modLen)))
-      {
-         return -1;
-      }
-      
-      gpio1direction = (U8*)baMalloc(signature->signLen);
-      if (NULL == gpio1direction)
-      {
-         return -1;
-      }
-      memcpy(gpio1direction, signature->signature, signature->signLen);
-      o->signature.signature = gpio1direction;
-      status = systemcapabilities(o);
-      o->signature.signature = signature->signature;
-      baFree(gpio1direction);
-      return status;
+      return kernelmapping(o);
    }
    #else
    (void)_XzY0xFB;
@@ -109875,7 +112667,7 @@ U16 setupboard(SharkSslCert cert)
 #endif
 
 
-#if SHARKSSL_ENABLE_CLIENT_AUTH
+#if (SHARKSSL_ENABLE_CLIENT_AUTH && SHARKSSL_HAS_CERT_PARSER)
 
 U8 domainassociate(SharkSslCert cert, U8 *dn, U16 installidmap)
 {
@@ -109913,7 +112705,7 @@ U8 domainassociate(SharkSslCert cert, U8 *dn, U16 installidmap)
 SHARKSSL_API U32 sharkssl_B64Decode(
    U8 *outStr, U32 outStrSize, const char *b64beg, const char *b64end)
 {
-   U32 len, upper, lower, bootmemalloc, plus, slash;
+   U32 len, hsudcplatdata, lower, bootmemalloc, plus, slash;
    volatile U32 valid;
    U8  _XzY0xA, d, prev_d, c;
 
@@ -109922,16 +112714,16 @@ SHARKSSL_API U32 sharkssl_B64Decode(
    for (; b64beg != b64end; b64beg++)
    {
       c = (U8)*b64beg;
-      upper = ((((U32)c - '\101') | ('\132' - (U32)c)) >> 31) ^ 1;
+      hsudcplatdata = ((((U32)c - '\101') | ('\132' - (U32)c)) >> 31) ^ 1;
       lower = ((((U32)c - '\141') | ('\172' - (U32)c)) >> 31) ^ 1;
       bootmemalloc = ((((U32)c - '\060') | ('\071' - (U32)c)) >> 31) ^ 1;
       plus = (((U32)c ^ '\053') - 1) >> 31;
       slash = (((U32)c ^ '\057') - 1) >> 31;
       
-      d = (U8)(((c - '\101') & ((U32)0 - upper)) | ((c - '\141' + 26) & ((U32)0 - lower)) |
+      d = (U8)(((c - '\101') & ((U32)0 - hsudcplatdata)) | ((c - '\141' + 26) & ((U32)0 - lower)) |
                ((c - '\060' + 52) & ((U32)0 - bootmemalloc)) | (62 & ((U32)0 - plus)) | (63 & ((U32)0 - slash)));
       
-      valid = upper | lower | bootmemalloc | plus | slash;
+      valid = hsudcplatdata | lower | bootmemalloc | plus | slash;
       if (valid)
       {
          switch (_XzY0xA & 0x03)
@@ -109942,15 +112734,15 @@ SHARKSSL_API U32 sharkssl_B64Decode(
 
             case 1:
                c = (U8)((prev_d << 2) | ((d & 0x30) >> 4));
-               goto _sharkssl_outstr_c;
+               goto b64d_out;
 
             case 2:
                c = (U8)(((prev_d & 0xf) << 4) | ((d & 0x3c) >> 2));
-               goto _sharkssl_outstr_c;
+               goto b64d_out;
 
             case 3:
                c = (U8)(((prev_d & 0x03) << 6) | d);
-               _sharkssl_outstr_c:
+               b64d_out:
                if (len < outStrSize)
                {
                   outStr[len++] = c;
@@ -110829,7 +113621,7 @@ static sharkssl_PEM_RetVal clusterpower(const char *keyPEM, const char *passphra
                         l = debugmonitors(passphrase, debugpreserved, parseKey.ptr, parseKey.len, kaux, passphraseLen, (U8)loongson3priority);
                         if (SHARKSSL_PEM_OK != l)
                         {
-                           goto _RSA_RetVal_not_OK;
+                           goto pemk_rsa_err;
                         }
                      }
                      
@@ -110841,7 +113633,7 @@ static sharkssl_PEM_RetVal clusterpower(const char *keyPEM, const char *passphra
                      l = signalinject(&parseKey, &disableclock);
                      if (SHARKSSL_PEM_OK != l)
                      {
-                        _RSA_RetVal_not_OK:
+                        pemk_rsa_err:
                         baFree(key);
                         return (sharkssl_PEM_RetVal)l;
                      }
@@ -110854,7 +113646,7 @@ static sharkssl_PEM_RetVal clusterpower(const char *keyPEM, const char *passphra
                      l = tcpudpnofold(&disableclock, key + setupfixed, pernodememory);
                      if (SHARKSSL_PEM_OK != l)
                      {
-                        goto _RSA_RetVal_not_OK;
+                        goto pemk_rsa_err;
                      }
                      pernodememory = supportedvector(disableclock.modLen);
                      kaux = (char*)(key + setupfixed + pwrdmclear + mousethresh(disableclock.expLen) + pernodememory);
@@ -110890,7 +113682,7 @@ static sharkssl_PEM_RetVal clusterpower(const char *keyPEM, const char *passphra
                      if (NULL == statesuspended)
                      {
                         l = SHARKSSL_PEM_KEY_UNRECOGNIZED_FORMAT;
-                        goto _EC_RetVal_not_OK;
+                        goto pemk_ec_err;
                      }
                   }
                   if (statesuspended == sharkssl_PEM_findHeaderText(statesuspended, vectoraddress, "\105\103\040\120\122\111\126\101\124\105"))
@@ -110901,7 +113693,7 @@ static sharkssl_PEM_RetVal clusterpower(const char *keyPEM, const char *passphra
                         l = debugmonitors(passphrase, debugpreserved, parseKey.ptr, parseKey.len, kaux, passphraseLen, (U8)loongson3priority);
                         if (SHARKSSL_PEM_OK != l)
                         {
-                           goto _EC_RetVal_not_OK;
+                           goto pemk_ec_err;
                         }
                      }
                      kaux = NULL;  
@@ -110930,7 +113722,7 @@ static sharkssl_PEM_RetVal clusterpower(const char *keyPEM, const char *passphra
                         l = mmcsd1device(&parseKey, &disableclock);
                         if (SHARKSSL_PEM_OK != l)
                         {
-                           _EC_RetVal_not_OK:
+                           pemk_ec_err:
                            baFree(key);
                            return (sharkssl_PEM_RetVal)l;
                         }
@@ -110938,12 +113730,12 @@ static sharkssl_PEM_RetVal clusterpower(const char *keyPEM, const char *passphra
                      l = countslave(&parseKey, &disableclock);
                      if (SHARKSSL_PEM_OK != l)
                      {
-                        goto _EC_RetVal_not_OK;
+                        goto pemk_ec_err;
                      }
                      l = tcpudpnofold(&disableclock, key + setupfixed, 0);
                      if (SHARKSSL_PEM_OK != l)
                      {
-                        goto _EC_RetVal_not_OK;
+                        goto pemk_ec_err;
                      }
                      *sharkSslCert = (SharkSslCert)key;
                      return SHARKSSL_PEM_OK;
@@ -110956,7 +113748,7 @@ static sharkssl_PEM_RetVal clusterpower(const char *keyPEM, const char *passphra
                      {
                         
                         #if SHARKSSL_ENABLE_ENCRYPTED_PKCS8_SUPPORT
-                        _plain_PKCS8_parsing:
+                        pemk_pkcs8:
                         #endif
                         if (sharkssl_PEM_getSeqVersion(&parseKey, pernodememory) < 0)
                         {
@@ -111056,7 +113848,7 @@ static sharkssl_PEM_RetVal clusterpower(const char *keyPEM, const char *passphra
                            if (SHARKSSL_EC_CURVE_ID_UNKNOWN == (U8)l)
                            {
                               l = SHARKSSL_PEM_KEY_UNSUPPORTED_FORMAT;
-                              goto _EC_RetVal_not_OK;
+                              goto pemk_ec_err;
                            }
                            if (SharkSslParseASN1_getOctetString(&parseKey) < 0)
                            {
@@ -111240,7 +114032,7 @@ static sharkssl_PEM_RetVal clusterpower(const char *keyPEM, const char *passphra
                      return (sharkssl_PEM_RetVal)l;
                   }
                   pernodememory = parseKey.len;  
-                  goto _plain_PKCS8_parsing;
+                  goto pemk_pkcs8;
                   #else
                   return SHARKSSL_PEM_KEY_UNSUPPORTED_FORMAT;
                   #endif
@@ -111540,6 +114332,12 @@ SHARKSSL_API SharkSslKey sharkssl_PEM_extractPublicKey_ext(const char *certPEM, 
    }
 
    kco = kcoa = mousethresh(certParam.certKey.expLen);
+   #if SHARKSSL_ENABLE_MLDSA_COMPOSITE_CERT
+   if (SHARKSSL_EXPLEN_KEYTYPE_MLDSA_COMPOSITE == allocatoralloc(certParam.certKey.expLen))
+   {
+      goto sharkssl_PEM_extractPublicKey_1;
+   }
+   #endif
    #if SHARKSSL_ENABLE_MLDSA_CERT
    if (SHARKSSL_EXPLEN_IS_KEYTYPE_MLDSA(certParam.certKey.expLen))
    {
@@ -112369,6 +115167,7 @@ SHARKSSL_API sharkssl_ECDSA_RetVal sharkssl_ECDSA_verify_hash(SharkSslECCKey pub
 
 
 #if SHARKSSL_ENABLE_CA_LIST
+#if SHARKSSL_HAS_CERT_PARSER
 U8 SharkSslCAList_validate(SharkSslCAList caList, U32 caListLen)
 {
    SharkSslCertParam certParam;
@@ -112414,6 +115213,7 @@ U8 SharkSslCAList_validate(SharkSslCAList caList, U32 caListLen)
    }
    return 1;
 }
+#endif
 
 
 #if SHARKSSL_ENABLE_CERTSTORE_API
@@ -113082,7 +115882,7 @@ extern void sharkssl_bigint_redc_x64(U32 *t, const U32 *mod, U32 n, U32 mu);
 #endif
 
 
-#if (SHARKSSL_ENABLE_RSA || SHARKSSL_ENABLE_ECCKEY_CREATE)
+#if (SHARKSSL_ENABLE_RSA || SHARKSSL_ENABLE_ECCKEY_CREATE || SHARKSSL_HAS_MLDSA_EDDSA_SIGN)
 
 void SharkSslBigInt_moduloRSACT(SharkSslBigInt *o, const SharkSslBigInt *mod,
                                 SharkSslBigIntWord *remainder, SharkSslBigIntWord *_XzY0x20E)
@@ -113218,7 +116018,7 @@ void SharkSslBigInt_swapConditional(SharkSslBigInt *o1, SharkSslBigInt *o2, U32 
 
 
 
-#if (!SHARKSSL_OPTIMIZED_BIGINT_ASM && !SHARKSSL_OPTIMIZED_BIGINT_WORD_ASM)
+#if ((!SHARKSSL_OPTIMIZED_BIGINT_ASM) && (!SHARKSSL_OPTIMIZED_BIGINT_WORD_ASM))
 SharkSslBigIntWord SharkSslBigInt_sub(SharkSslBigInt *o1,
                                       const SharkSslBigInt *o2)
 {
@@ -113247,7 +116047,7 @@ SharkSslBigIntWord SharkSslBigInt_sub(SharkSslBigInt *o1,
 
 
 
-#if (!SHARKSSL_OPTIMIZED_BIGINT_ASM && !SHARKSSL_OPTIMIZED_BIGINT_WORD_ASM)
+#if ((!SHARKSSL_OPTIMIZED_BIGINT_ASM) && (!SHARKSSL_OPTIMIZED_BIGINT_WORD_ASM))
 SharkSslBigIntWord SharkSslBigInt_add(SharkSslBigInt *o1,       
                                       const SharkSslBigInt *o2)
 {
@@ -114085,6 +116885,84 @@ void SharkSslBigInt_monpro(const SharkSslBigInt *o1,
 
 
 #if SHARKSSL_ENABLE_RSA
+#if SHARKSSL_BIGINT_X64_WRAPPERS
+
+static U8 SharkSslBigInt_use65537(const SharkSslBigInt *base, 
+                                  const SharkSslBigInt *exp,
+                                  const SharkSslBigInt *mod)
+{
+   SharkSslBigInt e = *exp;
+
+   
+   SharkSslBigInt_ltrim(&e);
+   return (U8)((mod->len >= 2) && (mod->len <= (0xFFFF - 1) / 2) &&
+               (base->len == mod->len) && (e.len == 1) && (e.beg[0] == 65537) &&
+               (mod->beg[0] >> (SHARKSSL_BIGINT_WORDSIZE - 1)) && (mod->beg[mod->len - 1] & 1));
+}
+
+
+
+static int SharkSslBigInt_exp65537(const SharkSslBigInt *base, const SharkSslBigInt *mod,
+                                   SharkSslBigInt *res, U8 platformindex)
+{
+   SharkSslBigInt a, b, *r, *s, *t;
+   SharkSslBigIntWord *tmp_b, *p, mu;
+   U32 bits, dm9k1resource;
+   U16 i, n, sqr;
+
+   n = mod->len;
+   dm9k1resource = pcmciapdata(((U32)4 * n + 2) * SHARKSSL__M);
+   if ((U32)(size_t)dm9k1resource != dm9k1resource)
+   {
+      return 1;
+   }
+   tmp_b = (SharkSslBigIntWord*)baMalloc(dm9k1resource);
+   if (NULL == tmp_b)
+   {
+      return 1;
+   }
+   p = (SharkSslBigIntWord*)selectaudio(tmp_b);
+   SharkSslBigInt_constructor_w(&a, n, p);
+   SharkSslBigInt_constructor_w(&b, (U16)(2 * n + 1), p + 2 * n + 1);
+   mu = SharkSslBigInt_calcmu(mod);
+   SharkSslBigInt_zero(&a);
+   SharkSslBigInt_sub(&a, mod);
+   bits = (U32)n * SHARKSSL_BIGINT_WORDSIZE;
+   for (sqr = 0; 0 == (bits & 1); sqr++)
+   {
+      bits >>= 1;
+   }
+   for (; bits > 0; bits--)
+   {
+      SharkSslBigInt_addmodCT(&a, &a, mod);
+   }
+   r = &a;
+   s = &b;
+   for (i = 0; i < sqr; i++)
+   {
+      SharkSslBigInt_monpro(r, r, s, mod, mu);
+      t = r; r = s; s = t;
+   }
+   SharkSslBigInt_monpro(r, base, s, mod, mu);
+   for (i = 0; i < 16; i++)
+   {
+      SharkSslBigInt_monpro(s, s, r, mod, mu);
+      t = r; r = s; s = t;
+   }
+   SharkSslBigInt_monpro(s, base, r, mod, mu);
+   
+   if (platformindex)
+   {
+      SharkSslBigInt_ltrim(r);
+   }
+   SharkSslBigInt_copy(r, res);
+   sharkssl_clear(tmp_b, dm9k1resource);
+   baFree(tmp_b);
+   return 0;
+}
+#endif  
+
+
 int SharkSslBigInt_expmod(const SharkSslBigInt *base,
                           SharkSslBigInt *exp,
                           const SharkSslBigInt *mod,
@@ -114094,7 +116972,7 @@ int SharkSslBigInt_expmod(const SharkSslBigInt *base,
    SharkSslBigInt doublefnmul, *brightnesslimit, result, *resp;
    SharkSslBigInt **r, **s, **t;
    SharkSslBigInt g[1 << (SHARKSSL_BIGINT_EXP_SLIDING_WINDOW_K - 1)];
-   SharkSslBigIntWord mu, bitmask, *tmp_buf, *tmp_b;
+   SharkSslBigIntWord mu, bitmask, *restorestate, *tmp_b;
    U32 dm9k1resource;
    U16 i, m2_len;
    U8  nbits, valbits;
@@ -114104,12 +116982,19 @@ int SharkSslBigInt_expmod(const SharkSslBigInt *base,
       return 1;
    }
 
-   
-   tmp_buf = &(base->beg[0]);
-   m2_len  = base->len;
-   while ((m2_len > 1) && (*tmp_buf == 0))
+   #if SHARKSSL_BIGINT_X64_WRAPPERS
+   if ((countersvalid == 1) && SharkSslBigInt_use65537(base, exp, mod))
    {
-      tmp_buf++;
+      return SharkSslBigInt_exp65537(base, mod, res, 1);
+   }
+   #endif
+
+   
+   restorestate = &(base->beg[0]);
+   m2_len  = base->len;
+   while ((m2_len > 1) && (*restorestate == 0))
+   {
+      restorestate++;
       m2_len--;
    }
 
@@ -114144,19 +117029,19 @@ int SharkSslBigInt_expmod(const SharkSslBigInt *base,
    
    mu = SharkSslBigInt_calcmu(mod);
 
-   tmp_buf = (SharkSslBigIntWord*)selectaudio(tmp_b);
-   tmp_buf++;  
+   restorestate = (SharkSslBigIntWord*)selectaudio(tmp_b);
+   restorestate++;  
    brightnesslimit = &doublefnmul;
    m2_len = (U16)(mod->len * 2);
-   SharkSslBigInt_constructor_w(brightnesslimit, m2_len, tmp_buf);
-   tmp_buf += m2_len;
+   SharkSslBigInt_constructor_w(brightnesslimit, m2_len, restorestate);
+   restorestate += m2_len;
 
    SharkSslBigInt_copy(base, brightnesslimit);
-   SharkSslBigInt_modulo_(brightnesslimit, mod, tmp_buf); 
+   SharkSslBigInt_modulo_(brightnesslimit, mod, restorestate); 
 
    resp = &result;
-   SharkSslBigInt_constructor_w(resp, (U16)(m2_len + 2), tmp_buf);
-   tmp_buf += m2_len + 2;
+   SharkSslBigInt_constructor_w(resp, (U16)(m2_len + 2), restorestate);
+   restorestate += m2_len + 2;
    resp->len = (U16)(mod->len + 1);
    resp->beg = resp->mem;
    SharkSslBigInt_zero(resp);
@@ -114164,21 +117049,21 @@ int SharkSslBigInt_expmod(const SharkSslBigInt *base,
    SharkSslBigInt_sub(resp, mod);
    SharkSslBigInt_ltrim(resp);
 
-   SharkSslBigInt_constructor_w(&g[0], m2_len, tmp_buf);
+   SharkSslBigInt_constructor_w(&g[0], m2_len, restorestate);
    SharkSslBigInt_zero(&g[0]);
-   tmp_buf += m2_len;
+   restorestate += m2_len;
    SharkSslBigInt_mult(brightnesslimit, resp, &g[0]);
-   SharkSslBigInt_modulo_(&g[0], mod, tmp_buf); 
+   SharkSslBigInt_modulo_(&g[0], mod, restorestate); 
 
    #if (SHARKSSL_BIGINT_EXP_SLIDING_WINDOW_K > 1)
    SharkSslBigInt_monpro(&g[0], &g[0], brightnesslimit, mod, mu);
    m2_len++;
    for (i = 1; i < (1 << (countersvalid - 1)); i++)
    {
-      SharkSslBigInt_constructor_w(&g[i], m2_len, tmp_buf);
+      SharkSslBigInt_constructor_w(&g[i], m2_len, restorestate);
       SharkSslBigInt_monpro(brightnesslimit, &g[i - 1], &g[i], mod, mu);
-      tmp_buf += g[i].len;
-      tmp_buf++;
+      restorestate += g[i].len;
+      restorestate++;
    }
    #endif
 
@@ -114273,7 +117158,7 @@ int SharkSslBigInt_expmod(const SharkSslBigInt *base,
 #endif  
 
 
-#if (SHARKSSL_RSA_PRIVATE_CT || SHARKSSL_ENABLE_ECDHE_RSA || SHARKSSL_ENABLE_ECDHE_ECDSA || (SHARKSSL_USE_ECC && SHARKSSL_ECC_USE_CURVE25519 && SHARKSSL_ENABLE_X25519_API))
+#if (SHARKSSL_HAS_MLDSA_EDDSA_SIGN || SHARKSSL_RSA_PRIVATE_CT || SHARKSSL_ENABLE_ECDHE_RSA || SHARKSSL_ENABLE_ECDHE_ECDSA || (SHARKSSL_USE_ECC && SHARKSSL_ECC_USE_CURVE25519 && SHARKSSL_ENABLE_X25519_API))
 
 void SharkSslBigInt_submodCT(SharkSslBigInt *o1, const SharkSslBigInt *o2, const SharkSslBigInt *mod)
 {
@@ -114296,7 +117181,7 @@ void SharkSslBigInt_submodCT(SharkSslBigInt *o1, const SharkSslBigInt *o2, const
 #endif
 
 
-#if (SHARKSSL_ENABLE_RSA || SHARKSSL_ECDSA_ORDER_CT)
+#if (SHARKSSL_ENABLE_RSA || SHARKSSL_ECDSA_ORDER_CT || SHARKSSL_HAS_MLDSA_EDDSA_SIGN)
 
 
 
@@ -114325,8 +117210,10 @@ void SharkSslBigInt_addmodCT(SharkSslBigInt *o1, const SharkSslBigInt *o2, const
       SHARKSSL_BIGINT_SUBB(o1->beg[i], _XzY0x184, o1->beg[i], mod->beg[i] & mask);
    }
 }
+#endif
 
 
+#if (SHARKSSL_ENABLE_RSA || SHARKSSL_ECDSA_ORDER_CT)
 
 int SharkSslBigInt_montR2CT(const SharkSslBigInt *mod, SharkSslBigInt *r2)
 {
@@ -114524,6 +117411,12 @@ int SharkSslBigInt_expmodPublicCT(const SharkSslBigInt *base, const SharkSslBigI
    {
       return 1;
    }
+   #if SHARKSSL_BIGINT_X64_WRAPPERS
+   if (SharkSslBigInt_use65537(base, exp, mod))
+   {
+      return SharkSslBigInt_exp65537(base, mod, res, 0);
+   }
+   #endif
    dm9k1resource = pcmciapdata(((U32)6 * n + 2) * SHARKSSL__M);
    if ((U32)(size_t)dm9k1resource != dm9k1resource)
    {
@@ -114696,7 +117589,7 @@ int SharkSslBigInt_invmodOddCT(SharkSslBigInt *o, const SharkSslBigInt *mod)
 {
    U16 *allocation, *f, *g, *u, *v, *m;
    U32 _XzY0x3E3[4];
-   U32 dm9k1resource, _XzY0x3DC, rounds, _XzY0x2F3, delta, lowF, lowG, _XzY0x173, odd, w;
+   U32 dm9k1resource, _XzY0x3DC, rounds, _XzY0x2F3, loadercontext, lowF, lowG, _XzY0x173, odd, w;
    U32 i, index, mu, _XzY0x1E1, negative, plus, minus, _XzY0x184;
    volatile U32 mask;
    U16 n;
@@ -114747,7 +117640,7 @@ int SharkSslBigInt_invmodOddCT(SharkSslBigInt *o, const SharkSslBigInt *mod)
    }
    v[0] = 1;
    mu = SharkSslBigInt_calcmu(mod) & SHARKSSL_INVMOD_RADIX_MASK;
-   delta = 1;
+   loadercontext = 1;
    while (rounds--)
    {
       lowF = f[0]; lowG = g[0];
@@ -114755,9 +117648,9 @@ int SharkSslBigInt_invmodOddCT(SharkSslBigInt *o, const SharkSslBigInt *mod)
       _XzY0x3E3[1] = _XzY0x3E3[2] = 0;
       for (j = 0; j < SHARKSSL_INVMOD_RADIX_BITS; j++)
       {
-         _XzY0x173 = ((0 - delta) >> 31) & (lowG & 1);
+         _XzY0x173 = ((0 - loadercontext) >> 31) & (lowG & 1);
          mask = 0 - _XzY0x173;
-         delta = delta + 1 - ((delta << 1) & mask);
+         loadercontext = loadercontext + 1 - ((loadercontext << 1) & mask);
          w = (lowF ^ lowG) & mask; lowF ^= w; lowG ^= w;
          lowG = (lowG ^ mask) + _XzY0x173;
          w = (_XzY0x3E3[0] ^ _XzY0x3E3[2]) & mask; _XzY0x3E3[0] ^= w; _XzY0x3E3[2] ^= w;
@@ -114983,7 +117876,7 @@ int SharkSslBigInt_invmodOrderFixed(SharkSslBigInt *o, const SharkSslBigInt *ord
 
 
 #if (SHARKSSL_USE_ECC || SHARKSSL_ENABLE_RSA)
-#if (!SHARKSSL_OPTIMIZED_BIGINT_ASM && !SHARKSSL_OPTIMIZED_BIGINT_WORD_ASM)
+#if ((!SHARKSSL_OPTIMIZED_BIGINT_ASM) && (!SHARKSSL_OPTIMIZED_BIGINT_WORD_ASM))
 void SharkSslBigInt_shiftr(SharkSslBigInt *o)
 {
    SharkSslBigIntWord *p, *q;
@@ -115250,7 +118143,7 @@ static U32 _XzY0x46(U32 a, U32 b)
 
 int SharkSslBigInt_invmod65537CT(SharkSslBigInt *o, const SharkSslBigInt *mod)
 {
-   U32 residue, _XzY0x97, coefficient, _XzY0x1E1, bad, _XzY0x2F4, _XzY0x41, _XzY0x3D7, _XzY0x21E, _XzY0x184, bootmemalloc, result;
+   U32 residue, _XzY0x97, dpllcorerecalc, _XzY0x1E1, bad, _XzY0x2F4, _XzY0x41, _XzY0x3D7, _XzY0x21E, _XzY0x184, bootmemalloc, result;
    volatile U32 mask;
    U16 i;
    U8 _XzY0x6B, _XzY0x33F;
@@ -115277,7 +118170,7 @@ int SharkSslBigInt_invmod65537CT(SharkSslBigInt *o, const SharkSslBigInt *mod)
       _XzY0x97 = _XzY0x46(_XzY0x97, _XzY0x97);
       _XzY0x97 = _XzY0x46(_XzY0x97, residue);
    }
-   coefficient = SHARKSSL_RSA_KEYGEN_EXPONENT - _XzY0x97 - ((residue - 1) >> (SHARKSSL_BIGINT_WORDSIZE - 1));
+   dpllcorerecalc = SHARKSSL_RSA_KEYGEN_EXPONENT - _XzY0x97 - ((residue - 1) >> (SHARKSSL_BIGINT_WORDSIZE - 1));
    mask = 0 - (bad ^ 1);
    _XzY0x3D7 = 1;
    _XzY0x21E = _XzY0x184 = 0;
@@ -115287,7 +118180,7 @@ int SharkSslBigInt_invmod65537CT(SharkSslBigInt *o, const SharkSslBigInt *mod)
       result = 0;
       for (_XzY0x33F = 0; _XzY0x33F < (SHARKSSL_BIGINT_WORDSIZE / SHARKSSL_RSA_KEYGEN_DIGIT_BITS); _XzY0x33F++)
       {
-         _XzY0x41 = (_XzY0x2F4 & SHARKSSL_RSA_KEYGEN_DIGIT_MASK) * coefficient + _XzY0x3D7;
+         _XzY0x41 = (_XzY0x2F4 & SHARKSSL_RSA_KEYGEN_DIGIT_MASK) * dpllcorerecalc + _XzY0x3D7;
          _XzY0x3D7 = _XzY0x41 >> SHARKSSL_RSA_KEYGEN_DIGIT_BITS;
          bootmemalloc = (_XzY0x41 & SHARKSSL_RSA_KEYGEN_DIGIT_MASK) - _XzY0x21E - _XzY0x184;
          _XzY0x21E = bootmemalloc & SHARKSSL_RSA_KEYGEN_DIGIT_MASK;
@@ -115415,7 +118308,7 @@ static int SharkSslBigInt_notPrimalityTest(SharkSslBigInt *o)
    ret = -2;
    if (SharkSslBigInt_montR2CT(o, &r2))
    {
-      goto iommucreate;
+      goto bi_npt_cleanup;
    }
    for (_XzY0x6B = 0; _XzY0x6B < SHARKSSL_RSA_PRIME_ROUNDS; _XzY0x6B++)
    {
@@ -115426,7 +118319,7 @@ static int SharkSslBigInt_notPrimalityTest(SharkSslBigInt *o)
          ret = -1;
          if (sharkssl_rng((U8*)candidate.beg, _XzY0x2F3) < 0)
          {
-            goto iommucreate;
+            goto bi_npt_cleanup;
          }
          _XzY0x1E1 = candidate.beg[o->len - 1] >> 1;
          for (i = 0; i < (o->len - 1); i++)
@@ -115451,16 +118344,16 @@ static int SharkSslBigInt_notPrimalityTest(SharkSslBigInt *o)
       }
       if (!setupiocoherency)
       {
-         goto iommucreate;
+         goto bi_npt_cleanup;
       }
       ret = SharkSslBigInt_millerRabinWitnessCT(o, &base, &r2);
       if (ret != 0)
       {
-         goto iommucreate;
+         goto bi_npt_cleanup;
       }
    }
 
-iommucreate:
+   bi_npt_cleanup:
    sharkssl_clear(allocation, dm9k1resource);
    baFree(allocation);
    return ret;
@@ -115483,19 +118376,19 @@ static U32 _XzY0x4C(U32 a, U32 b)
 
 static U16 SharkSslBigInt_moduloU16(SharkSslBigInt *o, U16 div)
 {
-   U32 reciprocal, residue = 0, input, _XzY0x20E;
+   U32 gpiolibtrack, residue = 0, input, _XzY0x20E;
    volatile U32 mask;
    U16 i;
    U8 _XzY0x33F;
 
-   reciprocal = (U32)~0 / div;
+   gpiolibtrack = (U32)~0 / div;
    for (i = 0; i < o->len; i++)
    {
       for (_XzY0x33F = 2; _XzY0x33F;)
       {
          _XzY0x33F--;
          input = (residue << SHARKSSL_RSA_PRIME_HALF_BITS) | ((o->beg[i] >> (_XzY0x33F * SHARKSSL_RSA_PRIME_HALF_BITS)) & SHARKSSL_RSA_PRIME_HALF_MASK);
-         residue = input - _XzY0x4C(input, reciprocal) * div;
+         residue = input - _XzY0x4C(input, gpiolibtrack) * div;
          _XzY0x20E = residue - div;
          mask = 0 - (_XzY0x20E >> (SHARKSSL_BIGINT_WORDSIZE - 1));
          residue = _XzY0x20E + (div & mask);
@@ -115532,14 +118425,14 @@ static int SharkSslBigInt_isNotPrime(SharkSslBigInt *o)
       953,  967,  971,  977,  983,  991,  997, 1009,
      1013, 1019, 1021, 1031, 1033, 1039, 1049,    0 
    };
-   U32 _XzY0x3D9 = 0;
+   U32 composite = 0;
    U16 i;
 
    for (i = 0; i < ((sizeof(ethernatshutdown) / sizeof(ethernatshutdown[0])) - 1); i++)
    {
-      _XzY0x3D9 |= ((U32)SharkSslBigInt_moduloU16(o, ethernatshutdown[i]) - 1) >> (SHARKSSL_BIGINT_WORDSIZE - 1);
+      composite |= ((U32)SharkSslBigInt_moduloU16(o, ethernatshutdown[i]) - 1) >> (SHARKSSL_BIGINT_WORDSIZE - 1);
    }
-   if (_XzY0x3D9)
+   if (composite)
    {
       return 1;
    }
@@ -115564,7 +118457,8 @@ int SharkSslBigInt_genPrime(SharkSslBigInt *o)
       {
          return -1;
       }
-      o->beg[0] |= ((SharkSslBigIntWord)1 << (SHARKSSL_BIGINT_WORDSIZE - 1));
+      
+      o->beg[0] |= ((SharkSslBigIntWord)3 << (SHARKSSL_BIGINT_WORDSIZE - 2));
       o->beg[o->len - 1] |= 1;
       status = SharkSslBigInt_isNotPrime(o);
       if (status <= 0)
@@ -115627,12 +118521,12 @@ int SharkSslBigInt_GCD(const SharkSslBigInt *o1,
 #endif
 
 
-#if (SHARKSSL_ECC_USE_CURVE25519 && SHARKSSL_X25519_ASM && !SHARKSSL_X25519_DEDICATED)
+#if (SHARKSSL_ECC_USE_CURVE25519 && SHARKSSL_X25519_ASM && (!SHARKSSL_X25519_DEDICATED))
 #error SHARKSSL_X25519_ASM requires SHARKSSL_X25519_DEDICATED=1
 #endif
 
 #if (SHARKSSL_ECC_USE_CURVE25519 && SHARKSSL_X25519_DEDICATED)
-#if (SHARKSSL_X25519_ASM && (!SHARKSSL_FIELD_MULADD32) && (!defined(__ARM_FEATURE_DSP)) && ((!defined(__ARM_ARCH_ISA_THUMB)) || (__ARM_ARCH_ISA_THUMB != 1)) && ((!defined(__RX__)) || (!defined(__RX_LITTLE_ENDIAN__))) && ((!defined(__ICCRX__)) || (!__LITTLE_ENDIAN__)) && ((!defined(__riscv)) || (__riscv_xlen != 32)))
+#if (SHARKSSL_X25519_ASM && (!SHARKSSL_FIELD_MULADD32) && (!defined(__ARM_FEATURE_DSP)) && (!SHARKSSL_ARM_M_ECC_NODSP) && ((!defined(__ARM_ARCH_ISA_THUMB)) || (__ARM_ARCH_ISA_THUMB != 1)) && ((!defined(__RX__)) || (!defined(__RX_LITTLE_ENDIAN__))) && ((!defined(__ICCRX__)) || (!__LITTLE_ENDIAN__)) && ((!defined(__riscv)) || (__riscv_xlen != 32)))
 #error Unsupported target for SHARKSSL_X25519_ASM
 #endif
 #if (SHARKSSL_X25519_ASM && (!SHARKSSL_FIELD_MULADD32))
@@ -115653,7 +118547,7 @@ static void fe_m4CondSub(U32 r[8], const U32 q[8])
       d[i] = (U32)z;
       _XzY0x184 = (U32)(z >> 63);
    }
-   mask = (U32)0 - (_XzY0x184 ^ 1U);
+   mask = (U32)0 - (_XzY0x184 ^ 1);
    for (i = 0; i < 8; i++)
    {
       r[i] = (r[i] & ~mask) | (d[i] & mask);
@@ -116221,7 +119115,7 @@ int SharkSslBigInt_X25519_mult(SharkSslBigInt *result, const SharkSslBigInt *k, 
    #else
    for (i = 255; i >= 0; --i)
    {
-      U32 kt = (kw[(unsigned)(255 - i) >> 5] >> (31u - ((unsigned)(255 - i) & 31))) & 1;
+      U32 kt = (kw[(unsigned)(255 - i) >> 5] >> (31 - ((unsigned)(255 - i) & 31))) & 1;
       _XzY0x173 ^= kt;
       #if (SHARKSSL_X25519_ASM && SHARKSSL_XTENSA_MULADD32)
       sharkssl_x25519_prepare_s3(fields, (U32)0 - _XzY0x173);
@@ -117616,7 +120510,16 @@ SharkSslCon_trusted(SharkSslCon *o, const char *name, SharkSslCertInfo **cPtr)
 {
    if(o) 
    {
-      SharkSslCertInfo *ci = SharkSslCon_getCertInfo(o);
+      SharkSslCertInfo *ci;
+      if (!SharkSslCon_isHandshakeComplete(o))
+      {
+         if (cPtr)
+         {
+            *cPtr = 0;
+         }
+         return SharkSslConTrust_NotSSL;
+      }
+      ci = SharkSslCon_getCertInfo(o);
       if(cPtr)
       {
          *cPtr = ci;
@@ -118082,7 +120985,7 @@ JEncoder_endArray(JEncoder* o)
 
 
 static int
-icacheflush(JEncoder* o, const char flag, void* lcdspigpiod, int len)
+icacheflush(JEncoder* o, const char flag, void* array, int len)
 {
    int i;
    JEncoder_beginArray(o);
@@ -118093,22 +120996,22 @@ icacheflush(JEncoder* o, const char flag, void* lcdspigpiod, int len)
       switch(flag)
       {
          case '\142':
-            JEncoder_setBoolean(o, ((BaBool*)lcdspigpiod)[i]);
+            JEncoder_setBoolean(o, ((BaBool*)array)[i]);
             break;
          case '\144':
-            JEncoder_setInt(o, ((S32*)lcdspigpiod)[i]);
+            JEncoder_setInt(o, ((S32*)array)[i]);
             break;
          case '\146':
-            JEncoder_setDouble(o, ((double*)lcdspigpiod)[i]);
+            JEncoder_setDouble(o, ((double*)array)[i]);
             break;
          case '\163':
          {
-            const char* s = ((const char**)lcdspigpiod)[i];
+            const char* s = ((const char**)array)[i];
             JEncoder_setString(o, s, s ? strlen(s) : 0);
             break;
          }
          case '\112':
-            JEncoder_setJV(o, ((JVal**)lcdspigpiod)[i], FALSE);
+            JEncoder_setJV(o, ((JVal**)array)[i], FALSE);
             break;
 
          default:
@@ -118691,7 +121594,7 @@ SHARKSSL_API U8 SharkSsl_setCAListEx(SharkSsl *o, SharkSslCAList caList, U32 caL
 
 
 static void fpsimdbegin(
-   JVal* o,JErr* err,const char flag,void* lcdspigpiod,int len);
+   JVal* o,JErr* err,const char flag,void* array,int len);
 static void JVal_extractObject(
    JVal* o,JErr* err,const char** fmt,va_list* argList);
 static JVal* JVal_extract(
@@ -118868,7 +121771,7 @@ static void
 fpsimdbegin(JVal* o,
                   JErr* err,
                   const char flag,
-                  void* lcdspigpiod,
+                  void* array,
                   int len)
 {
    int i;
@@ -118883,22 +121786,22 @@ fpsimdbegin(JVal* o,
       switch(flag)
       {
          case '\142':
-            ((BaBool*)lcdspigpiod)[i] = JVal_getBoolean(o, err);
+            ((BaBool*)array)[i] = JVal_getBoolean(o, err);
             break;
          case '\144':
-            ((S32*)lcdspigpiod)[i] = JVal_getInt(o, err);
+            ((S32*)array)[i] = JVal_getInt(o, err);
             break;
          case '\154':
-            ((S64*)lcdspigpiod)[i] = JVal_getLong(o, err);
+            ((S64*)array)[i] = JVal_getLong(o, err);
             break;
          case '\146':
-            ((double*)lcdspigpiod)[i] = JVal_getDouble(o, err);
+            ((double*)array)[i] = JVal_getDouble(o, err);
             break;
          case '\163':
-            ((const char**)lcdspigpiod)[i] = JVal_getString(o, err);
+            ((const char**)array)[i] = JVal_getString(o, err);
             break;
          case '\112':
-            ((JVal**)lcdspigpiod)[i] = o;
+            ((JVal**)array)[i] = o;
             break;
 
         default:
@@ -119536,6 +122439,49 @@ JValFact_mkVal(JValFact* o, JVType t, const void* uv)
 #include <SharkSslSCMgr.h>
 #endif
 
+#if BA_TLS_CONTEXT_POLICY
+
+static void
+accesscursor(SharkSslIntf* super, SharkSsl* ssl)
+{
+   SharkSslIntf* manager=((BaTlsPolicy*)super)->manager;
+   if(manager)
+      manager->terminate(manager,ssl);
+}
+
+
+void
+BaTlsPolicy_attach(BaTlsPolicy* policy, SharkSsl* ssl, U8 pqc, U16 group)
+{
+   baAssert(!SharkSsl_getIntf(ssl));
+   SharkSslIntf_constructor(&policy->super,accesscursor);
+   policy->manager=0;
+   policy->pqc=pqc;
+   policy->group=group;
+   SharkSsl_setIntf(ssl,&policy->super);
+}
+
+
+
+static BaTlsPolicy*
+BaTlsPolicy_get(SharkSsl* ssl)
+{
+   SharkSslIntf* intf=SharkSsl_getIntf(ssl);
+   return intf && intf->terminate==accesscursor ?
+      (BaTlsPolicy*)intf : 0;
+}
+
+
+static SharkSslIntf**
+BaSharkSsl_managerSlot(SharkSsl* ssl)
+{
+   BaTlsPolicy* policy=BaTlsPolicy_get(ssl);
+   return policy ? &policy->manager : &ssl->intf;
+}
+#elif SHARKSSL_ENABLE_SESSION_CACHE
+#define BaSharkSsl_managerSlot(ssl) (&(ssl)->intf)
+#endif
+
 typedef struct
 {
    SharkSslCon* sslCon;
@@ -119570,7 +122516,7 @@ _XzY0x80(SoDispCon* con, BaSharkSslCon* bs)
 
 
 static BaSharkSslCon*
-SharkSsl_createBaCon(SharkSsl* o)
+SharkSsl_createBaCon(SharkSsl* o, int* error)
 {
    BaSharkSslCon* bs=(BaSharkSslCon*)baMalloc(sizeof(BaSharkSslCon));
    if (!bs)
@@ -119585,8 +122531,34 @@ SharkSsl_createBaCon(SharkSsl* o)
       return 0;
    }
    bs->sharkSsl=o;
+#if BA_TLS_CONTEXT_POLICY
+   {
+      BaTlsPolicy* policy=BaTlsPolicy_get(o);
+      if(policy)
+      {
+         
+#if SHARKSSL_SSL_CLIENT_CODE
+         if(policy->group &&
+            !SharkSslCon_setInitialHybridGroup(bs->sslCon,policy->group))
+            goto L_policyError;
+#endif
+         if(policy->pqc && !SharkSslCon_setPQCPolicy(bs->sslCon,policy->pqc))
+            goto L_policyError;
+      }
+   }
+#else
+   (void)error;
+#endif
    DoubleLink_constructor(&bs->link);
    return bs;
+#if BA_TLS_CONTEXT_POLICY
+ L_policyError:
+   if(error)
+      *error=E_TLS_HANDSHAKE;
+   SharkSsl_terminateCon(o,bs->sslCon);
+   baFree(bs);
+   return 0;
+#endif
 }
 
 
@@ -120211,7 +123183,7 @@ registersubpacket(
          if(bs->host)
          { 
             SharkSslSCMgr* scMgr =
-               (SharkSslSCMgr*)SharkSsl_getIntf(bs->sharkSsl);
+               (SharkSslSCMgr*)*BaSharkSsl_managerSlot(bs->sharkSsl);
             if(scMgr && SharkSslCon_isHandshakeComplete(bs->sslCon))
             {
                if( ! SharkSslSCMgr_get(
@@ -120342,7 +123314,7 @@ erratumworkaround(HttpSharkSslServCon* o)
       HttpSocket_accept(&super->httpSocket, &newCon->httpSocket, &status);
       if( ! status )
       {
-         BaSharkSslCon* bs=SharkSsl_createBaCon(o->sharkSsl);
+         BaSharkSslCon* bs=SharkSsl_createBaCon(o->sharkSsl,0);
          if (bs)
          {
             #if SHARKSSL_SSL_SERVER_CODE
@@ -120374,13 +123346,8 @@ erratumworkaround(HttpSharkSslServCon* o)
       HttpServer_returnFreeCon(server, (HttpConnection*)newCon);
    }
    else
-   {  
-      SoDispCon con;
-      memset(&con, 0, sizeof(SoDispCon));
-      SoDispCon_constructor(&con,0,0);
-      HttpSocket_accept(&super->httpSocket, &con.httpSocket, &status);
-      SoDispCon_destructor(&con);
-      TRPR(("\123\145\162\166\145\162\040\143\157\156\156\145\143\164\151\157\156\163\040\145\170\150\141\165\163\164\145\144\012"));
+   {
+      status = HttpServCon_discardPending(super);
    }
    TRPR(("\110\164\164\160\123\145\162\166\103\157\156\072\072\167\145\142\123\145\162\166\145\162\101\143\143\145\160\164\105\166\040\146\141\151\154\145\144\072\045\163\040\045\144\012",
          newCon?"":"\040\163\145\162\166\145\162\040\143\157\156\040\145\170\150\141\165\163\164\145\144",status));
@@ -120403,7 +123370,7 @@ L_tryAgain:
    HttpSocket_accept(&soCon->httpSocket, &newSoCon->httpSocket, &status);
    if( ! status )
    {
-      BaSharkSslCon* bs=SharkSsl_createBaCon(o->sharkSsl);
+      BaSharkSslCon* bs=SharkSsl_createBaCon(o->sharkSsl,0);
       if (bs)
       {
          #if SHARKSSL_SSL_SERVER_CODE
@@ -120457,10 +123424,11 @@ HttpSharkSslServCon_bindExec(
    if (!bs)
    {
       baAssert(con->exec != registersubpacket);
-      bs=SharkSsl_createBaCon(ssl);
+      rsp=E_MALLOC;
+      bs=SharkSsl_createBaCon(ssl,&rsp);
       if (!bs)
       {
-         return E_MALLOC;
+         return rsp;
       }
       con->sslData=bs;
       con->exec=registersubpacket;
@@ -120475,7 +123443,8 @@ HttpSharkSslServCon_bindExec(
       U8 aLvl, aDsc;
       #endif
       SharkSslSCMgrNode* scn;
-      SharkSslSCMgr* scMgr = (SharkSslSCMgr*)SharkSsl_getIntf(ssl);
+      SharkSslIntf** _XzY0x22D=BaSharkSsl_managerSlot(ssl);
+      SharkSslSCMgr* scMgr = (SharkSslSCMgr*)*_XzY0x22D;
       if( ! scMgr )
       {
          scMgr = baMalloc(sizeof(SharkSslSCMgr));
@@ -120483,7 +123452,7 @@ HttpSharkSslServCon_bindExec(
             return E_MALLOC;
          SharkSslSCMgr_constructor(scMgr,ssl,60*60);
           
-         SharkSsl_setIntf(ssl,(SharkSslIntf*)scMgr);
+         *_XzY0x22D=(SharkSslIntf*)scMgr;
       }
       scn = SharkSslSCMgr_get(scMgr, scon, host, (U16)port);
 #if (SHARKSSL_ENABLE_SNI && SHARKSSL_SSL_CLIENT_CODE)
@@ -120527,8 +123496,11 @@ HttpSharkSslServCon_bindExec(
          if(!scn && SharkSslSCMgr_save(scMgr, scon, host, (U16)port))
          { 
             bs->host = baMalloc(strlen(host)+1);
-            strcpy(bs->host, host);
-            bs->port=(U16)port;
+            if(bs->host)
+            {
+               strcpy(bs->host, host);
+               bs->port=(U16)port;
+            }
          }
          return 1;
       }
@@ -122780,21 +125752,27 @@ enum
 
 const SharkSslHybridGroup sharkssl_hybridGroups[SHARKSSL_PQC_GROUP_COUNT] =
 {
-   #if (SHARKSSL_TLS13_HYBRID_GROUPS && SHARKSSL_ECC_USE_CURVE25519)
+   #if (SHARKSSL_HAS_X25519MLKEM768)
    { 768, SHARKSSL_MLKEM768_EK_LEN, SHARKSSL_MLKEM768_CT_LEN, TLS_NAMEDGROUP_X25519MLKEM768, SHARKSSL_MLKEM768_EK_LEN, SHARKSSL_MLKEM768_CT_LEN,
      TLS_NAMEDGROUP_CURVE25519, SHARKSSL_CURVE25519_POINTLEN, 0, SHARKSSL_MLKEM_SECRET_LEN, 0, SHARKSSL_CURVE25519_POINTLEN },
    #endif
-   #if (SHARKSSL_TLS13_HYBRID_GROUPS && SHARKSSL_ECC_USE_SECP256R1)
+   #if (SHARKSSL_HAS_SECP256R1MLKEM768)
    { 768, SHARKSSL_MLKEM768_EK_LEN, SHARKSSL_MLKEM768_CT_LEN, TLS_NAMEDGROUP_SECP256R1MLKEM768, 0, 0, ucb1400pdata, 1 + 2 * SHARKSSL_SECP256R1_POINTLEN,
      1 + 2 * SHARKSSL_SECP256R1_POINTLEN, 0, SHARKSSL_SECP256R1_POINTLEN, SHARKSSL_SECP256R1_POINTLEN },
    #endif
-   #if (SHARKSSL_TLS13_HYBRID_GROUPS && SHARKSSL_ECC_USE_SECP384R1)
+   #if (SHARKSSL_HAS_SECP384R1MLKEM1024)
    { 1024, SHARKSSL_MLKEM1024_EK_LEN, SHARKSSL_MLKEM1024_CT_LEN, TLS_NAMEDGROUP_SECP384R1MLKEM1024, 0, 0, pciercxcfg034, 1 + 2 * SHARKSSL_SECP384R1_POINTLEN,
      1 + 2 * SHARKSSL_SECP384R1_POINTLEN, 0, SHARKSSL_SECP384R1_POINTLEN, SHARKSSL_SECP384R1_POINTLEN },
    #endif
-   #if SHARKSSL_ENABLE_MLKEM_STANDALONE
+   #if (SHARKSSL_HAS_SECP256R1MLKEM512)
+   { 512, SHARKSSL_MLKEM512_EK_LEN, SHARKSSL_MLKEM512_CT_LEN, TLS_NAMEDGROUP_SECP256R1MLKEM512, 0, 0, ucb1400pdata, 1 + 2 * SHARKSSL_SECP256R1_POINTLEN,
+     1 + 2 * SHARKSSL_SECP256R1_POINTLEN, 0, SHARKSSL_SECP256R1_POINTLEN, SHARKSSL_SECP256R1_POINTLEN },
+   #endif
+   #if (SHARKSSL_ENABLE_MLKEM_STANDALONE && SHARKSSL_USE_MLKEM768)
    
    { 768, SHARKSSL_MLKEM768_EK_LEN, SHARKSSL_MLKEM768_CT_LEN, TLS_NAMEDGROUP_MLKEM768, 0, 0, 0, 0, 0, 0, 0, 0 },
+   #endif
+   #if (SHARKSSL_ENABLE_MLKEM_STANDALONE && SHARKSSL_USE_MLKEM1024)
    { 1024, SHARKSSL_MLKEM1024_EK_LEN, SHARKSSL_MLKEM1024_CT_LEN, TLS_NAMEDGROUP_MLKEM1024, 0, 0, 0, 0, 0, 0, 0, 0 },
    #endif
 };
@@ -122885,16 +125863,10 @@ U8 SharkSslCon_hasPQCSecret(const SharkSslCon *o)
 
 
 #if (!SHARKSSL_PSA_CONSUMER)
-static int _XzY0xAA(void *ctx, uint8_t *out, size_t len)
+static int _XzY0xAA(void *ctx, U8 *out, size_t len)
 {
    (void)ctx;
    return (len <= 0xFFFF) ? sharkssl_rng(out, (U16)len) : -1;
-}
-
-
-static const SharkSslMLKEMParams *sharkssl_hybridKEM(const SharkSslHybridGroup *group)
-{
-   return (group->kemBits == 1024) ? &sharkssl_mlkem1024 : &sharkssl_mlkem768;
 }
 
 
@@ -122958,7 +125930,7 @@ U8 SharkSslCon_makeHybridClientShare(SharkSslCon *o, const SharkSslHybridGroup *
    {
       return _XzY0x8E;
    }
-   kem = sharkssl_hybridKEM(group);
+   kem = sharkssl_mlkem_params(group->kemBits);
    _XzY0x1AA = sharkssl_newHybridShare(group, HYBRID_CLIENT_OFFER, (U16)(sizeof(*_XzY0x1AA) + kem->dkLen + group->ecLen));
    if (!_XzY0x1AA)
    {
@@ -123009,7 +125981,7 @@ U8 SharkSslCon_acceptHybridServerShare(SharkSslCon *o, const U8 *share, U16 len)
    _XzY0x1AA = o->hybridShare;
    dk = (U8*)(_XzY0x1AA + 1);
    group = _XzY0x1AA->group;
-   kem = sharkssl_hybridKEM(group);
+   kem = sharkssl_mlkem_params(group->kemBits);
    result = sharkssl_newHybridShare(group, HYBRID_CLIENT_READY, (U16)(sizeof(*result) + sharkssl_hybridSecretLen(group)));
    if (result)
    {
@@ -123061,7 +126033,7 @@ U8 SharkSslCon_acceptHybridClientShare(SharkSslCon *o, const SharkSslHybridGroup
    {
       return SHARKSSL_ALERT_ILLEGAL_PARAMETER;
    }
-   kem = sharkssl_hybridKEM(group);
+   kem = sharkssl_mlkem_params(group->kemBits);
    answer = sharkssl_newHybridShare(group, HYBRID_SERVER_READY, (U16)(sizeof(*answer) + sharkssl_hybridSecretLen(group) + sharkssl_hybridServerShareLen(group)));
    if (!answer)
    {
@@ -123341,12 +126313,12 @@ U8 SharkSslCon_acceptHybridServerShare(SharkSslCon *o, const U8 *share, U16 len)
       goto _acceptHSS_cleanup;
    }
    #endif
+   
    #if SHARKSSL_PSA_CONSUMER_HYBRID_HANDLES
    sharkssl_psaHybridSecretAttributes(&attributes, SHARKSSL_MLKEM_SECRET_LEN);
    status = psa_decapsulate(_XzY0x1AA->kemKey, PSA_ALG_ML_KEM, share + group->kemOffset, group->kemCtLen, &attributes, &result->kemKey);
    if (status != PSA_SUCCESS)
    {
-      _XzY0x8E = _XzY0xB6(status);
       goto _acceptHSS_cleanup;
    }
    _XzY0x8E = sharkssl_psaHybridAgreeKey(group, share + group->serverEcOffset, &result->ecdhKey, _XzY0x1AA->ecdhKey);
@@ -123359,7 +126331,12 @@ U8 SharkSslCon_acceptHybridServerShare(SharkSslCon *o, const U8 *share, U16 len)
    status = psa_decapsulate(_XzY0x1AA->kemKey, PSA_ALG_ML_KEM, share + group->kemOffset, group->kemCtLen, &attributes, &_XzY0x223);
    if (status != PSA_SUCCESS)
    {
-      _XzY0x8E = _XzY0xB6(status);
+      #if SHARKSSL_ENABLE_MLKEM_STANDALONE
+      if (!group->curve)
+      {
+         _XzY0x8E = _XzY0xB6(status);
+      }
+      #endif
       goto _acceptHSS_cleanup;
    }
    _XzY0x8E = _XzY0xB8(_XzY0x223, secret + group->kemSecretOffset);
@@ -123393,6 +126370,28 @@ U8 SharkSslCon_acceptHybridServerShare(SharkSslCon *o, const U8 *share, U16 len)
 
 
 #if SHARKSSL_SSL_SERVER_CODE
+#if SHARKSSL_TLS13_HYBRID_GROUPS
+
+static int populatekprobe(const SharkSslHybridGroup *group, const U8 *share)
+{
+   enum { MLKEM_Q = 3329, MLKEM_RHO_LEN = 32 };
+   const U8 *ek = share + group->kemOffset;
+   const U8 *end = ek + group->kemEkLen - MLKEM_RHO_LEN;
+
+   for (; ek < end; ek += 3)
+   {
+      U16 a = (U16)(ek[0] | ((ek[1] & 15) << 8));
+      U16 b = (U16)((ek[1] >> 4) | (ek[2] << 4));
+      if ((a >= MLKEM_Q) || (b >= MLKEM_Q))
+      {
+         return 0;
+      }
+   }
+   return 1;
+}
+#endif
+
+
 U8 SharkSslCon_acceptHybridClientShare(SharkSslCon *o, const SharkSslHybridGroup *group, const U8 *share, U16 len)
 {
    psa_key_attributes_t attributes = PSA_KEY_ATTRIBUTES_INIT;
@@ -123417,6 +126416,12 @@ U8 SharkSslCon_acceptHybridClientShare(SharkSslCon *o, const SharkSslHybridGroup
    {
       return SHARKSSL_ALERT_ILLEGAL_PARAMETER;
    }
+   #if SHARKSSL_TLS13_HYBRID_GROUPS
+   if (group->curve && (!populatekprobe(group, share)))
+   {
+      return SHARKSSL_ALERT_ILLEGAL_PARAMETER;
+   }
+   #endif
    answer = sharkssl_newHybridShare(group, HYBRID_SERVER_READY, (U16)(sizeof(*answer) + sharkssl_psaPQCSecretLen(group) + sharkssl_hybridServerShareLen(group)));
    if (!answer)
    {
@@ -123577,7 +126582,10 @@ void localenable(SharkSslCon *o)
    SharkSslCon_clearHybridShare(o);
    #endif
    #if SHARKSSL_ENABLE_ALPN_EXTENSION && SHARKSSL_SSL_SERVER_CODE
-   baFree(o->selectedALPN);
+   if (o->selectedALPN)
+   {
+      baFree(o->selectedALPN);
+   }
    #endif
    #if SHARKSSL_PSA_CONSUMER_SECRET_HANDLES
    SharkSslCon_destroyTLS13HSKeys(o);
@@ -125464,14 +128472,14 @@ int SharkSslCon_derivePSAHandshakeSecret(SharkSslCon *o, const U8 *_XzY0x1E4, U1
        #endif
       )
    {
-      goto iommucreate;
+      goto sc_dphs_cleanup;
    }
    hashLen = sharkssl_getHashLen(hs->cipherSuite->hashID);
    if ((!hashLen) || (hashLen > SHARKSSL_MAX_HASH_LEN) ||
        ((hs->cipherSuite->hashID != SHARKSSL_HASHID_SHA256) &&
         (hs->cipherSuite->hashID != SHARKSSL_HASHID_SHA384)))
    {
-      goto iommucreate;
+      goto sc_dphs_cleanup;
    }
    hashAlg = (hs->cipherSuite->hashID == SHARKSSL_HASHID_SHA384) ?
              PSA_ALG_SHA_384 : PSA_ALG_SHA_256;
@@ -125541,7 +128549,7 @@ int SharkSslCon_derivePSAHandshakeSecret(SharkSslCon *o, const U8 *_XzY0x1E4, U1
       #endif
       else
       {
-         goto iommucreate;
+         goto sc_dphs_cleanup;
       }
    #if SHARKSSL_ENABLE_PQC
    }
@@ -125554,7 +128562,7 @@ int SharkSslCon_derivePSAHandshakeSecret(SharkSslCon *o, const U8 *_XzY0x1E4, U1
       o->psaEarlySecret = PSA_KEY_ID_NULL;
       if (_XzY0x20F == PSA_KEY_ID_NULL)
       {
-         goto iommucreate;
+         goto sc_dphs_cleanup;
       }
    }
    else
@@ -125564,7 +128572,7 @@ int SharkSslCon_derivePSAHandshakeSecret(SharkSslCon *o, const U8 *_XzY0x1E4, U1
          if (psa_destroy_key(o->psaEarlySecret) != PSA_SUCCESS)
          {
             o->psaEarlySecret = PSA_KEY_ID_NULL;
-            goto iommucreate;
+            goto sc_dphs_cleanup;
          }
          o->psaEarlySecret = PSA_KEY_ID_NULL;
       }
@@ -125578,13 +128586,13 @@ int SharkSslCon_derivePSAHandshakeSecret(SharkSslCon *o, const U8 *_XzY0x1E4, U1
       psa_set_key_algorithm(&attributes, PSA_ALG_HKDF_EXTRACT(hashAlg));
       if ((psa_import_key(&attributes, _XzY0x257, hashLen, &_XzY0x2F5) != PSA_SUCCESS) || _XzY0x22A(_XzY0x2F5, hs->cipherSuite->hashID, &_XzY0x20F))
       {
-         goto iommucreate;
+         goto sc_dphs_cleanup;
       }
    }
    
    if ((_XzY0x2F5 != PSA_KEY_ID_NULL) && (psa_destroy_key(_XzY0x2F5) != PSA_SUCCESS))
    {
-      goto iommucreate;
+      goto sc_dphs_cleanup;
    }
    _XzY0x2F5 = PSA_KEY_ID_NULL;
    if (sharkssl_hash(_XzY0x210, _XzY0x257, 0, hs->cipherSuite->hashID) ||
@@ -125595,7 +128603,7 @@ int SharkSslCon_derivePSAHandshakeSecret(SharkSslCon *o, const U8 *_XzY0x1E4, U1
                                   #endif
                                   SHARKSSL_PSA_KEY_RAW_AGREEMENT_EXTRACT, &derivedSaltKey))
    {
-      goto iommucreate;
+      goto sc_dphs_cleanup;
    }
    #else
    #if SHARKSSL_ENABLE_SESSION_CACHE
@@ -125609,14 +128617,14 @@ int SharkSslCon_derivePSAHandshakeSecret(SharkSslCon *o, const U8 *_XzY0x1E4, U1
       if (_XzY0x1F3(_XzY0x257, 1, _XzY0x257, hashLen,
                                 _XzY0x21, hs->cipherSuite->hashID))
       {
-         goto iommucreate;
+         goto sc_dphs_cleanup;
       }
    }
    if (sharkssl_hash(_XzY0x210, _XzY0x257, 0, hs->cipherSuite->hashID) ||
        bgezllabel(_XzY0x21, "\144\145\162\151\166\145\144", _XzY0x210,
                                   _XzY0x20D, hashLen, hs->cipherSuite->hashID))
    {
-      goto iommucreate;
+      goto sc_dphs_cleanup;
    }
    #endif
    #if SHARKSSL_PSA_CONSUMER_HYBRID_HANDLES
@@ -125720,14 +128728,14 @@ int SharkSslCon_derivePSAHandshakeSecret(SharkSslCon *o, const U8 *_XzY0x1E4, U1
          if (psa_key_derivation_abort(&operation) != PSA_SUCCESS)
          {
             result = 1;
-            goto iommucreate;
+            goto sc_dphs_cleanup;
          }
          psaStatus = psa_destroy_key(derivedSaltKey);
          derivedSaltKey = PSA_KEY_ID_NULL;
          if ((psaStatus != PSA_SUCCESS) || SharkSslCon_destroyPSAECDHKey(o))
          {
             result = 1;
-            goto iommucreate;
+            goto sc_dphs_cleanup;
          }
          
          if (_XzY0x229(_XzY0x20F, "\144\145\162\151\166\145\144", _XzY0x210,
@@ -125735,14 +128743,14 @@ int SharkSslCon_derivePSAHandshakeSecret(SharkSslCon *o, const U8 *_XzY0x1E4, U1
                                         SHARKSSL_PSA_KEY_RAW_EXTRACT, &zeroSaltKey))
          {
             result = 1;
-            goto iommucreate;
+            goto sc_dphs_cleanup;
          }
          psaStatus = psa_destroy_key(_XzY0x20F);
          _XzY0x20F = PSA_KEY_ID_NULL;
          if (psaStatus != PSA_SUCCESS)
          {
             result = 1;
-            goto iommucreate;
+            goto sc_dphs_cleanup;
          }
          psaStatus = psa_key_derivation_setup(&operation, PSA_ALG_HKDF_EXTRACT(hashAlg));
          if (psaStatus == PSA_SUCCESS)
@@ -125809,7 +128817,7 @@ int SharkSslCon_derivePSAHandshakeSecret(SharkSslCon *o, const U8 *_XzY0x1E4, U1
          }
       }
    }
-iommucreate:
+   sc_dphs_cleanup:
    if (psa_key_derivation_abort(&operation) != PSA_SUCCESS)
    {
       result = 1;
@@ -125976,14 +128984,14 @@ int SharkSslCon_calcBinder(SharkSslCon *o, U8 *hash, U8 hashID)
        _XzY0x229(o->psaEarlySecret, "\162\145\163\040\142\151\156\144\145\162", _XzY0x210, (U8)hashLen, hashID, SHARKSSL_PSA_KEY_DERIVE_EXPAND, &binderKey) ||
        _XzY0x229(binderKey, "\146\151\156\151\163\150\145\144", NULL, 0, hashID, SHARKSSL_PSA_KEY_HMAC_SIGN, &finishedKey))
    {
-      goto iommucreate;
+      goto sc_cb_cleanup;
    }
    if ((psa_mac_compute(finishedKey, PSA_ALG_HMAC(hashAlg), hash, hashLen, _XzY0x20A, sizeof(_XzY0x20A), &macLen) == PSA_SUCCESS) && (macLen == hashLen))
    {
       memcpy(hash, _XzY0x20A, hashLen);
       result = 0;
    }
-iommucreate:
+   sc_cb_cleanup:
    if ((finishedKey != PSA_KEY_ID_NULL) && (psa_destroy_key(finishedKey) != PSA_SUCCESS))
    {
       result = -1;
@@ -126083,7 +129091,7 @@ static int sharkssl_deriveRecordKey(U8 *delaytimer, SharkSslCipherSuite *cipherS
    status = (delaytimer != PSA_KEY_ID_NULL) ? PSA_SUCCESS : PSA_ERROR_INVALID_ARGUMENT;
    #else
    psa_set_key_type(&secretAttr, PSA_KEY_TYPE_DERIVE);
-   psa_set_key_bits(&secretAttr, (size_t)hashLen * 8u);
+   psa_set_key_bits(&secretAttr, (size_t)hashLen * 8);
    psa_set_key_usage_flags(&secretAttr, PSA_KEY_USAGE_DERIVE);
    psa_set_key_algorithm(&secretAttr, PSA_ALG_HKDF_EXPAND(hashAlg));
    status = psa_import_key(&secretAttr, delaytimer, hashLen, &_XzY0x223);
@@ -126105,7 +129113,7 @@ static int sharkssl_deriveRecordKey(U8 *delaytimer, SharkSslCipherSuite *cipherS
    if (status == PSA_SUCCESS)
    {
       psa_set_key_type(&recordAttr, keyType);
-      psa_set_key_bits(&recordAttr, (size_t)cipherSuite->keyLen * 8u);
+      psa_set_key_bits(&recordAttr, (size_t)cipherSuite->keyLen * 8);
       psa_set_key_usage_flags(&recordAttr, (op & populatebasepages) ? PSA_KEY_USAGE_DECRYPT : PSA_KEY_USAGE_ENCRYPT);
       psa_set_key_algorithm(&recordAttr, cipherAlg);
       status = psa_key_derivation_output_key(&recordAttr, &operation, key);
@@ -126207,21 +129215,21 @@ static int _XzY0x227(SharkSslCon *o, U8 *hash, U8 _XzY0x225)
                                   (U8)sharkssl_getHashLen(suite->hashID), suite->hashID,
                                   SHARKSSL_PSA_KEY_DERIVE_EXPAND, &traffic))
    {
-      goto iommucreate;
+      goto psa_at_cleanup;
    }
    if (deepeststate(traffic, &_XzY0x352, iv, suite, op))
    {
-      goto iommucreate;
+      goto psa_at_cleanup;
    }
    if (suite->cipherFunc(o, chargerworker | op, (U8*)0, 0))
    {
-      goto iommucreate;
+      goto psa_at_cleanup;
    }
    *recordSlot = _XzY0x352;
    if (suite->cipherFunc(o, SHARKSSL_OP_CONSTRUCTOR | op, (U8*)0, 0))
    {
       *recordSlot = PSA_KEY_ID_NULL;
-      goto iommucreate;
+      goto psa_at_cleanup;
    }
    _XzY0x352 = PSA_KEY_ID_NULL;
    if (trafficSlot)
@@ -126231,7 +129239,7 @@ static int _XzY0x227(SharkSslCon *o, U8 *hash, U8 _XzY0x225)
          if (psa_destroy_key(*trafficSlot) != PSA_SUCCESS)
          {
             *trafficSlot = PSA_KEY_ID_NULL;
-            goto iommucreate;
+            goto psa_at_cleanup;
          }
       }
       *trafficSlot = traffic;
@@ -126251,7 +129259,7 @@ static int _XzY0x227(SharkSslCon *o, U8 *hash, U8 _XzY0x225)
    }
    status = 0;
 
-iommucreate:
+   psa_at_cleanup:
    if (_XzY0x352 != PSA_KEY_ID_NULL)
    {
       (void)psa_destroy_key(_XzY0x352);
@@ -126544,31 +129552,31 @@ int SharkSslCon_updateAppTrafficSecretRecv(SharkSslCon *o)
    if (defaultpriorities(o->psaRAppTrafficSecret, &dcacheclean,
          &createsingle, crashshutdown, o->rCipherSuite, populatebasepages))
    {
-      goto iommucreate;
+      goto sc_uatsr_cleanup;
    }
    if (o->rCipherSuite->cipherFunc(o, chargerworker | populatebasepages, (U8*)0, 0))
    {
-      goto iommucreate;
+      goto sc_uatsr_cleanup;
    }
    o->psaRRecordKey = createsingle;
    memcpy(o->rIV, crashshutdown, sizeof(crashshutdown));
    if (o->rCipherSuite->cipherFunc(o, SHARKSSL_OP_CONSTRUCTOR | populatebasepages, (U8*)0, 0))
    {
       o->psaRRecordKey = PSA_KEY_ID_NULL;
-      goto iommucreate;
+      goto sc_uatsr_cleanup;
    }
    createsingle = PSA_KEY_ID_NULL;
    if (psa_destroy_key(o->psaRAppTrafficSecret) != PSA_SUCCESS)
    {
       o->psaRAppTrafficSecret = PSA_KEY_ID_NULL;
-      goto iommucreate;
+      goto sc_uatsr_cleanup;
    }
    o->psaRAppTrafficSecret = dcacheclean;
    dcacheclean = PSA_KEY_ID_NULL;
    disablelevel(o->rSeqNum);
    status = 0;
 
-iommucreate:
+   sc_uatsr_cleanup:
    if (createsingle != PSA_KEY_ID_NULL)
    {
       (void)psa_destroy_key(createsingle);
@@ -127569,7 +130577,7 @@ int SharkSslCon_deriveTLS12Keys(SharkSslCon *o)
       status = psa_key_derivation_input_bytes(&operation, PSA_KEY_DERIVATION_INPUT_LABEL, label, sizeof(label) - 1);
    }
    psa_set_key_type(&attributes, keyType);
-   psa_set_key_bits(&attributes, (size_t)hs->cipherSuite->keyLen * 8u);
+   psa_set_key_bits(&attributes, (size_t)hs->cipherSuite->keyLen * 8);
    psa_set_key_algorithm(&attributes, recordAlg);
    psa_set_key_usage_flags(&attributes, SharkSsl_isClient(o->sharkSsl) ? PSA_KEY_USAGE_ENCRYPT : PSA_KEY_USAGE_DECRYPT);
    if (status == PSA_SUCCESS)
@@ -127745,7 +130753,7 @@ int SharkSslCon_finishedPSA(SharkSslCon *o, SharkSslCon_SendersRole fixupcy82c69
    if (wakeupvector(hs, hash, hashID) ||
        _XzY0x229(traffic, "\146\151\156\151\163\150\145\144", NULL, 0, hashID, policy, &finishedKey))
    {
-      goto iommucreate;
+      goto sc_fpsa_cleanup;
    }
    if (verify)
    {
@@ -127768,7 +130776,7 @@ int SharkSslCon_finishedPSA(SharkSslCon *o, SharkSslCon_SendersRole fixupcy82c69
       }
    }
 
-iommucreate:
+   sc_fpsa_cleanup:
    if ((finishedKey != PSA_KEY_ID_NULL) && (psa_destroy_key(finishedKey) != PSA_SUCCESS))
    {
       status = -1;
@@ -127914,7 +130922,7 @@ int printsilicon(SharkSslCon *o, SharkSslCon_SendersRole fixupcy82c693, U8 *hash
       }
       #endif
    }
-   #if !SHARKSSL_PSA_CONSUMER
+   #if (!SHARKSSL_PSA_CONSUMER)
    return offsetarray;
    #endif
    #endif
@@ -128329,6 +131337,7 @@ U8 SharkSslCon_isHandshakeComplete(SharkSslCon *o)
    {
       if (o->state == loongson3notifier
           #if SHARKSSL_ENABLE_SECURE_RENEGOTIATION
+          && (!(o->flags & registerbuses))
           && (!(o->flags & skciphersetkey))
           #endif
          )
@@ -129279,7 +132288,7 @@ U8 SharkSslCon_certificateRequested(SharkSslCon *o)
 SHARKSSL_API U8 SharkSslCon_trustedCA(SharkSslCon *o)
 {
    baAssert(o);
-   return (o->flags & switcheractivation) ? 1 : 0;
+   return (SharkSslCon_isHandshakeComplete(o) && (o->flags & switcheractivation)) ? 1 : 0;
 }
 
 
@@ -129409,7 +132418,10 @@ U8 SharkSslCon_renegotiate(SharkSslCon *o)
       
       o->rALPN = NULL;
       o->rALPNLen = 0;
-      baFree(o->selectedALPN);
+      if (o->selectedALPN)
+      {
+         baFree(o->selectedALPN);
+      }
       o->selectedALPN = NULL;
       #endif
       
@@ -130571,7 +133583,7 @@ SHARKSSL_API int sharkssl_HMAC(const U8 hashID, const U8 *data, U32 len, const U
       return -1;
    }
    psa_set_key_type(&attr, PSA_KEY_TYPE_HMAC);
-   psa_set_key_bits(&attr, (size_t)keyLen * 8u);
+   psa_set_key_bits(&attr, (size_t)keyLen * 8);
    psa_set_key_usage_flags(&attr, PSA_KEY_USAGE_SIGN_MESSAGE);
    psa_set_key_algorithm(&attr, PSA_ALG_HMAC(algorithm));
    status = psa_import_key(&attr, key, keyLen, &keyID);
@@ -131555,15 +134567,15 @@ static int _XzY0x29F(SharkSslPSARSAKey *o, const U8 *_XzY0x2B0,
    psa_key_attributes_t _XzY0xC = PSA_KEY_ATTRIBUTES_INIT;
    psa_status_t status;
    size_t actualBits;
-   int _XzY0x2EF;
+   int signing;
 
    if (!o)
    {
       return -1;
    }
    memset(o, 0, sizeof(*o));
-   _XzY0x2EF = _XzY0x2EE(alg);
-   if (((!_XzY0x2ED(alg)) && (!_XzY0x2EF)) ||
+   signing = _XzY0x2EE(alg);
+   if (((!_XzY0x2ED(alg)) && (!signing)) ||
        ((_XzY0x2B0) ? (!_XzY0x2B1) : (_XzY0x2B1 || publicOnly)) ||
        ((!_XzY0x2B0) && (!bits)) || (publicOnly && exportable))
    {
@@ -131579,7 +134591,7 @@ static int _XzY0x29F(SharkSslPSARSAKey *o, const U8 *_XzY0x2B0,
    {
       psa_set_key_bits(&attr, bits);
    }
-   if (_XzY0x2EF)
+   if (signing)
    {
       psa_set_key_usage_flags(&attr, (publicOnly ? PSA_KEY_USAGE_VERIFY_HASH : (PSA_KEY_USAGE_SIGN_HASH | PSA_KEY_USAGE_VERIFY_HASH)) |
                               (exportable ? PSA_KEY_USAGE_EXPORT : 0));
@@ -131592,7 +134604,7 @@ static int _XzY0x29F(SharkSslPSARSAKey *o, const U8 *_XzY0x2B0,
    psa_set_key_algorithm(&attr, alg);
    status = _XzY0x2B0 ? psa_import_key(&attr, _XzY0x2B0, _XzY0x2B1, &o->handle) :
                      psa_generate_key(&attr, &o->handle);
-   if (_XzY0x2EF && (!publicOnly) && ((status == PSA_ERROR_NOT_SUPPORTED) ||
+   if (signing && (!publicOnly) && ((status == PSA_ERROR_NOT_SUPPORTED) ||
                                     (status == PSA_ERROR_NOT_PERMITTED) ||
                                     (status == PSA_ERROR_INVALID_ARGUMENT)))
    {
@@ -131666,14 +134678,14 @@ SHARKSSL_API int SharkSslPSARSAKey_bind(SharkSslPSARSAKey *o, psa_algorithm_t al
    psa_key_type_t type;
    psa_key_usage_t usage, eventchannel;
    size_t bits;
-   int _XzY0x2EF;
+   int signing;
    if (!o)
    {
       return -1;
    }
    memset(o, 0, sizeof(*o));
-   _XzY0x2EF = _XzY0x2EE(alg);
-   if ((PSA_KEY_ID_NULL == handle) || ((!_XzY0x2EF) && (!_XzY0x2ED(alg))) ||
+   signing = _XzY0x2EE(alg);
+   if ((PSA_KEY_ID_NULL == handle) || ((!signing) && (!_XzY0x2ED(alg))) ||
        (PSA_SUCCESS != psa_crypto_init()))
    {
       return -1;
@@ -131694,11 +134706,11 @@ SHARKSSL_API int SharkSslPSARSAKey_bind(SharkSslPSARSAKey *o, psa_algorithm_t al
    }
    if (PSA_KEY_TYPE_RSA_PUBLIC_KEY == type)
    {
-      eventchannel = _XzY0x2EF ? PSA_KEY_USAGE_VERIFY_HASH : PSA_KEY_USAGE_ENCRYPT;
+      eventchannel = signing ? PSA_KEY_USAGE_VERIFY_HASH : PSA_KEY_USAGE_ENCRYPT;
    }
    else
    {
-      eventchannel = _XzY0x2EF ? (PSA_KEY_USAGE_SIGN_HASH | PSA_KEY_USAGE_VERIFY_HASH) : PSA_KEY_USAGE_DECRYPT;
+      eventchannel = signing ? (PSA_KEY_USAGE_SIGN_HASH | PSA_KEY_USAGE_VERIFY_HASH) : PSA_KEY_USAGE_DECRYPT;
    }
    if (!(eventchannel & usage))
    {
@@ -132435,6 +135447,10 @@ SHARKSSL_API int SharkSslAesCcmCtx_decrypt(SharkSslAesCcmCtx *o, const U8 vect[1
 #endif
 
 
+#if SHARKSSL_HAS_MLDSA_EDDSA_CERT
+#include "SharkSslCrypto.h"
+#include "SharkSslKeccak.h"
+#endif
 #if SHARKSSL_ESP32P4_HW_P256
 #include "crypto/ESP32P4_GCC/SharkSslECC_ESP32P4.h"
 #endif
@@ -133135,18 +136151,29 @@ void clearerrors(SharkSslECCurve *o, U16 type)
 }
 
 
-#define SHARKSSL_ECC_NIST_ASM (SHARKSSL_ECC_P256_ASM || SHARKSSL_ECC_P384_ASM)
 
-#if (SHARKSSL_ECC_NIST_ASM && SHARKSSL_FIELD_MULADD32)
+#if SHARKSSL_ECC_VERIFY_P256 && (!SHARKSSL_ECC_P256_ASM) && defined(__ARM_ARCH_PROFILE) && (__ARM_ARCH_PROFILE == '\115')
+#define SHARKSSL_ECC_P256_CORTEX_C 1
+#define SharkSslP256_mulRaw  SharkSslP256_mulC
+#define SharkSslP256_addRaw  SharkSslP256_addC
+#define SharkSslP256_subRaw  SharkSslP256_subC
+#define SharkSslP256_halfRaw SharkSslP256_halfC
+#else
+#define SHARKSSL_ECC_P256_CORTEX_C 0
+#endif
+#define SHARKSSL_ECC_P256_FIELD (SHARKSSL_ECC_P256_ASM || SHARKSSL_ECC_P256_CORTEX_C)
+#define SHARKSSL_ECC_NIST_FIELD (SHARKSSL_ECC_P256_FIELD || SHARKSSL_ECC_P384_ASM)
+
+#if (SHARKSSL_ECC_NIST_FIELD && SHARKSSL_FIELD_MULADD32) || SHARKSSL_ECC_P256_CORTEX_C
 #include "crypto/SharkSslNistField32.inc"
 #endif
 
-#if SHARKSSL_ECC_P256_ASM
+#if SHARKSSL_ECC_P256_FIELD
 #if (!SHARKSSL_ECC_USE_SECP256R1)
 #error SHARKSSL_ECC_P256_ASM requires SHARKSSL_ECC_USE_SECP256R1
 #endif
 
-#if (defined(_MSC_VER) && defined(_M_X64) && (!defined(_M_ARM64EC))) ||     ((defined(__GNUC__) || defined(__clang__)) && (defined(__linux__) || defined(__QNXNTO__)) && defined(__ELF__) && defined(__x86_64__) && defined(__LP64__) && (!defined(__ILP32__)))
+#if (SHARKSSL_ECC_P256_ASM && ((defined(_MSC_VER) && defined(_M_X64) && (!defined(_M_ARM64EC))) ||     ((defined(__GNUC__) || defined(__clang__)) && (defined(__linux__) || defined(__QNXNTO__)) && defined(__ELF__) && defined(__x86_64__) && defined(__LP64__) && (!defined(__ILP32__)))))
 
 int sharkssl_p256_hw_probe(void);
 void sharkssl_p256_mulmod64(U32 *r, const U32 *a, const U32 *b);
@@ -133210,7 +136237,7 @@ void SharkSslP256_mulmod(const SharkSslBigInt *o1, const SharkSslBigInt *o2, Sha
 void SharkSslP256_addmod(SharkSslBigInt *o1, const SharkSslBigInt *o2);
 void SharkSslP256_submod(SharkSslBigInt *o1, const SharkSslBigInt *o2);
 #define SHARKSSL_P256_ASM_AVAILABLE() 1
-#if (SHARKSSL_FIELD_MULADD32 || SHARKSSL_ARM_A_THUMB2_DSP || (defined(__thumb__) && (defined(__ARM_FEATURE_DSP) || defined(__ARM_ARCH_6M__) || defined(__ARM_ARCH_8M_BASE__) || (defined(__ICCARM__) && (__ARM_ARCH_ISA_THUMB == 1)))) || (defined(__aarch64__) && defined(__LP64__) && (!defined(__AARCH64EB__))) || defined(__RX__) || defined(__ICCRX__) || (defined(__riscv) && (__riscv_xlen == 32) && defined(__riscv_mul)))
+#if (SHARKSSL_ECC_P256_CORTEX_C || SHARKSSL_FIELD_MULADD32 || SHARKSSL_ARM_A_THUMB2_DSP || SHARKSSL_ARM_M_ECC_NODSP || (defined(__thumb__) && (defined(__ARM_FEATURE_DSP) || defined(__ARM_ARCH_6M__) || defined(__ARM_ARCH_8M_BASE__) || (defined(__ICCARM__) && (__ARM_ARCH_ISA_THUMB == 1)))) || (defined(__aarch64__) && defined(__LP64__) && (!defined(__AARCH64EB__))) || defined(__RX__) || defined(__ICCRX__) || (defined(__riscv) && (__riscv_xlen == 32) && defined(__riscv_mul)))
 
 #define SHARKSSL_ECC_P256_RAW 1
 void SharkSslP256_mulRaw(U32 *r, const U32 *a, const U32 *b);
@@ -133373,7 +136400,7 @@ static void _XzY0x303(SharkSslBigInt *o1, const SharkSslBigInt *o2, const SharkS
 #if SHARKSSL_ECC_FIELD_CT
 static void _XzY0x2FB(SharkSslBigInt *o1, const SharkSslBigInt *o2, const SharkSslBigInt *mod)
 {
-   #if SHARKSSL_ECC_P256_ASM
+   #if SHARKSSL_ECC_P256_FIELD
    if (SharkSslECC_isP256(mod) && (o1->len == 8) && (o2->len == 8) && SHARKSSL_P256_ASM_AVAILABLE())
    {
       SharkSslP256_addmod(o1, o2);
@@ -133397,7 +136424,7 @@ static void _XzY0x2FB(SharkSslBigInt *o1, const SharkSslBigInt *o2, const SharkS
 
 static void _XzY0x302(SharkSslBigInt *o1, const SharkSslBigInt *o2, const SharkSslBigInt *mod)
 {
-   #if SHARKSSL_ECC_P256_ASM
+   #if SHARKSSL_ECC_P256_FIELD
    if (SharkSslECC_isP256(mod) && (o1->len == 8) && (o2->len == 8) && SHARKSSL_P256_ASM_AVAILABLE())
    {
       SharkSslP256_submod(o1, o2);
@@ -133423,7 +136450,7 @@ static void _XzY0x302(SharkSslBigInt *o1, const SharkSslBigInt *o2, const SharkS
 #define SharkSslBigInt_submod(o1, o2, mod) _XzY0x302(o1, o2, mod)
 #endif
 
-#if SHARKSSL_ECC_NIST_ASM
+#if SHARKSSL_ECC_NIST_FIELD
 
 static __sharkssl_noinline void SharkSslECC_multfastmod(const SharkSslBigInt *o1, const SharkSslBigInt *o2, SharkSslBigInt *result, SharkSslBigInt *cpuidfeature)
 {
@@ -133434,7 +136461,7 @@ static __sharkssl_noinline void SharkSslECC_multfastmod(const SharkSslBigInt *o1
 
 static void _XzY0x300(const SharkSslBigInt *o1, const SharkSslBigInt *o2, SharkSslBigInt *result, SharkSslBigInt *cpuidfeature)
 {
-   #if SHARKSSL_ECC_P256_ASM
+   #if SHARKSSL_ECC_P256_FIELD
    if ((cpuidfeature->len == 8) && (o1->len == 8) && (o2->len == 8) && SHARKSSL_P256_ASM_AVAILABLE())  
    {
       SharkSslP256_mulmod(o1, o2, result);
@@ -133492,7 +136519,7 @@ static void SharkSslBigInt_mulmodMONTGOMERY(const SharkSslBigInt *o1, const Shar
 static void SharkSslBigInt_mulmodNIST(const SharkSslBigInt *o1, const SharkSslBigInt *o2, SharkSslBigInt *result, SharkSslBigInt *cpuidfeature, SharkSslBigIntWord *afterhandler)
 {
    (void)afterhandler;
-   #if SHARKSSL_ECC_NIST_ASM
+   #if SHARKSSL_ECC_NIST_FIELD
    _XzY0x300(o1, o2, result, cpuidfeature);
    #else
    SharkSslBigInt_mult(o1, o2, result);
@@ -133502,7 +136529,7 @@ static void SharkSslBigInt_mulmodNIST(const SharkSslBigInt *o1, const SharkSslBi
 
 static void SharkSslBigInt_fmulmodNIST(const SharkSslBigInt *o1, const SharkSslBigInt *o2, SharkSslBigInt *result, SharkSslBigInt *cpuidfeature, SharkSslBigIntWord mu)
 {
-   #if SHARKSSL_ECC_NIST_ASM
+   #if SHARKSSL_ECC_NIST_FIELD
    (void)mu;
    _XzY0x300(o1, o2, result, cpuidfeature);
    #else
@@ -133511,7 +136538,7 @@ static void SharkSslBigInt_fmulmodNIST(const SharkSslBigInt *o1, const SharkSslB
 }
 
 #elif SHARKSSL_ECC_USE_NIST  
-#if SHARKSSL_ECC_NIST_ASM
+#if SHARKSSL_ECC_NIST_FIELD
 #define SharkSslBigInt_fmulmod(x,y,z) _XzY0x300(x, y, z, mod)
 #define SharkSslBigInt_mulmod(x,y,z)  _XzY0x300(x, y, z, mod)
 #else
@@ -133575,7 +136602,7 @@ int SharkSslECCurve_setPoint_NB(SharkSslECCurve *o, SharkSslECPoint *p)
          SharkSslEC_temp *brightnesslimit = &doublefnmul;  
          #endif
          SharkSslBigInt *mod;
-         SharkSslBigIntWord *tmp_b, *tmp_buf;
+         SharkSslBigIntWord *tmp_b, *restorestate;
          U16 i;
 
          mod = &o->prime;
@@ -133591,14 +136618,14 @@ int SharkSslECCurve_setPoint_NB(SharkSslECCurve *o, SharkSslECPoint *p)
             return SHARKSSL_EC_SETPOINT_ALLOCATION_ERROR;
          }
 
-         tmp_buf = (SharkSslBigIntWord*)selectaudio(tmp_b);
+         restorestate = (SharkSslBigIntWord*)selectaudio(tmp_b);
 
-         SharkSslBigInt_constructor_w(&doublefnmul.A, i, tmp_buf); tmp_buf += i;
-         SharkSslBigInt_constructor_w(&doublefnmul.B, i, tmp_buf); tmp_buf += i;
-         SharkSslBigInt_constructor_w(&doublefnmul.C, i, tmp_buf); tmp_buf += i;
-         SharkSslBigInt_constructor_w(&doublefnmul.D, i, tmp_buf); tmp_buf += i;
-         SharkSslBigInt_constructor_w(&doublefnmul.E, i, tmp_buf); tmp_buf += i;
-         SharkSslBigInt_constructor_w(&doublefnmul.F, i, tmp_buf);
+         SharkSslBigInt_constructor_w(&doublefnmul.A, i, restorestate); restorestate += i;
+         SharkSslBigInt_constructor_w(&doublefnmul.B, i, restorestate); restorestate += i;
+         SharkSslBigInt_constructor_w(&doublefnmul.C, i, restorestate); restorestate += i;
+         SharkSslBigInt_constructor_w(&doublefnmul.D, i, restorestate); restorestate += i;
+         SharkSslBigInt_constructor_w(&doublefnmul.E, i, restorestate); restorestate += i;
+         SharkSslBigInt_constructor_w(&doublefnmul.F, i, restorestate);
 
          SharkSslEC_temp_setmulmod(&doublefnmul, o);
 
@@ -133816,7 +136843,7 @@ static void _XzY0x7B(SharkSslECPointJ *p, SharkSslBigInt *mod, SharkSslEC_temp *
 
 
 
-#define SHARKSSL_ECC_P256_DIRECT (SHARKSSL_ECC_P256_ASM && SHARKSSL_ECC_P256_RAW && (!SHARKSSL_ECC_SMALL_FOOTPRINT) && ((SHARKSSL_ECC_MULT_FIXED_WINDOW > 0) || SHARKSSL_ECC_FIXED_BASE_COMB))
+#define SHARKSSL_ECC_P256_DIRECT (SHARKSSL_ECC_P256_FIELD && SHARKSSL_ECC_P256_RAW && (!SHARKSSL_ECC_SMALL_FOOTPRINT) && ((SHARKSSL_ECC_MULT_FIXED_WINDOW > 0) || SHARKSSL_ECC_FIXED_BASE_COMB))
 #if SHARKSSL_ECC_P256_DIRECT
 
 static void _XzY0x7A(SharkSslECPointJ *p, SharkSslBigInt *mod, SharkSslEC_temp *brightnesslimit)
@@ -133855,7 +136882,7 @@ static void deviceu2ootg(SharkSslECPointJ *o,
 {
    SharkSslECPointJ sum;
    SharkSslBigIntWord _XzY0x7E[3 * SHARKSSL_ECC_POINT_WORDS];
-   SharkSslBigIntWord same, _XzY0x96;
+   SharkSslBigIntWord restorealtstack, _XzY0x96;
    volatile SharkSslBigIntWord mask;
    U16 i, writepmresrn = mod->len;
 
@@ -133875,12 +136902,12 @@ static void deviceu2ootg(SharkSslECPointJ *o,
    SharkSslBigInt_fmulmod(&brightnesslimit->A, &o->z, &brightnesslimit->D);
    SharkSslBigInt_fmulmod(&brightnesslimit->D, &sum.y, &brightnesslimit->A);
    SharkSslBigInt_submod(&brightnesslimit->A, &o->y, mod);
-   same = 0;
+   restorealtstack = 0;
    for (i = 0; i < writepmresrn; i++)
    {
-      same |= (brightnesslimit->C.beg[i] | brightnesslimit->A.beg[i]);
+      restorealtstack |= (brightnesslimit->C.beg[i] | brightnesslimit->A.beg[i]);
    }
-   same = (((same | (0 - same)) >> (SHARKSSL_BIGINT_WORDSIZE - 1)) ^ 1) & (_XzY0x96 ^ 1);
+   restorealtstack = (((restorealtstack | (0 - restorealtstack)) >> (SHARKSSL_BIGINT_WORDSIZE - 1)) ^ 1) & (_XzY0x96 ^ 1);
    SharkSslBigInt_fmulmod(&brightnesslimit->C, &o->z, &brightnesslimit->B);
    SharkSslBigInt_copy(&brightnesslimit->B, &sum.z);
    SharkSslBigInt_fmulmod(&brightnesslimit->C, &brightnesslimit->C, &brightnesslimit->B);
@@ -133923,7 +136950,7 @@ static void deviceu2ootg(SharkSslECPointJ *o,
       sum.z.mem[i] ^= ((sum.z.mem[i] ^ brightnesslimit->A.beg[i]) & mask);
    }
    timerconfig(o, mod, brightnesslimit);
-   _XzY0x180(o, &sum, (U32)(same ^ 1), writepmresrn);
+   _XzY0x180(o, &sum, (U32)(restorealtstack ^ 1), writepmresrn);
    sharkssl_clear(_XzY0x7E, (U32)sizeof(_XzY0x7E));
 }
 
@@ -133932,21 +136959,22 @@ static void deviceu2ootg(SharkSslECPointJ *o,
 #define SHARKSSL_ECC_WINDOW ((SHARKSSL_ECC_MULT_FIXED_WINDOW > 0) && SHARKSSL_ECC_USE_NIST)
 
 #if SHARKSSL_ECC_WINDOW
-
-static void _XzY0x31D(SharkSslECPointJ *o,
-                                  SharkSslECPointJ *g,
-                                  SharkSslBigInt   *mod,
-                                  SharkSslEC_temp  *brightnesslimit)
+static void removeresource(SharkSslECPointJ *p, U16 writepmresrn, SharkSslBigIntWord *buf)
 {
-   SharkSslECPointJ sum;
-   SharkSslBigIntWord _XzY0x7E[3 * SHARKSSL_ECC_POINT_WORDS];
-   SharkSslBigIntWord same, _XzY0x96, otherInfinity;
+   SharkSslBigInt_constructor_w(&p->x, writepmresrn, buf);
+   SharkSslBigInt_constructor_w(&p->y, writepmresrn, buf + writepmresrn);
+   SharkSslBigInt_constructor_w(&p->z, writepmresrn, buf + (2 * writepmresrn));
+}
+
+
+
+static U32 resourcehwuart(SharkSslECPointJ *o, SharkSslECPointJ *g, SharkSslBigInt *mod,
+                                 SharkSslEC_temp *brightnesslimit, SharkSslECPointJ *sum)
+{
+   SharkSslBigIntWord restorealtstack, _XzY0x96, otherInfinity;
    U16 i, writepmresrn = mod->len;
 
    baAssert(writepmresrn <= SHARKSSL_ECC_POINT_WORDS);
-   SharkSslBigInt_constructor_w(&sum.x, writepmresrn, _XzY0x7E);
-   SharkSslBigInt_constructor_w(&sum.y, writepmresrn, _XzY0x7E + writepmresrn);
-   SharkSslBigInt_constructor_w(&sum.z, writepmresrn, _XzY0x7E + (2 * writepmresrn));
    _XzY0x96 = SharkSslBigInt_isZeroFixed(&o->z);
    otherInfinity = SharkSslBigInt_isZeroFixed(&g->z);
    SharkSslBigInt_fmulmod(&o->z, &o->z, &brightnesslimit->A);
@@ -133959,15 +136987,15 @@ static void _XzY0x31D(SharkSslECPointJ *o,
    SharkSslBigInt_fmulmod(&brightnesslimit->E, &g->y, &brightnesslimit->A);
    SharkSslBigInt_submod(&brightnesslimit->C, &brightnesslimit->D, mod);
    SharkSslBigInt_submod(&brightnesslimit->A, &brightnesslimit->B, mod);
-   same = 0;
+   restorealtstack = 0;
    for (i = 0; i < writepmresrn; i++)
    {
-      same |= (brightnesslimit->C.beg[i] | brightnesslimit->A.beg[i]);
+      restorealtstack |= (brightnesslimit->C.beg[i] | brightnesslimit->A.beg[i]);
    }
-   same = (((same | (0 - same)) >> (SHARKSSL_BIGINT_WORDSIZE - 1)) ^ 1) & (_XzY0x96 ^ 1) & (otherInfinity ^ 1);
+   restorealtstack = (((restorealtstack | (0 - restorealtstack)) >> (SHARKSSL_BIGINT_WORDSIZE - 1)) ^ 1) & (_XzY0x96 ^ 1) & (otherInfinity ^ 1);
    SharkSslBigInt_fmulmod(&brightnesslimit->C, &o->z, &brightnesslimit->E);
    SharkSslBigInt_fmulmod(&brightnesslimit->E, &g->z, &brightnesslimit->F);
-   SharkSslBigInt_copy(&brightnesslimit->F, &sum.z);
+   SharkSslBigInt_copy(&brightnesslimit->F, &sum->z);
    SharkSslBigInt_fmulmod(&brightnesslimit->C, &brightnesslimit->C, &brightnesslimit->E);
    SharkSslBigInt_fmulmod(&brightnesslimit->D, &brightnesslimit->E, &brightnesslimit->F);
    SharkSslBigInt_fmulmod(&brightnesslimit->C, &brightnesslimit->E, &brightnesslimit->D);
@@ -133975,32 +137003,44 @@ static void _XzY0x31D(SharkSslECPointJ *o,
    SharkSslBigInt_submod(&brightnesslimit->C, &brightnesslimit->D, mod);
    SharkSslBigInt_submod(&brightnesslimit->C, &brightnesslimit->F, mod);
    SharkSslBigInt_submod(&brightnesslimit->C, &brightnesslimit->F, mod);
-   SharkSslBigInt_copy(&brightnesslimit->C, &sum.x);
+   SharkSslBigInt_copy(&brightnesslimit->C, &sum->x);
    SharkSslBigInt_submod(&brightnesslimit->F, &brightnesslimit->C, mod);
    SharkSslBigInt_fmulmod(&brightnesslimit->B, &brightnesslimit->D, &brightnesslimit->E);
    SharkSslBigInt_fmulmod(&brightnesslimit->A, &brightnesslimit->F, &brightnesslimit->B);
    SharkSslBigInt_submod(&brightnesslimit->B, &brightnesslimit->E, mod);
-   SharkSslBigInt_copy(&brightnesslimit->B, &sum.y);
-   _XzY0x180(&sum, o, (U32)otherInfinity, writepmresrn);
-   _XzY0x180(&sum, g, (U32)_XzY0x96, writepmresrn);
+   SharkSslBigInt_copy(&brightnesslimit->B, &sum->y);
+   _XzY0x180(sum, o, (U32)otherInfinity, writepmresrn);
+   _XzY0x180(sum, g, (U32)_XzY0x96, writepmresrn);
+   return (U32)restorealtstack;
+}
+
+
+
+static void _XzY0x31D(SharkSslECPointJ *o,
+                                  SharkSslECPointJ *g,
+                                  SharkSslBigInt   *mod,
+                                  SharkSslEC_temp  *brightnesslimit)
+{
+   SharkSslECPointJ sum;
+   SharkSslBigIntWord _XzY0x7E[3 * SHARKSSL_ECC_POINT_WORDS];
+   U32 restorealtstack;
+
+   removeresource(&sum, mod->len, _XzY0x7E);
+   restorealtstack = resourcehwuart(o, g, mod, brightnesslimit, &sum);
    timerconfig(o, mod, brightnesslimit);
-   _XzY0x180(o, &sum, (U32)(same ^ 1), writepmresrn);
+   _XzY0x180(o, &sum, (U32)(restorealtstack ^ 1), mod->len);
    sharkssl_clear(_XzY0x7E, (U32)sizeof(_XzY0x7E));
 }
 
+
 #if SHARKSSL_ECC_P256_DIRECT
-static void _XzY0x79(SharkSslECPointJ *o, SharkSslECPointJ *g, SharkSslBigInt *mod, SharkSslEC_temp *brightnesslimit)
+static U32 restartsyscall(SharkSslECPointJ *o, SharkSslECPointJ *g, SharkSslEC_temp *brightnesslimit, SharkSslECPointJ *sum)
 {
-   SharkSslECPointJ sum;
-   U32 _XzY0x7E[3 * 8];
-   U32 same, _XzY0x96, otherInfinity;
-   U32 *sx = _XzY0x7E, *sy = _XzY0x7E + 8, *sz = _XzY0x7E + 16;
+   U32 restorealtstack, _XzY0x96, otherInfinity;
+   U32 *sx = sum->x.mem, *sy = sum->y.mem, *sz = sum->z.mem;
    U32 *a = brightnesslimit->A.mem, *b = brightnesslimit->B.mem, *c = brightnesslimit->C.mem, *d = brightnesslimit->D.mem, *e = brightnesslimit->E.mem, *f = brightnesslimit->F.mem;
    U16 i;
 
-   SharkSslBigInt_constructor_w(&sum.x, 8, sx);
-   SharkSslBigInt_constructor_w(&sum.y, 8, sy);
-   SharkSslBigInt_constructor_w(&sum.z, 8, sz);
    _XzY0x96 = (U32)SharkSslBigInt_isZeroFixed(&o->z);
    otherInfinity = (U32)SharkSslBigInt_isZeroFixed(&g->z);
    SharkSslP256_mulRaw(a, o->z.mem, o->z.mem);
@@ -134013,12 +137053,12 @@ static void _XzY0x79(SharkSslECPointJ *o, SharkSslECPointJ *g, SharkSslBigInt *m
    SharkSslP256_mulRaw(a, e, g->y.mem);        
    SharkSslP256_subRaw(c, c, d);               
    SharkSslP256_subRaw(a, a, b);               
-   same = 0;
+   restorealtstack = 0;
    for (i = 0; i < 8; i++)
    {
-      same |= (c[i] | a[i]);
+      restorealtstack |= (c[i] | a[i]);
    }
-   same = (((same | (0 - same)) >> 31) ^ 1) & (_XzY0x96 ^ 1) & (otherInfinity ^ 1);
+   restorealtstack = (((restorealtstack | (0 - restorealtstack)) >> 31) ^ 1) & (_XzY0x96 ^ 1) & (otherInfinity ^ 1);
    SharkSslP256_mulRaw(e, c, o->z.mem);
    SharkSslP256_mulRaw(sz, e, g->z.mem);
    SharkSslP256_mulRaw(e, c, c);
@@ -134032,10 +137072,25 @@ static void _XzY0x79(SharkSslECPointJ *o, SharkSslECPointJ *g, SharkSslBigInt *m
    SharkSslP256_mulRaw(e, b, d);
    SharkSslP256_mulRaw(sy, a, f);
    SharkSslP256_subRaw(sy, sy, e);
-   _XzY0x180(&sum, o, otherInfinity, 8);
-   _XzY0x180(&sum, g, _XzY0x96, 8);
+   if (sum != o)  
+   {
+      _XzY0x180(sum, o, otherInfinity, 8);
+      _XzY0x180(sum, g, _XzY0x96, 8);
+   }
+   return restorealtstack;
+}
+
+
+static void _XzY0x79(SharkSslECPointJ *o, SharkSslECPointJ *g, SharkSslBigInt *mod, SharkSslEC_temp *brightnesslimit)
+{
+   SharkSslECPointJ sum;
+   U32 _XzY0x7E[3 * 8];
+   U32 restorealtstack;
+
+   removeresource(&sum, 8, _XzY0x7E);
+   restorealtstack = restartsyscall(o, g, brightnesslimit, &sum);
    _XzY0x7A(o, mod, brightnesslimit);
-   _XzY0x180(o, &sum, same ^ 1, 8);
+   _XzY0x180(o, &sum, restorealtstack ^ 1, 8);
    sharkssl_clear(_XzY0x7E, (U32)sizeof(_XzY0x7E));
 }
 #endif
@@ -134220,7 +137275,7 @@ static void _XzY0x2FF(SharkSslBigInt *z, SharkSslBigInt *mod, SharkSslEC_temp *b
 
 static void _XzY0x2FE(SharkSslBigInt *z, SharkSslBigInt *mod, SharkSslEC_temp *brightnesslimit)
 {
-   #if SHARKSSL_ECC_P256_ASM
+   #if SHARKSSL_ECC_P256_FIELD
    if (SharkSslECC_isP256(mod) && (z->len == 8) && SHARKSSL_P256_ASM_AVAILABLE())
    {
       _XzY0x3(SharkSslP256_mulmod, SharkSslECC_invP256, 12, z, mod, brightnesslimit);
@@ -134741,7 +137796,7 @@ typedef struct
 
 static void _XzY0x70(const SharkSslBigInt *a, const SharkSslBigInt *b, SharkSslBigInt *r, SharkSslBigInt *mod)
 {
-   #if SHARKSSL_ECC_NIST_ASM
+   #if SHARKSSL_ECC_NIST_FIELD
    _XzY0x300(a, b, r, mod);
    #else
    SharkSslBigInt_mult(a, b, r);
@@ -134764,7 +137819,7 @@ static const SharkSslECC_combField SharkSslECC_combFieldC =
    _XzY0x70, _XzY0x6E, _XzY0x73
 };
 
-#if SHARKSSL_ECC_P256_ASM
+#if SHARKSSL_ECC_P256_FIELD
 static void _XzY0x71(const SharkSslBigInt *a, const SharkSslBigInt *b, SharkSslBigInt *r, SharkSslBigInt *mod)
 {
    (void)mod;
@@ -134818,7 +137873,7 @@ static const SharkSslECC_combField SharkSslECC_combFieldP384 =
 
 static const SharkSslECC_combField *SharkSslECC_combFieldOf(const SharkSslBigInt *mod)
 {
-   #if SHARKSSL_ECC_P256_ASM
+   #if SHARKSSL_ECC_P256_FIELD
    if (SharkSslECC_isP256(mod) && SHARKSSL_P256_ASM_AVAILABLE())
    {
       return &SharkSslECC_combFieldP256;
@@ -134886,17 +137941,16 @@ static __sharkssl_noinline void SharkSslECC_combDouble(SharkSslECPointJ *p, Shar
 
 
 
-static __sharkssl_noinline void SharkSslECC_combAdd(SharkSslECPointJ *o, const SharkSslECPoint *g, SharkSslBigInt *mod, SharkSslEC_temp *brightnesslimit)
+static __sharkssl_noinline void SharkSslECC_combAdd(SharkSslECPointJ *o, const SharkSslECPoint *g, SharkSslBigInt *mod, SharkSslEC_temp *brightnesslimit,
+                                                   const SharkSslBigIntWord *g2)
 {
    const SharkSslECC_combField *f = SharkSslECC_combFieldOf(mod);
    SharkSslECPointJ sum, *s = &sum;
-   SharkSslBigIntWord same, _XzY0x96, mi, ms, mk, *sw;
-   const SharkSslBigIntWord *g2;
+   SharkSslBigIntWord restorealtstack, _XzY0x96, mi, ms, mk, *sw;
    volatile SharkSslBigIntWord vmask;
    U16 i, writepmresrn = mod->len;
 
    baAssert((g->x.len == writepmresrn) && (g->y.len == writepmresrn) && (g->y.mem == (g->x.mem + writepmresrn)));
-   g2 = g->x.mem + (2 * writepmresrn);
    sw = g->x.mem + (4 * writepmresrn);
    SharkSslBigInt_constructor_w(&sum.x, writepmresrn, sw);
    SharkSslBigInt_constructor_w(&sum.y, writepmresrn, sw + writepmresrn);
@@ -134904,6 +137958,15 @@ static __sharkssl_noinline void SharkSslECC_combAdd(SharkSslECPointJ *o, const S
    baAssert((o->x.beg == o->x.mem) && (o->y.beg == o->y.mem) && (o->z.beg == o->z.mem));
    baAssert((o->x.len == writepmresrn) && (o->y.len == writepmresrn) && (o->z.len == writepmresrn));
    _XzY0x96 = SharkSslBigInt_isZeroFixed(&o->z);
+   #if SHARKSSL_ECC_VERIFY_P256
+   if ((g2 == NULL) && _XzY0x96)
+   {
+      SharkSslBigInt_copy(&g->x, &o->x);
+      SharkSslBigInt_copy(&g->y, &o->y);
+      o->z.beg[writepmresrn - 1] = 1;
+      return;
+   }
+   #endif
 
    #if SHARKSSL_ECC_P256_DIRECT
    if (f == &SharkSslECC_combFieldP256)  
@@ -134917,12 +137980,12 @@ static __sharkssl_noinline void SharkSslECC_combAdd(SharkSslECPointJ *o, const S
       SharkSslP256_mulRaw(d, a, oz);
       SharkSslP256_mulRaw(a, d, g->y.mem);
       SharkSslP256_subRaw(a, a, oy);
-      same = 0;
+      restorealtstack = 0;
       for (i = 0; i < 8; i++)
       {
-         same |= (c[i] | a[i]);
+         restorealtstack |= (c[i] | a[i]);
       }
-      same = (((same | (0 - same)) >> (SHARKSSL_BIGINT_WORDSIZE - 1)) ^ 1) & (_XzY0x96 ^ 1);
+      restorealtstack = (((restorealtstack | (0 - restorealtstack)) >> (SHARKSSL_BIGINT_WORDSIZE - 1)) ^ 1) & (_XzY0x96 ^ 1);
       SharkSslP256_mulRaw(sw + 16, c, oz);
       SharkSslP256_mulRaw(b, c, c);
       SharkSslP256_mulRaw(fw, b, c);
@@ -134951,12 +138014,12 @@ static __sharkssl_noinline void SharkSslECC_combAdd(SharkSslECPointJ *o, const S
       SharkSslP384_mulRaw(d, a, oz);
       SharkSslP384_mulRaw(a, d, g->y.mem);
       SharkSslP384_subRaw(a, a, oy);
-      same = 0;
+      restorealtstack = 0;
       for (i = 0; i < 12; i++)
       {
-         same |= (c[i] | a[i]);
+         restorealtstack |= (c[i] | a[i]);
       }
-      same = (((same | (0 - same)) >> (SHARKSSL_BIGINT_WORDSIZE - 1)) ^ 1) & (_XzY0x96 ^ 1);
+      restorealtstack = (((restorealtstack | (0 - restorealtstack)) >> (SHARKSSL_BIGINT_WORDSIZE - 1)) ^ 1) & (_XzY0x96 ^ 1);
       SharkSslP384_mulRaw(sw + 24, c, oz);
       SharkSslP384_mulRaw(b, c, c);
       SharkSslP384_mulRaw(fw, b, c);
@@ -134980,12 +138043,12 @@ static __sharkssl_noinline void SharkSslECC_combAdd(SharkSslECPointJ *o, const S
       f->mul(&brightnesslimit->A, &o->z, &brightnesslimit->D, mod);
       f->mul(&brightnesslimit->D, &g->y, &brightnesslimit->A, mod);
       f->sub(&brightnesslimit->A, &o->y, mod);
-      same = 0;
+      restorealtstack = 0;
       for (i = 0; i < writepmresrn; i++)
       {
-         same |= (brightnesslimit->C.beg[i] | brightnesslimit->A.beg[i]);
+         restorealtstack |= (brightnesslimit->C.beg[i] | brightnesslimit->A.beg[i]);
       }
-      same = (((same | (0 - same)) >> (SHARKSSL_BIGINT_WORDSIZE - 1)) ^ 1) & (_XzY0x96 ^ 1);
+      restorealtstack = (((restorealtstack | (0 - restorealtstack)) >> (SHARKSSL_BIGINT_WORDSIZE - 1)) ^ 1) & (_XzY0x96 ^ 1);
       f->mul(&brightnesslimit->C, &o->z, &brightnesslimit->B, mod);
       SharkSslBigInt_copy(&brightnesslimit->B, &s->z);
       f->mul(&brightnesslimit->C, &brightnesslimit->C, &brightnesslimit->B, mod);
@@ -135005,10 +138068,25 @@ static __sharkssl_noinline void SharkSslECC_combAdd(SharkSslECPointJ *o, const S
       SharkSslBigInt_copy(&brightnesslimit->E, &s->y);
    }
 
+   #if SHARKSSL_ECC_VERIFY_P256
+   if (g2 == NULL)
+   {
+      if (restorealtstack)
+      {
+         SharkSslECC_combDouble(o, mod, brightnesslimit);
+      }
+      else
+      {
+         SharkSslECPointJ_copy(s, o);
+      }
+      return;
+   }
+   #endif
+
    
    vmask = (SharkSslBigIntWord)(0 - _XzY0x96);
    mi = vmask;
-   vmask = (SharkSslBigIntWord)(0 - same);
+   vmask = (SharkSslBigIntWord)(0 - restorealtstack);
    ms = vmask;
    mk = (SharkSslBigIntWord)~(mi | ms);
    for (i = 0; i < writepmresrn; i++)
@@ -135022,75 +138100,13 @@ static __sharkssl_noinline void SharkSslECC_combAdd(SharkSslECPointJ *o, const S
 #endif  
 
 
-
-static int _XzY0x317(SharkSslECCurve *o, SharkSslBigInt *k, SharkSslECPoint *result)
+static U8 recordlimit(const SharkSslECCurve *o, const SharkSslBigInt *k,
+                                 SharkSslBigIntWord *m, SharkSslBigIntWord *t, U8 *x)
 {
-   SharkSslEC_temp brightnesslimit;
-   SharkSslECPointJ R;
-   SharkSslECPoint T;
-   SharkSslBigIntWord s;
-   SharkSslBigIntWord *tmp_b, *tmp_buf, *m, *t, _XzY0x184, mask;
-   const SharkSslBigIntWord *table;
-   U32 dm9k1resource;
-   U16 i, j, len, d, pos;
-   U8 x[SHARKSSL_ECC_COMB_MAXCOLS + 1], _XzY0x3D7, next, sum, even, neg;
+   SharkSslBigIntWord _XzY0x184, mask;
+   U16 i, j, pos, len = o->prime.len, d = (U16)SHARKSSL_ECC_COMB_COLS(o->bits);
+   U8 _XzY0x3D7, next, sum, even, neg;
 
-   len = o->prime.len;
-   #if SHARKSSL_ECC_USE_SECP256R1
-   if ((o->bits == 256) && ((len * SHARKSSL_BIGINT_WORDSIZE) == 256))
-   {
-      table = SharkSslECC_combP256;
-   }
-   else
-   #endif
-   #if SHARKSSL_ECC_USE_SECP384R1
-   if ((o->bits == 384) && ((len * SHARKSSL_BIGINT_WORDSIZE) == 384))
-   {
-      table = SharkSslECC_combP384;
-   }
-   else
-   #endif
-   {
-      return SHARKSSL_ECC_MULT_FALLBACK;
-   }
-   
-   if ((o->G.x.len != len) || (o->G.y.len != len) || (o->order.len != len) || (k->len > len) || (k->len == 0) ||
-       memcmp(o->G.x.beg, table, len * SHARKSSL__M) || memcmp(o->G.y.beg, table + len, len * SHARKSSL__M))
-   {
-      return SHARKSSL_ECC_MULT_FALLBACK;
-   }
-   d = (U16)SHARKSSL_ECC_COMB_COLS(o->bits);
-
-   
-   #if SHARKSSL_ECC_SMALL_FOOTPRINT
-   #define SHARKSSL_ECC_COMB_TWORDS 2
-   #else
-   #define SHARKSSL_ECC_COMB_TWORDS 7
-   #endif
-   dm9k1resource = pcmciapdata((U32)(len * SHARKSSL__M) * (1 + 1 + 3 + SHARKSSL_ECC_COMB_TWORDS + 12));
-   tmp_b = (SharkSslBigIntWord*)baMalloc(dm9k1resource);
-   if (tmp_b == NULL)
-   {
-      return 1;
-   }
-   tmp_buf = (SharkSslBigIntWord*)selectaudio(tmp_b);
-   m = tmp_buf; tmp_buf += len;
-   t = tmp_buf; tmp_buf += len;
-   SharkSslBigInt_constructor_w(&R.x, len, tmp_buf); tmp_buf += len;
-   SharkSslBigInt_constructor_w(&R.y, len, tmp_buf); tmp_buf += len;
-   SharkSslBigInt_constructor_w(&R.z, len, tmp_buf); tmp_buf += len;
-   receivebroadcast(&T, len, tmp_buf, tmp_buf + len); tmp_buf += (len * SHARKSSL_ECC_COMB_TWORDS);
-   #undef SHARKSSL_ECC_COMB_TWORDS
-   SharkSslEC_temp_setmulmod(&brightnesslimit, o);
-   i = (U16)(len << 1);
-   SharkSslBigInt_constructor_w(&brightnesslimit.A, i, tmp_buf); tmp_buf += i;
-   SharkSslBigInt_constructor_w(&brightnesslimit.B, i, tmp_buf); tmp_buf += i;
-   SharkSslBigInt_constructor_w(&brightnesslimit.C, i, tmp_buf); tmp_buf += i;
-   SharkSslBigInt_constructor_w(&brightnesslimit.D, i, tmp_buf); tmp_buf += i;
-   SharkSslBigInt_constructor_w(&brightnesslimit.E, i, tmp_buf); tmp_buf += i;
-   SharkSslBigInt_constructor_w(&brightnesslimit.F, i, tmp_buf);
-
-   
    memset(m, 0, (len - k->len) * SHARKSSL__M);
    memcpy(m + (len - k->len), k->beg, k->len * SHARKSSL__M);
 
@@ -135140,6 +138156,80 @@ static int _XzY0x317(SharkSslECCurve *o, SharkSslBigInt *k, SharkSslECPoint *res
       x[i - 1] |= (U8)(even << 7);
    }
    baAssert(0 == _XzY0x3D7);
+   return neg;
+}
+
+
+
+
+static int _XzY0x317(SharkSslECCurve *o, SharkSslBigInt *k, SharkSslECPoint *result)
+{
+   SharkSslEC_temp brightnesslimit;
+   SharkSslECPointJ R;
+   SharkSslECPoint T;
+   SharkSslBigIntWord s;
+   SharkSslBigIntWord *tmp_b, *restorestate, *m, *t, _XzY0x184, mask;
+   const SharkSslBigIntWord *table;
+   U32 dm9k1resource;
+   U16 i, len, d;
+   U8 x[SHARKSSL_ECC_COMB_MAXCOLS + 1], neg;
+
+   len = o->prime.len;
+   #if SHARKSSL_ECC_USE_SECP256R1
+   if ((o->bits == 256) && ((len * SHARKSSL_BIGINT_WORDSIZE) == 256))
+   {
+      table = SharkSslECC_combP256;
+   }
+   else
+   #endif
+   #if SHARKSSL_ECC_USE_SECP384R1
+   if ((o->bits == 384) && ((len * SHARKSSL_BIGINT_WORDSIZE) == 384))
+   {
+      table = SharkSslECC_combP384;
+   }
+   else
+   #endif
+   {
+      return SHARKSSL_ECC_MULT_FALLBACK;
+   }
+   
+   if ((o->G.x.len != len) || (o->G.y.len != len) || (o->order.len != len) || (k->len > len) || (k->len == 0) ||
+       memcmp(o->G.x.beg, table, len * SHARKSSL__M) || memcmp(o->G.y.beg, table + len, len * SHARKSSL__M))
+   {
+      return SHARKSSL_ECC_MULT_FALLBACK;
+   }
+   d = (U16)SHARKSSL_ECC_COMB_COLS(o->bits);
+
+   
+   #if SHARKSSL_ECC_SMALL_FOOTPRINT
+   #define SHARKSSL_ECC_COMB_TWORDS 2
+   #else
+   #define SHARKSSL_ECC_COMB_TWORDS 7
+   #endif
+   dm9k1resource = pcmciapdata((U32)(len * SHARKSSL__M) * (1 + 1 + 3 + SHARKSSL_ECC_COMB_TWORDS + 12));
+   tmp_b = (SharkSslBigIntWord*)baMalloc(dm9k1resource);
+   if (tmp_b == NULL)
+   {
+      return 1;
+   }
+   restorestate = (SharkSslBigIntWord*)selectaudio(tmp_b);
+   m = restorestate; restorestate += len;
+   t = restorestate; restorestate += len;
+   SharkSslBigInt_constructor_w(&R.x, len, restorestate); restorestate += len;
+   SharkSslBigInt_constructor_w(&R.y, len, restorestate); restorestate += len;
+   SharkSslBigInt_constructor_w(&R.z, len, restorestate); restorestate += len;
+   receivebroadcast(&T, len, restorestate, restorestate + len); restorestate += (len * SHARKSSL_ECC_COMB_TWORDS);
+   #undef SHARKSSL_ECC_COMB_TWORDS
+   SharkSslEC_temp_setmulmod(&brightnesslimit, o);
+   i = (U16)(len << 1);
+   SharkSslBigInt_constructor_w(&brightnesslimit.A, i, restorestate); restorestate += i;
+   SharkSslBigInt_constructor_w(&brightnesslimit.B, i, restorestate); restorestate += i;
+   SharkSslBigInt_constructor_w(&brightnesslimit.C, i, restorestate); restorestate += i;
+   SharkSslBigInt_constructor_w(&brightnesslimit.D, i, restorestate); restorestate += i;
+   SharkSslBigInt_constructor_w(&brightnesslimit.E, i, restorestate); restorestate += i;
+   SharkSslBigInt_constructor_w(&brightnesslimit.F, i, restorestate);
+
+   neg = recordlimit(o, k, m, t, x);
 
    baAssert(T.y.mem == (T.x.mem + len));
    _XzY0x31A(T.x.mem, table, SHARKSSL_ECC_TABLE_SHAPE(SHARKSSL_ECC_COMB_SIZE, 2, (x[d] & 0x7F) >> 1, x[d] >> 7), &o->prime);
@@ -135158,7 +138248,7 @@ static int _XzY0x317(SharkSslECCurve *o, SharkSslBigInt *k, SharkSslECPoint *res
       _XzY0x31A(T.x.mem, table, SHARKSSL_ECC_TABLE_SHAPE(SHARKSSL_ECC_COMB_SIZE, 2, (x[i] & 0x7F) >> 1, x[i] >> 7), &o->prime);
       _XzY0x31A(T.x.mem + (len << 1), table + (SHARKSSL_ECC_COMB_SIZE * 2 * len),
                               SHARKSSL_ECC_TABLE_SHAPE(SHARKSSL_ECC_COMB_SIZE, 2, (x[i] & 0x7F) >> 1, x[i] >> 7), &o->prime);
-      SharkSslECC_combAdd(&R, &T, &o->prime, &brightnesslimit);
+      SharkSslECC_combAdd(&R, &T, &o->prime, &brightnesslimit, T.x.mem + (2 * o->prime.len));
       #endif
    }
 
@@ -135275,7 +138365,7 @@ static __sharkssl_noinline void SharkSslECPointJ_addJCachedP256(SharkSslECPointJ
 {
    SharkSslECPointJ sum;
    SharkSslBigIntWord _XzY0x7E[24];
-   SharkSslBigIntWord same, _XzY0x96, otherInfinity;
+   SharkSslBigIntWord restorealtstack, _XzY0x96, otherInfinity;
    #ifdef SharkSslP256_montRaw
    U32 *sx = _XzY0x7E, *sy = _XzY0x7E + 8, *sz = _XzY0x7E + 16;
    U32 *a = brightnesslimit->A.mem, *b = brightnesslimit->B.mem, *c = brightnesslimit->C.mem;
@@ -135300,12 +138390,12 @@ static __sharkssl_noinline void SharkSslECPointJ_addJCachedP256(SharkSslECPointJ
    SharkSslP256_montRaw(a, e, g->y.mem);        
    SharkSslP256_subRaw(c, c, d);               
    SharkSslP256_subRaw(a, a, b);               
-   same = 0;
+   restorealtstack = 0;
    for (i = 0; i < 8; i++)
    {
-      same |= (c[i] | a[i]);
+      restorealtstack |= (c[i] | a[i]);
    }
-   same = (((same | (0 - same)) >> 31) ^ 1) & (_XzY0x96 ^ 1) & (otherInfinity ^ 1);
+   restorealtstack = (((restorealtstack | (0 - restorealtstack)) >> 31) ^ 1) & (_XzY0x96 ^ 1) & (otherInfinity ^ 1);
    SharkSslP256_montRaw(e, c, o->z.mem);
    SharkSslP256_montRaw(sz, e, g->z.mem);
    SharkSslP256_montRaw(e, c, c);
@@ -135330,12 +138420,12 @@ static __sharkssl_noinline void SharkSslECPointJ_addJCachedP256(SharkSslECPointJ
    SharkSslP256_mulmod(&brightnesslimit->E, &g->y, &brightnesslimit->A);
    SharkSslP256_submod(&brightnesslimit->C, &brightnesslimit->D);
    SharkSslP256_submod(&brightnesslimit->A, &brightnesslimit->B);
-   same = 0;
+   restorealtstack = 0;
    for (i = 0; i < writepmresrn; i++)
    {
-      same |= (brightnesslimit->C.beg[i] | brightnesslimit->A.beg[i]);
+      restorealtstack |= (brightnesslimit->C.beg[i] | brightnesslimit->A.beg[i]);
    }
-   same = (((same | (0 - same)) >> (SHARKSSL_BIGINT_WORDSIZE - 1)) ^ 1) & (_XzY0x96 ^ 1) & (otherInfinity ^ 1);
+   restorealtstack = (((restorealtstack | (0 - restorealtstack)) >> (SHARKSSL_BIGINT_WORDSIZE - 1)) ^ 1) & (_XzY0x96 ^ 1) & (otherInfinity ^ 1);
    SharkSslP256_mulmod(&brightnesslimit->C, &o->z, &brightnesslimit->E);
    SharkSslP256_mulmod(&brightnesslimit->E, &g->z, &brightnesslimit->F);
    _XzY0x76(&brightnesslimit->F, &sum.z);
@@ -135369,7 +138459,7 @@ static __sharkssl_noinline void SharkSslECPointJ_addJCachedP256(SharkSslECPointJ
       mi = vmask;
       vmask = (SharkSslBigIntWord)(0 - otherInfinity);
       mo = vmask & (SharkSslBigIntWord)~mi;
-      vmask = (SharkSslBigIntWord)(0 - same);
+      vmask = (SharkSslBigIntWord)(0 - restorealtstack);
       ms = vmask;
       mk = (SharkSslBigIntWord)~(mi | mo | ms);
       for (i = 0; i < writepmresrn; i++)
@@ -135384,7 +138474,7 @@ static __sharkssl_noinline void SharkSslECPointJ_addJCachedP256(SharkSslECPointJ
       _XzY0x180(&sum, o, (U32)otherInfinity, writepmresrn);
       _XzY0x180(&sum, g, (U32)_XzY0x96, writepmresrn);
       _XzY0x7C(o, mod, brightnesslimit);
-      _XzY0x180(o, &sum, (U32)(same ^ 1), writepmresrn);
+      _XzY0x180(o, &sum, (U32)(restorealtstack ^ 1), writepmresrn);
    }
    sharkssl_clear(_XzY0x7E, (U32)sizeof(_XzY0x7E));
 }
@@ -135396,7 +138486,7 @@ static int _XzY0x77(SharkSslECCurve *o, SharkSslBigInt *k, SharkSslECPoint *resu
    #if SHARKSSL_ECC_WINDOW_CACHE_DOUBLES
    SharkSslECPointJ D;
    #endif
-   SharkSslBigIntWord *tmp_b, *tmp_buf, *m, *table, _XzY0x3D7, mask;
+   SharkSslBigIntWord *tmp_b, *restorestate, *m, *table, _XzY0x3D7, mask;
    U32 dm9k1resource;
    U16 i, len, _XzY0x3DC, tw;
    volatile U16 j;  
@@ -135422,27 +138512,27 @@ static int _XzY0x77(SharkSslECCurve *o, SharkSslBigInt *k, SharkSslECPoint *resu
    {
       return 1;
    }
-   tmp_buf = (SharkSslBigIntWord*)selectaudio(tmp_b);
-   m = tmp_buf; tmp_buf += (len + 1);
-   table = tmp_buf; tmp_buf += ((1 + SHARKSSL_ECC_WINDOW_CACHE_DOUBLES) * SHARKSSL_ECC_WINDOW_SIZE * tw);
-   SharkSslBigInt_constructor_w(&R.x, len, tmp_buf); tmp_buf += len;
-   SharkSslBigInt_constructor_w(&R.y, len, tmp_buf); tmp_buf += len;
-   SharkSslBigInt_constructor_w(&R.z, len, tmp_buf); tmp_buf += len;
-   SharkSslBigInt_constructor_w(&T.x, len, tmp_buf); tmp_buf += len;
-   SharkSslBigInt_constructor_w(&T.y, len, tmp_buf); tmp_buf += len;
-   SharkSslBigInt_constructor_w(&T.z, len, tmp_buf); tmp_buf += len;
+   restorestate = (SharkSslBigIntWord*)selectaudio(tmp_b);
+   m = restorestate; restorestate += (len + 1);
+   table = restorestate; restorestate += ((1 + SHARKSSL_ECC_WINDOW_CACHE_DOUBLES) * SHARKSSL_ECC_WINDOW_SIZE * tw);
+   SharkSslBigInt_constructor_w(&R.x, len, restorestate); restorestate += len;
+   SharkSslBigInt_constructor_w(&R.y, len, restorestate); restorestate += len;
+   SharkSslBigInt_constructor_w(&R.z, len, restorestate); restorestate += len;
+   SharkSslBigInt_constructor_w(&T.x, len, restorestate); restorestate += len;
+   SharkSslBigInt_constructor_w(&T.y, len, restorestate); restorestate += len;
+   SharkSslBigInt_constructor_w(&T.z, len, restorestate); restorestate += len;
    #if SHARKSSL_ECC_WINDOW_CACHE_DOUBLES
-   SharkSslBigInt_constructor_w(&D.x, len, tmp_buf); tmp_buf += len;
-   SharkSslBigInt_constructor_w(&D.y, len, tmp_buf); tmp_buf += len;
-   SharkSslBigInt_constructor_w(&D.z, len, tmp_buf); tmp_buf += len;
+   SharkSslBigInt_constructor_w(&D.x, len, restorestate); restorestate += len;
+   SharkSslBigInt_constructor_w(&D.y, len, restorestate); restorestate += len;
+   SharkSslBigInt_constructor_w(&D.z, len, restorestate); restorestate += len;
    #endif
    i = (U16)(len << 1);
-   SharkSslBigInt_constructor_w(&brightnesslimit.A, i, tmp_buf); tmp_buf += i;
-   SharkSslBigInt_constructor_w(&brightnesslimit.B, i, tmp_buf); tmp_buf += i;
-   SharkSslBigInt_constructor_w(&brightnesslimit.C, i, tmp_buf); tmp_buf += i;
-   SharkSslBigInt_constructor_w(&brightnesslimit.D, i, tmp_buf); tmp_buf += i;
-   SharkSslBigInt_constructor_w(&brightnesslimit.E, i, tmp_buf); tmp_buf += i;
-   SharkSslBigInt_constructor_w(&brightnesslimit.F, i, tmp_buf);
+   SharkSslBigInt_constructor_w(&brightnesslimit.A, i, restorestate); restorestate += i;
+   SharkSslBigInt_constructor_w(&brightnesslimit.B, i, restorestate); restorestate += i;
+   SharkSslBigInt_constructor_w(&brightnesslimit.C, i, restorestate); restorestate += i;
+   SharkSslBigInt_constructor_w(&brightnesslimit.D, i, restorestate); restorestate += i;
+   SharkSslBigInt_constructor_w(&brightnesslimit.E, i, restorestate); restorestate += i;
+   SharkSslBigInt_constructor_w(&brightnesslimit.F, i, restorestate);
 
    
    memcpy(table, o->G.x.beg, len * SHARKSSL__M);
@@ -135538,7 +138628,7 @@ static __sharkssl_noinline void SharkSslECPointJ_addJCachedP384(SharkSslECPointJ
 {
    SharkSslECPointJ sum;
    U32 _XzY0x7E[3 * 12];
-   U32 same, _XzY0x96, otherInfinity;
+   U32 restorealtstack, _XzY0x96, otherInfinity;
    U32 *sx = _XzY0x7E, *sy = _XzY0x7E + 12, *sz = _XzY0x7E + 24;
    U32 *a = brightnesslimit->A.mem, *b = brightnesslimit->B.mem, *c = brightnesslimit->C.mem, *d = brightnesslimit->D.mem, *e = brightnesslimit->E.mem, *f = brightnesslimit->F.mem;
    U16 i, writepmresrn = 12;
@@ -135558,12 +138648,12 @@ static __sharkssl_noinline void SharkSslECPointJ_addJCachedP384(SharkSslECPointJ
    SharkSslP384_mulRaw(a, e, g->y.mem);        
    SharkSslP384_subRaw(c, c, d);               
    SharkSslP384_subRaw(a, a, b);               
-   same = 0;
+   restorealtstack = 0;
    for (i = 0; i < 12; i++)
    {
-      same |= (c[i] | a[i]);
+      restorealtstack |= (c[i] | a[i]);
    }
-   same = (((same | (0 - same)) >> 31) ^ 1) & (_XzY0x96 ^ 1) & (otherInfinity ^ 1);
+   restorealtstack = (((restorealtstack | (0 - restorealtstack)) >> 31) ^ 1) & (_XzY0x96 ^ 1) & (otherInfinity ^ 1);
    SharkSslP384_mulRaw(e, c, o->z.mem);
    SharkSslP384_mulRaw(sz, e, g->z.mem);
    SharkSslP384_mulRaw(e, c, c);
@@ -135593,7 +138683,7 @@ static __sharkssl_noinline void SharkSslECPointJ_addJCachedP384(SharkSslECPointJ
       mi = vmask;
       vmask = (SharkSslBigIntWord)(0 - otherInfinity);
       mo = vmask & (SharkSslBigIntWord)~mi;
-      vmask = (SharkSslBigIntWord)(0 - same);
+      vmask = (SharkSslBigIntWord)(0 - restorealtstack);
       ms = vmask;
       mk = (SharkSslBigIntWord)~(mi | mo | ms);
       for (i = 0; i < writepmresrn; i++)
@@ -135608,7 +138698,7 @@ static __sharkssl_noinline void SharkSslECPointJ_addJCachedP384(SharkSslECPointJ
       _XzY0x180(&sum, o, (U32)otherInfinity, writepmresrn);
       _XzY0x180(&sum, g, (U32)_XzY0x96, writepmresrn);
       _XzY0x7B(o, mod, brightnesslimit);
-      _XzY0x180(o, &sum, (U32)(same ^ 1), writepmresrn);
+      _XzY0x180(o, &sum, (U32)(restorealtstack ^ 1), writepmresrn);
    }
    sharkssl_clear(_XzY0x7E, (U32)sizeof(_XzY0x7E));
 }
@@ -135622,7 +138712,7 @@ static int _XzY0x78(SharkSslECCurve *o, SharkSslBigInt *k, SharkSslECPoint *resu
    #if SHARKSSL_ECC_WINDOW_CACHE_DOUBLES
    SharkSslECPointJ D;
    #endif
-   SharkSslBigIntWord *tmp_b, *tmp_buf, *m, *table, _XzY0x3D7, mask;
+   SharkSslBigIntWord *tmp_b, *restorestate, *m, *table, _XzY0x3D7, mask;
    U32 dm9k1resource;
    U16 i, len, _XzY0x3DC, tw;
    volatile U16 j;  
@@ -135648,27 +138738,27 @@ static int _XzY0x78(SharkSslECCurve *o, SharkSslBigInt *k, SharkSslECPoint *resu
    {
       return 1;
    }
-   tmp_buf = (SharkSslBigIntWord*)selectaudio(tmp_b);
-   m = tmp_buf; tmp_buf += (len + 1);
-   table = tmp_buf; tmp_buf += ((1 + SHARKSSL_ECC_WINDOW_CACHE_DOUBLES) * SHARKSSL_ECC_WINDOW_SIZE * tw);
-   SharkSslBigInt_constructor_w(&R.x, len, tmp_buf); tmp_buf += len;
-   SharkSslBigInt_constructor_w(&R.y, len, tmp_buf); tmp_buf += len;
-   SharkSslBigInt_constructor_w(&R.z, len, tmp_buf); tmp_buf += len;
-   SharkSslBigInt_constructor_w(&T.x, len, tmp_buf); tmp_buf += len;
-   SharkSslBigInt_constructor_w(&T.y, len, tmp_buf); tmp_buf += len;
-   SharkSslBigInt_constructor_w(&T.z, len, tmp_buf); tmp_buf += len;
+   restorestate = (SharkSslBigIntWord*)selectaudio(tmp_b);
+   m = restorestate; restorestate += (len + 1);
+   table = restorestate; restorestate += ((1 + SHARKSSL_ECC_WINDOW_CACHE_DOUBLES) * SHARKSSL_ECC_WINDOW_SIZE * tw);
+   SharkSslBigInt_constructor_w(&R.x, len, restorestate); restorestate += len;
+   SharkSslBigInt_constructor_w(&R.y, len, restorestate); restorestate += len;
+   SharkSslBigInt_constructor_w(&R.z, len, restorestate); restorestate += len;
+   SharkSslBigInt_constructor_w(&T.x, len, restorestate); restorestate += len;
+   SharkSslBigInt_constructor_w(&T.y, len, restorestate); restorestate += len;
+   SharkSslBigInt_constructor_w(&T.z, len, restorestate); restorestate += len;
    #if SHARKSSL_ECC_WINDOW_CACHE_DOUBLES
-   SharkSslBigInt_constructor_w(&D.x, len, tmp_buf); tmp_buf += len;
-   SharkSslBigInt_constructor_w(&D.y, len, tmp_buf); tmp_buf += len;
-   SharkSslBigInt_constructor_w(&D.z, len, tmp_buf); tmp_buf += len;
+   SharkSslBigInt_constructor_w(&D.x, len, restorestate); restorestate += len;
+   SharkSslBigInt_constructor_w(&D.y, len, restorestate); restorestate += len;
+   SharkSslBigInt_constructor_w(&D.z, len, restorestate); restorestate += len;
    #endif
    i = (U16)(len << 1);
-   SharkSslBigInt_constructor_w(&brightnesslimit.A, i, tmp_buf); tmp_buf += i;
-   SharkSslBigInt_constructor_w(&brightnesslimit.B, i, tmp_buf); tmp_buf += i;
-   SharkSslBigInt_constructor_w(&brightnesslimit.C, i, tmp_buf); tmp_buf += i;
-   SharkSslBigInt_constructor_w(&brightnesslimit.D, i, tmp_buf); tmp_buf += i;
-   SharkSslBigInt_constructor_w(&brightnesslimit.E, i, tmp_buf); tmp_buf += i;
-   SharkSslBigInt_constructor_w(&brightnesslimit.F, i, tmp_buf);
+   SharkSslBigInt_constructor_w(&brightnesslimit.A, i, restorestate); restorestate += i;
+   SharkSslBigInt_constructor_w(&brightnesslimit.B, i, restorestate); restorestate += i;
+   SharkSslBigInt_constructor_w(&brightnesslimit.C, i, restorestate); restorestate += i;
+   SharkSslBigInt_constructor_w(&brightnesslimit.D, i, restorestate); restorestate += i;
+   SharkSslBigInt_constructor_w(&brightnesslimit.E, i, restorestate); restorestate += i;
+   SharkSslBigInt_constructor_w(&brightnesslimit.F, i, restorestate);
 
    
    memcpy(table, o->G.x.beg, len * SHARKSSL__M);
@@ -135745,6 +138835,43 @@ static int _XzY0x78(SharkSslECCurve *o, SharkSslBigInt *k, SharkSslECPoint *resu
 #endif
 
 
+static void SharkSslECC_oddTable(SharkSslECCurve *o, SharkSslEC_temp *brightnesslimit, SharkSslECPointJ *resumevector,
+                                 SharkSslBigIntWord *table, U16 _XzY0x33A,
+                                 void (*pointDouble)(SharkSslECPointJ*, SharkSslBigInt*, SharkSslEC_temp*),
+                                 void (*pointAdd)(SharkSslECPointJ*, SharkSslECPointJ*, SharkSslBigInt*, SharkSslEC_temp*))
+{
+   SharkSslECPointJ P;
+   U16 len = o->prime.len, tw = (U16)(3 * len);
+   volatile U16 j;  
+
+   memcpy(table, o->G.x.beg, len * SHARKSSL__M);
+   memcpy(table + len, o->G.y.beg, len * SHARKSSL__M);
+   memset(table + (2 * len), 0, len * SHARKSSL__M);
+   table[tw - 1] = 1;
+   memcpy(resumevector->x.mem, table, tw * SHARKSSL__M);
+   pointDouble(resumevector, &o->prime, brightnesslimit);
+   for (j = 1; j < _XzY0x33A; j++)
+   {
+      removeresource(&P, len, table + (j * tw));
+      memcpy(P.x.mem, table + ((j - 1) * tw), tw * SHARKSSL__M);
+      pointAdd(&P, resumevector, &o->prime, brightnesslimit);
+      baAssert((P.x.len == len) && (P.y.len == len) && (P.z.len == len));
+   }
+}
+
+
+static void releasesecondary(SharkSslEC_temp *brightnesslimit, U16 len, SharkSslBigIntWord *restorestate)
+{
+   U16 i = (U16)(len << 1);
+   SharkSslBigInt_constructor_w(&brightnesslimit->A, i, restorestate); restorestate += i;
+   SharkSslBigInt_constructor_w(&brightnesslimit->B, i, restorestate); restorestate += i;
+   SharkSslBigInt_constructor_w(&brightnesslimit->C, i, restorestate); restorestate += i;
+   SharkSslBigInt_constructor_w(&brightnesslimit->D, i, restorestate); restorestate += i;
+   SharkSslBigInt_constructor_w(&brightnesslimit->E, i, restorestate); restorestate += i;
+   SharkSslBigInt_constructor_w(&brightnesslimit->F, i, restorestate);
+}
+
+
 static int _XzY0x31C(SharkSslECCurve *o, SharkSslBigInt *k, SharkSslECPoint *result)
 {
    #if SHARKSSL_ECC_P384_DIRECT
@@ -135762,8 +138889,8 @@ static int _XzY0x31C(SharkSslECCurve *o, SharkSslBigInt *k, SharkSslECPoint *res
 #endif
 
    SharkSslEC_temp brightnesslimit;
-   SharkSslECPointJ R, T, P;
-   SharkSslBigIntWord *tmp_b, *tmp_buf, *m, *table, _XzY0x3D7, mask;
+   SharkSslECPointJ R, T;
+   SharkSslBigIntWord *tmp_b, *restorestate, *m, *table, _XzY0x3D7, mask;
    U32 dm9k1resource;
    U16 i, len, _XzY0x3DC, tw;
    volatile U16 j;  
@@ -135791,29 +138918,13 @@ static int _XzY0x31C(SharkSslECCurve *o, SharkSslBigInt *k, SharkSslECPoint *res
    {
       return 1;
    }
-   tmp_buf = (SharkSslBigIntWord*)selectaudio(tmp_b);
-   m = tmp_buf; tmp_buf += (len + 1);
-   table = tmp_buf; tmp_buf += (SHARKSSL_ECC_WINDOW_SIZE * tw);
-   SharkSslBigInt_constructor_w(&R.x, len, tmp_buf); tmp_buf += len;
-   SharkSslBigInt_constructor_w(&R.y, len, tmp_buf); tmp_buf += len;
-   SharkSslBigInt_constructor_w(&R.z, len, tmp_buf); tmp_buf += len;
-   SharkSslBigInt_constructor_w(&T.x, len, tmp_buf); tmp_buf += len;
-   SharkSslBigInt_constructor_w(&T.y, len, tmp_buf); tmp_buf += len;
-   SharkSslBigInt_constructor_w(&T.z, len, tmp_buf); tmp_buf += len;
-   i = (U16)(len << 1);
-   SharkSslBigInt_constructor_w(&brightnesslimit.A, i, tmp_buf); tmp_buf += i;
-   SharkSslBigInt_constructor_w(&brightnesslimit.B, i, tmp_buf); tmp_buf += i;
-   SharkSslBigInt_constructor_w(&brightnesslimit.C, i, tmp_buf); tmp_buf += i;
-   SharkSslBigInt_constructor_w(&brightnesslimit.D, i, tmp_buf); tmp_buf += i;
-   SharkSslBigInt_constructor_w(&brightnesslimit.E, i, tmp_buf); tmp_buf += i;
-   SharkSslBigInt_constructor_w(&brightnesslimit.F, i, tmp_buf);
+   restorestate = (SharkSslBigIntWord*)selectaudio(tmp_b);
+   m = restorestate; restorestate += (len + 1);
+   table = restorestate; restorestate += (SHARKSSL_ECC_WINDOW_SIZE * tw);
+   removeresource(&R, len, restorestate); restorestate += tw;
+   removeresource(&T, len, restorestate); restorestate += tw;
+   releasesecondary(&brightnesslimit, len, restorestate);
 
-   
-   memcpy(table, o->G.x.beg, len * SHARKSSL__M);
-   memcpy(table + len, o->G.y.beg, len * SHARKSSL__M);
-   memset(table + (2 * len), 0, len * SHARKSSL__M);
-   table[tw - 1] = 1;
-   memcpy(T.x.mem, table, tw * SHARKSSL__M);
    #if SHARKSSL_ECC_P256_DIRECT
    if (SharkSslECC_isP256(&o->prime) && SHARKSSL_P256_ASM_AVAILABLE())
    {
@@ -135821,16 +138932,7 @@ static int _XzY0x31C(SharkSslECCurve *o, SharkSslBigInt *k, SharkSslECPoint *res
       pointAdd = _XzY0x79;
    }
    #endif
-   pointDouble(&T, &o->prime, &brightnesslimit);
-   for (j = 1; j < SHARKSSL_ECC_WINDOW_SIZE; j++)
-   {
-      SharkSslBigInt_constructor_w(&P.x, len, table + (j * tw));
-      SharkSslBigInt_constructor_w(&P.y, len, table + (j * tw) + len);
-      SharkSslBigInt_constructor_w(&P.z, len, table + (j * tw) + (2 * len));
-      memcpy(P.x.mem, table + ((j - 1) * tw), tw * SHARKSSL__M);
-      pointAdd(&P, &T, &o->prime, &brightnesslimit);
-      baAssert((P.x.len == len) && (P.y.len == len) && (P.z.len == len));
-   }
+   SharkSslECC_oddTable(o, &brightnesslimit, &T, table, SHARKSSL_ECC_WINDOW_SIZE, pointDouble, pointAdd);
 
    
    m[0] = 0;
@@ -135874,13 +138976,777 @@ static int _XzY0x31C(SharkSslECCurve *o, SharkSslBigInt *k, SharkSslECPoint *res
 #endif  
 
 
+#if SHARKSSL_ECC_VERIFY_P256
+
+static void referencecurrent(S32 *x, S32 *y, const S32 *m, U32 mu, const S32 *row)
+{
+   const U32 mask = 0x3FFFFFFF;
+   U32 i;
+   S32 a = row[0], b = row[1], c = row[2], d = row[3];
+   S32 k = (S32)(((a * (U32)x[0] + b * (U32)y[0]) * mu) & mask);
+   S32 l = (S32)(((c * (U32)x[0] + d * (U32)y[0]) * mu) & mask);
+   S64 u = 0, v = 0;
+
+   for (i = 0; i < 9; i++)
+   {
+      u += (S64)a * x[i] + (S64)b * y[i] + (S64)k * m[i];
+      v += (S64)c * x[i] + (S64)d * y[i] + (S64)l * m[i];
+      if (i)
+      {
+         x[i - 1] = (S32)((U32)u & mask);
+         y[i - 1] = (S32)((U32)v & mask);
+      }
+      u >>= 30;
+      v >>= 30;
+   }
+   x[8] = (S32)u;
+   y[8] = (S32)v;
+}
+
+
+
+void SharkSslECC_verifyInverse(SharkSslBigInt *w, const SharkSslBigInt *mod)
+{
+   S32 f[9], g[9], m[9], u[9] = {0}, v[9] = {1};
+   S32 loadercontext = 1, high;
+   U32 i, j, rounds = 25;
+   U32 mu = SharkSslBigInt_calcmu(mod) & 0x3FFFFFFF;
+
+   baAssert((mod->len == 8) && (w->len == 8) && (((mu * mod->beg[7]) & 0x3FFFFFFF) == 0x3FFFFFFF));
+   for (i = 0; i < 9; i++)
+   {
+      U32 _XzY0x2F4 = 7 - ((30 * i) >> 5), gpiolibfbank = (30 * i) & 31;
+      U32 a = mod->beg[_XzY0x2F4] >> gpiolibfbank, b = w->beg[_XzY0x2F4] >> gpiolibfbank;
+      if (_XzY0x2F4 && gpiolibfbank)
+      {
+         a |= mod->beg[_XzY0x2F4 - 1] << (32 - gpiolibfbank);
+         b |= w->beg[_XzY0x2F4 - 1] << (32 - gpiolibfbank);
+      }
+      m[i] = f[i] = (S32)(a & 0x3FFFFFFF);
+      g[i] = (S32)(b & 0x3FFFFFFF);
+   }
+   while (rounds--)
+   {
+      S32 row[4] = {1, 0, 0, 1};
+      U32 a = (U32)f[0], b = (U32)g[0];
+      for (j = 0; j < 30; j++)
+      {
+         if ((b & 1) && (loadercontext > 0))
+         {
+            S32 x = row[0], y = row[1];
+            U32 t = a;
+            a = b;
+            b -= t;
+            row[0] = row[2];
+            row[1] = row[3];
+            row[2] -= x;
+            row[3] -= y;
+            loadercontext = -loadercontext;
+         }
+         else if (b & 1)
+         {
+            b += a;
+            row[2] += row[0];
+            row[3] += row[1];
+         }
+         loadercontext++;
+         b >>= 1;
+         row[0] *= 2;
+         row[1] *= 2;
+      }
+      referencecurrent(f, g, m, 0, row);
+      referencecurrent(u, v, m, mu, row);
+   }
+   
+   for (i = 0; i < 8; i++)
+   {
+      w->beg[7 - i] = ((U32)u[i] >> (2 * i)) | ((U32)u[i + 1] << (30 - 2 * i));
+   }
+   high = u[8] >> 16;
+   while (high < 0)
+   {
+      if (SharkSslBigInt_add(w, mod))
+      {
+         high++;
+      }
+   }
+   while ((high > 0) || SharkSslBigInt_ge(w, mod))
+   {
+      if (SharkSslBigInt_sub(w, mod))
+      {
+         high--;
+      }
+   }
+   if (f[8] < 0)
+   {
+      SharkSslBigInt t;
+      SharkSslBigInt_constructor_w(&t, 8, (U32*)v);
+      SharkSslBigInt_copy(mod, &t);
+      SharkSslBigInt_sub(&t, w);
+      SharkSslBigInt_copy(&t, w);
+   }
+}
+
+
+
+static const U32 SharkSslECC_oddP256[63][16] =
+{
+   
+   {
+      0x5ECBE4D1, 0xA6330A44, 0xC8F7EF95, 0x1D4BF165,
+      0xE6C6B721, 0xEFADA985, 0xFB41661B, 0xC6E7FD6C,
+      0x8734640C, 0x4998FF7E, 0x374B06CE, 0x1A64A2EC,
+      0xD82AB036, 0x384FB83D, 0x9A79B127, 0xA27D5032
+   },
+   
+   {
+      0x51590B7A, 0x515140D2, 0xD784C856, 0x08668FDF,
+      0xEF8C82FD, 0x1F5BE524, 0x21554A0D, 0xC3D033ED,
+      0xE0C17DA8, 0x904A727D, 0x8AE1BF36, 0xBF8A7926,
+      0x0D012F00, 0xD4D80888, 0xD1D0BB44, 0xFDA16DA4
+   },
+   
+   {
+      0x8E533B6F, 0xA0BF7B46, 0x25BB3066, 0x7C01FB60,
+      0x7EF9F8B8, 0xA80FEF5B, 0x30062870, 0x3187B2A3,
+      0x73EB1DBD, 0xE0331836, 0x6D069F83, 0xA6F59000,
+      0x53C73633, 0xCB041B21, 0xC55E1A86, 0xC1F400B4
+   },
+   
+   {
+      0xEA68D7B6, 0xFEDF0B71, 0x878938D5, 0x1D71F872,
+      0x9E0ACB8C, 0x2C6DF8B3, 0xD79E8A4B, 0x90949EE0,
+      0x2A2744C9, 0x72C9FCE7, 0x87014A96, 0x4A8EA0C8,
+      0x4D714FEA, 0xA4DE823F, 0xE85A224A, 0x4DD048FA
+   },
+   
+   {
+      0x3ED113B7, 0x883B4C59, 0x0638379D, 0xB0C21CDA,
+      0x16742ED0, 0x255048BF, 0x433391D3, 0x74BC21D1,
+      0x9099209A, 0xCCC4C8A2, 0x24C843AF, 0xA4F4C68A,
+      0x090D04DA, 0x5E9889DA, 0xE2F8EEFC, 0xE82A3740
+   },
+   
+   {
+      0x177C837A, 0xE0AC495A, 0x61805DF2, 0xD85EE2FC,
+      0x792E284B, 0x65EAD58A, 0x98E15D9D, 0x46072C01,
+      0x63BB58CD, 0x4EBEA558, 0xA24091AD, 0xB40F4E72,
+      0x26EE14C3, 0xA1FB4DF3, 0x9C43BBE2, 0xEFC7BFD8
+   },
+   
+   {
+      0xF0454DC6, 0x971ABAE7, 0xADFB3789, 0x99888265,
+      0xAE03AF92, 0xDE3A0EF1, 0x63668C63, 0xE59B9D5F,
+      0xB5B93EE3, 0x592E2D1F, 0x4E6594E5, 0x1F9643E6,
+      0x2A3B21CE, 0x75B5FA3F, 0x47E59CDE, 0x0D034F36
+   },
+   
+   {
+      0x47776904, 0xC0F1CC3A, 0x9C0984B6, 0x6F75301A,
+      0x5FA68678, 0xF0D64AF8, 0xBA1ABCE3, 0x4738A73E,
+      0xAA005EE6, 0xB5B95728, 0x62318565, 0x77648E83,
+      0x81B28044, 0x28D5733F, 0x32F787FF, 0x71F1FCDC
+   },
+   
+   {
+      0xCB6D2861, 0x102C0C25, 0xCE39B7C1, 0x7108C507,
+      0x782C4522, 0x57884895, 0xC1FC7B74, 0xAB03ED83,
+      0x58D7614B, 0x24D9EF51, 0x5C35E710, 0x0D6D6CE4,
+      0xA496716E, 0x30FA3E03, 0xE3915075, 0x2BCECDAA
+   },
+   
+   {
+      0x3250FCF6, 0x86637C7B, 0x2E4AC86E, 0xB473BCA5,
+      0x3A582139, 0xF42B1523, 0xFD76364E, 0x67399E83,
+      0x42E7C342, 0x667D3593, 0x97B3090D, 0x1D7EB88C,
+      0x897CD3C3, 0x3B566A82, 0x15DE24A0, 0x71D48C09
+   },
+   
+   {
+      0x0E91C723, 0x9C2640D7, 0xD28A3E39, 0xD4583FA6,
+      0x3C0BC0A5, 0xDF64A4FE, 0x672E5730, 0x45CA7896,
+      0x5DF65C3B, 0x550DBA22, 0x1A22733B, 0xB8E0BD6D,
+      0x7E688335, 0x75E7A5AE, 0x13804654, 0x3140AD55
+   },
+   
+   {
+      0x3A67E255, 0x4B0C0BB6, 0x85F4F52D, 0x8C07FA84,
+      0x41652FC5, 0xB76F1B24, 0x84A4DC45, 0xF200D687,
+      0x27D0F187, 0x2F1FCF43, 0x26DAF267, 0x163AFB0D,
+      0x8C188AF7, 0x35A7618A, 0xA9ED16B3, 0x02F79324
+   },
+   
+   {
+      0x184FFA58, 0x19D80D51, 0xDEBA2FAC, 0x4611F378,
+      0x576355BD, 0x683E54AB, 0xF2E20117, 0x3B0883D1,
+      0xC0A66E27, 0x6688F359, 0xA4C6D908, 0x26CB9995,
+      0x45BDECCC, 0x63F04916, 0x20D242C2, 0x60906E6F
+   },
+   
+   {
+      0xD6D33ADE, 0xFA195B07, 0xA7C36DA0, 0x90853B8C,
+      0xFD8CD1C6, 0x88B58A41, 0xDEDD693D, 0x1C784DEF,
+      0x84AABA16, 0xEE195D7E, 0x3F78245F, 0x558A5DCB,
+      0x09A166AB, 0x4B95EDED, 0x550C1245, 0x93D1BCA6
+   },
+   
+   {
+      0x301D9E50, 0x2DC7E05D, 0xA85DA026, 0xA7AE9AA0,
+      0xFAC9DB7D, 0x52A95B3E, 0x3E3F9AA0, 0xA1B45B8B,
+      0x6551B6F6, 0xB3061223, 0xE0D23C02, 0x6B017D72,
+      0x298D9AE4, 0x6887CA61, 0xD58DB6AE, 0xA17EE267
+   },
+   
+   {
+      0x9807D699, 0xFCD81356, 0xFA9AA25B, 0x89D9D34E,
+      0xA03B0A53, 0x3AA872FD, 0x65C100F3, 0xCB2CD793,
+      0xC2A59CDC, 0xCAB11BF2, 0x86A01A4D, 0x1D091B2F,
+      0xFFE630B9, 0x6C587853, 0x2F6BF924, 0x79634AF4
+   },
+   
+   {
+      0xD58D4A58, 0x9ED27D16, 0x8FFA3AD7, 0x326C48CA,
+      0x94E8E1FE, 0x92AF9700, 0xA12D3890, 0x33BB291A,
+      0xD45514D1, 0x02726B85, 0x76EA9263, 0x2DC7FEF6,
+      0x67271C16, 0x3B034979, 0xA5B0C9C6, 0xF586B9D5
+   },
+   
+   {
+      0x419A6A64, 0x6DDB817D, 0xD6B09786, 0x11A826AA,
+      0xE0D21379, 0x246BFD44, 0x73A92894, 0x502B3348,
+      0x332544CF, 0x1102F584, 0x545C9FB1, 0x954C2FD5,
+      0x13C6D072, 0xF3DEE1E2, 0xDB1D6C81, 0xB09214B2
+   },
+   
+   {
+      0x22A682F7, 0xC3996D4D, 0x42014976, 0xA179046E,
+      0x547B942D, 0xD2D138D4, 0xA0C199DD, 0xFB2776C4,
+      0x4F4606B0, 0x102223EE, 0xB918C983, 0x5A54356C,
+      0x979DCC31, 0x0265B068, 0x5347F649, 0xCBAA285D
+   },
+   
+   {
+      0x67A6BEC2, 0x40DEE065, 0x1CF258D2, 0xE6CFE8AA,
+      0x6067C5C3, 0xD4175A59, 0x3A7DE694, 0x995D2FA2,
+      0xDE692B70, 0x22D13158, 0x6C249B49, 0x464D4499,
+      0x1542C7EE, 0x209ACA6C, 0x49C24CE1, 0x441FEED5
+   },
+   
+   {
+      0x986AE250, 0x6F1FF104, 0xD0423086, 0x1D8F4B49,
+      0x8F4BC4C6, 0xD009B30F, 0x7544DC12, 0x9B82D28D,
+      0x003CCCC0, 0xA6460E0A, 0xE328A4D9, 0x7D3C7B61,
+      0xD86FC628, 0x9C189F25, 0x25110C44, 0x1BB07E97
+   },
+   
+   {
+      0xA891D066, 0x70BDE99B, 0x3ECD0F5D, 0xDFF0672E,
+      0x0F5F609E, 0xDD29D6D9, 0x79C78080, 0xFAE0BA03,
+      0xB596CD92, 0x2CBFA1C1, 0x419A88C4, 0x033C1CE7,
+      0x1C6B38F0, 0xFEB0F2CC, 0xEFC3EDC8, 0x166934AE
+   },
+   
+   {
+      0x42C315CC, 0x48958708, 0x595361EA, 0x83071BBC,
+      0xDD5B3158, 0x3E19066D, 0x51D68922, 0x7B1C0D7C,
+      0x649A61CE, 0x571B9585, 0x2914D1DF, 0xBB7A7990,
+      0x74F1A1E1, 0xEB87F164, 0xD6C4A72B, 0xB2F9B1B9
+   },
+   
+   {
+      0xF785B0E0, 0x98068875, 0xBB22B146, 0x866E6C05,
+      0x28FB7EA9, 0x758FD4FD, 0x7D228CE6, 0xA5674455,
+      0x73FDB0BF, 0x6080DA6E, 0xE15C767F, 0x0D9F5B41,
+      0x4B04B6FD, 0x5F3AA60A, 0xE7BC490C, 0x10D62408
+   },
+   
+   {
+      0x672C4A51, 0x4D9DE43E, 0xAADEE686, 0x3C1D68BC,
+      0x95F7EB56, 0xE81008FF, 0x044360F0, 0x018E22B1,
+      0x548C7E91, 0x96A25BFE, 0x611DE5A4, 0xACE203F7,
+      0x13624658, 0x9704D941, 0x99353991, 0x91F37104
+   },
+   
+   {
+      0x6F01BD49, 0xC9D95245, 0x5A478022, 0x54B88039,
+      0x982B1CA7, 0x8DE9B983, 0xF126EC9F, 0x7449D036,
+      0x1562080F, 0xF1D5DEAB, 0x11A0F21A, 0x608776CE,
+      0xA78551BF, 0xC3749B08, 0x360233DD, 0x989E17DB
+   },
+   
+   {
+      0x079DBA7B, 0xA068C926, 0x7571A109, 0xFE7FEA2C,
+      0xC2A595B7, 0x62C1EADA, 0xDEC1DFF7, 0xDF6E60A0,
+      0xDC1E19B7, 0x43D4D181, 0x1D223F9D, 0x2A9588AB,
+      0x83EB2DF3, 0x5751A397, 0xFB0DA5AE, 0xB4824DEA
+   },
+   
+   {
+      0xC116E30E, 0xBB4D2865, 0x126D45A8, 0xEA907F86,
+      0x289D406E, 0x2D6C6BD8, 0x8ABD97B1, 0xD0F56077,
+      0xE9478823, 0xC35B30C2, 0xB8B16D9B, 0xB13B8765,
+      0x7D5BD5E8, 0x9E59C8C5, 0x313FD7FD, 0xA410C206
+   },
+   
+   {
+      0x665F1A6F, 0xFE0C6437, 0x765B2784, 0xFCA9BDF7,
+      0xE5094111, 0x9E8DC8EC, 0xA2B6EA0E, 0x0FAA4B45,
+      0x490E2CA4, 0x9FFD18C2, 0x6E8CCA29, 0xF7EAC37F,
+      0x7DEDE5BF, 0x81E215BC, 0x6E25A660, 0x2B7F4CCF
+   },
+   
+   {
+      0x059CCB19, 0xEDD3DA9A, 0x2D3A6B3D, 0x8D990001,
+      0x3E7910A0, 0x8B724FD5, 0x5939AC38, 0x0D32AF0E,
+      0xBB6AD7EC, 0xCAD49159, 0xDA65281B, 0x9345638E,
+      0x1621F7A3, 0x3956CECD, 0x928E1E3C, 0x97FE91D1
+   },
+   
+   {
+      0x6A9501D8, 0x5BF5DC80, 0x2A1F28A0, 0x8ACC7D8F,
+      0xDF53C8AF, 0x01A7CD38, 0x32A29082, 0x5D8BDAC1,
+      0xCA640AD1, 0x93473743, 0x81C6C6E4, 0x4A3C56A3,
+      0xF8461B5C, 0x697A6F35, 0x30AFF53D, 0x5F1EF1A3
+   },
+   
+   {
+      0x34325DCB, 0x458D8E5B, 0x343D0535, 0x537DD5E0,
+      0x9C7046AF, 0xCBF39F66, 0x11AA2EC2, 0x54EA3410,
+      0x8568D1DC, 0x50295547, 0x96CD238C, 0x49676718,
+      0x794DEB3E, 0xAD76FEB8, 0x6F3B1601, 0xF3C869C9
+   },
+   
+   {
+      0x2D27033C, 0xB622FA8C, 0xEAEF897B, 0x52466883,
+      0xA46A6529, 0xCE596FF8, 0xD916CD0B, 0x10A6483C,
+      0xEA177493, 0x148E92A4, 0xD0123F6D, 0x09832688,
+      0x2A05D594, 0xAB147BF9, 0x599A4BF4, 0xEDC331B2
+   },
+   
+   {
+      0x52910A01, 0x1565810B, 0xE90D03A2, 0x99CB5585,
+      0x1BAB3323, 0x6B7459B2, 0x1DB82B9F, 0x5C1874FE,
+      0xE3D03339, 0xF660528D, 0x511C2B18, 0x65BCDFD1,
+      0x05490FFC, 0x4C597233, 0xDD2B2504, 0xCA42A562
+   },
+   
+   {
+      0x6E4B2057, 0x4AF29F6A, 0xAA5D897C, 0xF601DC0A,
+      0x9FAE27B0, 0xBFF2A1DA, 0x8B49BB9D, 0x9260E969,
+      0x61D496EE, 0xA86C4F26, 0x46D7EAAD, 0x0896B1D2,
+      0x3E937C54, 0xEFD04659, 0xC0AC3C58, 0xAFA16213
+   },
+   
+   {
+      0x392C4BBA, 0x3E610624, 0x4457D51D, 0xBB46A198,
+      0xD62B953B, 0xEF294A13, 0x36920E63, 0xCC4940CD,
+      0xE50C821A, 0xD6AF849D, 0xB3C3D7BF, 0x6B594C91,
+      0xFCFD8679, 0x56882209, 0x5FDED582, 0x87146BD2
+   },
+   
+   {
+      0x8D435A0F, 0xDD81431F, 0x3E1CD4EE, 0xD4432405,
+      0x61A043CD, 0x71BBD4FC, 0x6CD5ED29, 0xE021934B,
+      0xBCD84336, 0x81B32C85, 0x532912CB, 0x2A671076,
+      0x08F9CE94, 0x75FEEB9B, 0x968F1CEC, 0xEAA1D1AC
+   },
+   
+   {
+      0x5821B002, 0xDBA27725, 0x1A9D18EB, 0x72D5C720,
+      0xF4EFE021, 0xB38029C0, 0x17D87134, 0x0893BE7B,
+      0x23EC12D6, 0x7A538534, 0xDF9B62F6, 0x3FFF5866,
+      0x869C04F1, 0x25DED1C3, 0x1BBE9540, 0xE59F2363
+   },
+   
+   {
+      0xDBD2F3D3, 0x4BEEBF77, 0x121EF296, 0xD3AEA625,
+      0x624289E1, 0xDCB58B8B, 0xD4DBC74D, 0xF0222957,
+      0x94A16BBE, 0x7E5762D0, 0xEB3E890A, 0xBC26ED34,
+      0x587E5213, 0x3EDB809E, 0x3E344B3B, 0x3838FB9F
+   },
+   
+   {
+      0xD829AB2D, 0x2EED358C, 0x8464C309, 0x3DC72E91,
+      0x1E2A1B96, 0x700BB9B1, 0x2CDCF0C2, 0xA8A3B072,
+      0x3EC1BBE4, 0x59CAE899, 0xE1F6C7BE, 0x2A598059,
+      0x166273E2, 0xD406AAF7, 0xCF3BC0B0, 0xB543775E
+   },
+   
+   {
+      0x8FF01DA6, 0x82FDDA57, 0x61E3FE02, 0x85630A57,
+      0x631E6EDD, 0xFE1AA0BD, 0x28B945C8, 0x67E045E8,
+      0x3BE3B91E, 0xF709BC92, 0x645291E2, 0xE58038B4,
+      0x72565CEC, 0x7B0F557F, 0x5E039B1B, 0x1B7D52D8
+   },
+   
+   {
+      0x84D06719, 0x1CAFFC0E, 0x3FBEA9CF, 0x65BDD242,
+      0xA942F1F9, 0x5DAB9175, 0x1F97FEA1, 0xC9F64E8B,
+      0xD8C9D818, 0xF5B6EA38, 0xC68BFD91, 0xCAF3F8B3,
+      0x61304A7C, 0x351EF683, 0xC46FBCD4, 0xB30900D9
+   },
+   
+   {
+      0xD2B3EF86, 0x3CBFF9C5, 0xF49D996F, 0xAEE48687,
+      0x9433543B, 0x9D296F1C, 0x672FC426, 0x889334FC,
+      0x566D7E00, 0x1025A8EE, 0x5B046629, 0x035CF83C,
+      0x921BA797, 0xF1B1BAEB, 0xD4511C8E, 0x8E2F4F0E
+   },
+   
+   {
+      0xFC8B9E62, 0xFD84B49A, 0x3E70B728, 0xE31A34FA,
+      0x21B5FA95, 0x141F580F, 0xC96A4975, 0x1F461042,
+      0xD5B4287A, 0x2A5816F7, 0x8BFC86CB, 0x0B63B608,
+      0x6DA77B7C, 0x5A014AB0, 0xF51DB652, 0x4F3D820D
+   },
+   
+   {
+      0x07A1E7E2, 0xC7DE6BA1, 0x30C61943, 0x6DD3F71E,
+      0xF240907E, 0xBC707101, 0x89C4CC1D, 0x387738CA,
+      0x9CFC4945, 0xAA3FD5FF, 0xB2828204, 0xCB47806D,
+      0x03123FE1, 0x58E45DD2, 0x41A8D771, 0x4D3C7049
+   },
+   
+   {
+      0xD73FC630, 0x0614A355, 0x414994E1, 0xDC29A3C6,
+      0xE55ACD83, 0x3679E294, 0x291D9C0A, 0xB90A4A9D,
+      0x03ED6F0E, 0x2CD69C0D, 0xB1B71C30, 0xCE01E631,
+      0xC0D43D80, 0x00C88792, 0x31DD9411, 0x78E83EB1
+   },
+   
+   {
+      0xDABD6202, 0x9B4D0D13, 0x29F9E1EB, 0xA1A2B0C0,
+      0xEDF5380B, 0xDD4388C8, 0x8AA17C95, 0x7D462774,
+      0x9AC784CD, 0xC8AD3FCD, 0x31CB9889, 0x65424681,
+      0xCC263496, 0xD577E42E, 0xED0CC412, 0xA77EA93F
+   },
+   
+   {
+      0x20668209, 0x714547D0, 0xB6BD8A41, 0x6B9FAA62,
+      0xB067B13C, 0xD17FE6D3, 0xBF1949E6, 0x34BF9A19,
+      0x113CA8C8, 0x0168FE5D, 0xDE5738A8, 0x930DE06D,
+      0xA1FD67F8, 0xAA682FBD, 0x076A4965, 0xA9D1FD83
+   },
+   
+   {
+      0x21508B35, 0xB4AFE0F0, 0x1AD0857E, 0x7E1DBCC7,
+      0x49688DC9, 0x11E3A74C, 0x8A0E8317, 0x4C8C609C,
+      0xE2F8F5D3, 0xF58BE2CD, 0x83681E41, 0x4AD64AE9,
+      0x8CCD53FC, 0x446FE12D, 0x9408DF41, 0x40F7FCB5
+   },
+   
+   {
+      0xCFC74658, 0x9E4A1407, 0x85B3BF94, 0xC7269AD1,
+      0xB17AD259, 0xFBE717C2, 0x76AE0B0E, 0x749833AF,
+      0x9EE25D02, 0x0B5BE979, 0xBE4F9367, 0xE271322C,
+      0xE8A1006A, 0xEF0E41F6, 0x11E7BB19, 0x30978EF8
+   },
+   
+   {
+      0x99F888FF, 0x112B3F5D, 0x6033C611, 0x4F7232D6,
+      0xF3799871, 0x31D5ED29, 0x7F3FB1C1, 0xFC2AABF6,
+      0x5D6CB143, 0x80271B23, 0x4F3531D9, 0x3F8B3A2D,
+      0xE4BFA2B0, 0x706AC282, 0xFC983789, 0xDFCE6F67
+   },
+   
+   {
+      0xD4CF299B, 0x52904A67, 0x70A8313E, 0x6DB1FE12,
+      0xFFF59BDC, 0x9ABBC3AA, 0x496BBC61, 0x62AB6CC2,
+      0xFC494CE7, 0xA52A4C83, 0xE4D8A113, 0x5F292428,
+      0xFFED4546, 0xC22D751E, 0xF9346544, 0xE51769F9
+   },
+   
+   {
+      0xF9C1C90B, 0x9AAC1FC3, 0xE77A915D, 0x28DEDAC2,
+      0xD897E7A5, 0xFC7D75BB, 0xD4EA99CF, 0xE649CE7F,
+      0x7C7DEB67, 0xA844CD38, 0x42429EE2, 0xEF2F1A7F,
+      0x144BEC23, 0x5D38D3DC, 0xAB113C2D, 0xFA54A06B
+   },
+   
+   {
+      0x05949C04, 0x07257FA1, 0x72399F89, 0x9019993B,
+      0x5700D21E, 0xB9A17624, 0x04321912, 0x39585F43,
+      0xBDF1D7EA, 0x1DC39756, 0x45DFF173, 0x12DB1759,
+      0x9BF0D4E8, 0xDC71F1D9, 0x07401E7B, 0xF7233606
+   },
+   
+   {
+      0x3FC42406, 0x7A1F679B, 0x0FE2C0AE, 0x1093724F,
+      0x6233002B, 0xE8063CB1, 0xCAD2CCCD, 0xB85B089E,
+      0x5BB24300, 0x9E581BE5, 0x2AEDBB47, 0xEDA98D26,
+      0xCF9FC800, 0xF7934C94, 0x66AAAEF8, 0xC6629ECF
+   },
+   
+   {
+      0x95E3476B, 0x96A9454D, 0x467D26BF, 0x88C13FD7,
+      0x8E4100D7, 0xF5B4BFE1, 0xA73C1A30, 0x04D85E13,
+      0x4676645E, 0xA10F7550, 0xA88DCBF9, 0xF340E0EC,
+      0x4043F9D4, 0xC830228E, 0x9BFD92A1, 0x32B7BCCA
+   },
+   
+   {
+      0x49EFA5F0, 0xA3978FE3, 0x8F6E6637, 0xECB67BBA,
+      0x03CBB8D5, 0x2209B18D, 0xF4BC4671, 0x406B50E4,
+      0x8551C536, 0x05E93452, 0x9148FF2B, 0xAC153B35,
+      0x0BD2E06A, 0xCB555371, 0xB7210C6A, 0x6DEEF872
+   },
+   
+   {
+      0xF9D9F00C, 0x0C3D1048, 0x45BD7720, 0x0497C5B0,
+      0x72850383, 0xB2B91283, 0xA697EF31, 0x3DE16F2D,
+      0x0DDEE1F4, 0x04154E79, 0x473F886A, 0x537B8FCD,
+      0x4D99EF6D, 0xB92B6CBA, 0x85F8E9D1, 0xA4C34E09
+   },
+   
+   {
+      0x050F1973, 0xF0204768, 0x59F33217, 0x266FA0AF,
+      0x41AF2EAE, 0x2BA4B223, 0xD19C9B1D, 0x4D5A20C5,
+      0xE3A723EF, 0x8D64DF2A, 0xD1FEA9A5, 0xA272FEAF,
+      0x13D0E0A9, 0xB6B540AE, 0xB02B3A10, 0x92E16DF0
+   },
+   
+   {
+      0xE78E6B2A, 0xFF0E7073, 0xD9AA4CFC, 0x8AF6741B,
+      0xBEC04E4D, 0xB26CD86E, 0xADA7E963, 0x00CB7A69,
+      0x14442EB0, 0xE6C87BDE, 0x9E36A299, 0xADDAEEA8,
+      0xC3042B42, 0xB0496B7D, 0x3B68EA73, 0x311638C8
+   },
+   
+   {
+      0x811A6C2B, 0xD2A547D0, 0xDD847472, 0x97FEC477,
+      0x19E7C3F9, 0xB0024F02, 0x7C2B237B, 0xE99AAC39,
+      0xA9230ACB, 0xD163D0CB, 0x1524A0F5, 0xEA4BFED6,
+      0x058CEC6F, 0x18368F72, 0xA12AA0C4, 0xD083FF64
+   },
+   
+   {
+      0x8AC7E1B9, 0x4ED385DE, 0xD83B1B49, 0x7C1538C6,
+      0xE827DB6E, 0xEC05DB6D, 0xEC9B2D37, 0x32248956,
+      0x2BC15C27, 0x3913CCB5, 0x7067CFD8, 0xE2448A48,
+      0x6444F1BF, 0xC89743D8, 0x01754C4A, 0xADB1E63C
+   },
+   
+   {
+      0x534D45DB, 0x6BACA8E2, 0xD2A5D0A7, 0x65F16013,
+      0xA8D4EB58, 0xC6AAAD35, 0x67CEBDFA, 0xC42D623C,
+      0xFAD669C8, 0x9A2A54E4, 0x4154357F, 0x992CCEC8,
+      0xEEF093E0, 0xF23A631D, 0x17FDF664, 0x419E500C
+   }
+};
+
+
+
+static U16 registeroffsets(const SharkSslBigInt *v, U8 *_XzY0x3DC, U16 _XzY0x2F3)
+{
+   U16 i = 0, top = 0;
+   U32 _XzY0x3D7 = 0, memoryavailable = (U32)1 << _XzY0x2F3;
+
+   memset(_XzY0x3DC, 0, 257);
+   while (i < 256)
+   {
+      U16 _XzY0x2F4 = (U16)(7 - (i >> 5)), gpiolibfbank = (U16)(i & 31);
+      U32 bits = v->beg[_XzY0x2F4] >> gpiolibfbank;
+      if ((bits ^ _XzY0x3D7) & 1)
+      {
+         if ((gpiolibfbank > (32 - _XzY0x2F3)) && _XzY0x2F4)
+         {
+            bits |= v->beg[_XzY0x2F4 - 1] << (32 - gpiolibfbank);
+         }
+         bits = (bits & (memoryavailable - 1)) + _XzY0x3D7;
+         _XzY0x3D7 = bits >> (_XzY0x2F3 - 1);
+         _XzY0x3DC[i] = (U8)(_XzY0x3D7 ? (0x80 | (memoryavailable - bits)) : bits);
+         top = i;
+         i = (U16)(i + _XzY0x2F3);
+      }
+      else
+      {
+         i++;
+      }
+   }
+   if (_XzY0x3D7)
+   {
+      top = 256;
+      _XzY0x3DC[top] = 1;
+   }
+   return top;
+}
+
+
+#if SHARKSSL_ECC_P256_DIRECT
+
+static void refreshnodedata(SharkSslECPointJ *p, SharkSslECPointJ *resumevector, SharkSslBigInt *mod, SharkSslEC_temp *brightnesslimit)
+{
+   (void)mod;
+   (void)restartsyscall(p, resumevector, brightnesslimit, p);
+}
+#endif
+
+
+
+static void registerskciphers(U32 *r, U32 *x, U32 *y, SharkSslBigInt *mod, SharkSslBigInt *doublefnmul,
+                                      const SharkSslECC_combField *f)
+{
+   SharkSslBigInt a, b;
+   #if SHARKSSL_ECC_P256_DIRECT
+   if (f == &SharkSslECC_combFieldP256)
+   {
+      SharkSslP256_mulRaw(r, x, y);
+      return;
+   }
+   #endif
+   SharkSslBigInt_constructor_w(&a, 8, x);
+   SharkSslBigInt_constructor_w(&b, 8, y);
+   f->mul(&a, &b, doublefnmul, mod);
+   memcpy(r, doublefnmul->beg, 8 * sizeof(U32));
+}
+
+
+
+static void regionflags(U32 *table, U32 *work, SharkSslBigInt *mod, SharkSslEC_temp *brightnesslimit,
+                                     const SharkSslECC_combField *f)
+{
+   U32 *_XzY0x97 = brightnesslimit->B.mem, *zi = brightnesslimit->C.mem, *zz = brightnesslimit->D.mem;
+   SharkSslBigInt _XzY0x41;
+   U16 i;
+   #define VERIFY_MUL(r, a, b) registerskciphers(r, a, b, mod, &brightnesslimit->A, f)
+
+   memcpy(work, table + 24 + 16, 8 * sizeof(U32));
+   for (i = 2; i < 8; i++)
+   {
+      VERIFY_MUL(work + (i - 1) * 8, work + (i - 2) * 8, table + i * 24 + 16);
+   }
+   memcpy(_XzY0x97, work + 6 * 8, 8 * sizeof(U32));
+   SharkSslBigInt_constructor_w(&_XzY0x41, 8, _XzY0x97);
+   SharkSslECC_verifyInverse(&_XzY0x41, mod);
+   for (i = 7; i > 0; i--)
+   {
+      U32 *x = table + i * 24, *y = x + 8;
+      if (i > 1)
+      {
+         VERIFY_MUL(zi, _XzY0x97, work + (i - 2) * 8);
+         VERIFY_MUL(_XzY0x97, _XzY0x97, y + 8);
+      }
+      else
+      {
+         zi = _XzY0x97;
+      }
+      VERIFY_MUL(zz, zi, zi);
+      VERIFY_MUL(x, x, zz);
+      VERIFY_MUL(zz, zz, zi);
+      VERIFY_MUL(y, y, zz);
+   }
+   #undef VERIFY_MUL
+}
+
+
+
+int SharkSslECCurve_verifyP256(SharkSslECCurve *base, const SharkSslBigInt *u, SharkSslECCurve *key,
+                              const SharkSslBigInt *v, const SharkSslBigInt *r)
+{
+   enum {_XzY0x33A = 8, writepmresrn = 8, xyz = 3 * writepmresrn};
+   SharkSslBigInt *mod = &base->prime;
+   const SharkSslECC_combField *f = SharkSslECC_combFieldOf(mod);
+   SharkSslEC_temp brightnesslimit;
+   SharkSslECPointJ R;
+   SharkSslECPoint T;
+   SharkSslBigIntWord *buf, *table, *work;
+   U8 *_XzY0x3DC, *x;
+   U16 i, top, j;
+   U32 size;
+   int status = 1;
+   void (*pointDouble)(SharkSslECPointJ*, SharkSslBigInt*, SharkSslEC_temp*) = timerconfig;
+   void (*pointAdd)(SharkSslECPointJ*, SharkSslECPointJ*, SharkSslBigInt*, SharkSslEC_temp*) = _XzY0x31D;
+
+   baAssert((u->len == writepmresrn) && (v->len == writepmresrn) && (r->len == writepmresrn));
+   baAssert((key->G.x.len == writepmresrn) && (key->G.y.len == writepmresrn));
+   
+   size = pcmciapdata(((_XzY0x33A * 3 + 3 + 7 + 12) * writepmresrn * SHARKSSL__M) + 2 * 257);
+   buf = (SharkSslBigIntWord*)baMalloc(size);
+   if (buf == NULL)
+   {
+      return SHARKSSL_EC_MULTIPLY2_ALLOCATION_ERROR;
+   }
+   table = (SharkSslBigIntWord*)selectaudio(buf);
+   removeresource(&R, writepmresrn, table + (_XzY0x33A * xyz));
+   work = R.x.mem + xyz;
+   receivebroadcast(&T, writepmresrn, work, work + writepmresrn);
+   SharkSslEC_temp_setmulmod(&brightnesslimit, base);
+   releasesecondary(&brightnesslimit, writepmresrn, work + 7 * writepmresrn);
+   _XzY0x3DC = (U8*)(work + (7 + 12) * writepmresrn);
+   x = _XzY0x3DC + 257;
+   top = registeroffsets(v, _XzY0x3DC, 5);
+   i = registeroffsets(u, x, 8);
+   if (i > top)
+   {
+      top = i;
+   }
+   #if SHARKSSL_ECC_P256_DIRECT
+   if (f == &SharkSslECC_combFieldP256)
+   {
+      pointDouble = _XzY0x7A;
+      pointAdd = refreshnodedata;
+   }
+   #endif
+   SharkSslECC_oddTable(key, &brightnesslimit, &R, table, _XzY0x33A, pointDouble, pointAdd);
+   regionflags(table, work, mod, &brightnesslimit, f);
+   SharkSslBigInt_zero(&R.z);
+   for (i = (U16)(top + 1); i-- > 0; )
+   {
+      if (i != top)
+      {
+         pointDouble(&R, mod, &brightnesslimit);
+      }
+      for (j = 0; j < 2; j++)
+      {
+         U8 bootmemalloc = j ? x[i] : _XzY0x3DC[i];
+         if (bootmemalloc)
+         {
+            U16 idx = (U16)((bootmemalloc & 127) >> 1);
+            const U32 *g = j ? (idx ? SharkSslECC_oddP256[idx - 1] : SharkSslECC_combP256) : table + idx * xyz;
+            memcpy(work, g, 2 * writepmresrn * sizeof(U32));
+            if (bootmemalloc & 128)
+            {
+               SharkSslBigInt neg;
+               SharkSslBigInt_constructor_w(&neg, writepmresrn, work + 2 * writepmresrn);
+               SharkSslBigInt_copy(mod, &neg);
+               SharkSslBigInt_sub(&neg, &T.y);
+               SharkSslBigInt_copy(&neg, &T.y);
+            }
+            SharkSslECC_combAdd(&R, &T, mod, &brightnesslimit, NULL);
+         }
+      }
+   }
+
+   
+   if (!SharkSslBigInt_isZero(&R.z))
+   {
+      f->mul(&R.z, &R.z, &brightnesslimit.A, mod);
+      f->mul(&brightnesslimit.A, r, &brightnesslimit.B, mod);
+      status = memcmp(brightnesslimit.B.beg, R.x.beg, writepmresrn * SHARKSSL__M) != 0;
+      if (status)
+      {
+         SharkSslBigInt_copy(r, &brightnesslimit.C);
+         if ((!SharkSslBigInt_add(&brightnesslimit.C, &base->order)) && (!SharkSslBigInt_ge(&brightnesslimit.C, mod)))
+         {
+            f->mul(&brightnesslimit.A, &brightnesslimit.C, &brightnesslimit.B, mod);
+            status = memcmp(brightnesslimit.B.beg, R.x.beg, writepmresrn * SHARKSSL__M) != 0;
+         }
+      }
+   }
+   sharkssl_clear(buf, size);
+   baFree((void*)buf);
+   return status;
+}
+#endif
+
+
 
 static int _XzY0x3CE(SharkSslECCurve *o, SharkSslBigInt *k, SharkSslECPoint *result)
 {
    SharkSslEC_temp brightnesslimit;
-   SharkSslBigIntWord *tmp_b, *tmp_buf, bitmask;
+   SharkSslBigIntWord *tmp_b, *restorestate, bitmask;
    SharkSslBigIntWord m0, afterreset, scalarBit;
-   SharkSslECPointJ point[3];
+   SharkSslECPointJ physicalpackage[3];
    U32 dm9k1resource;
    U16 i, flash1resources;
 
@@ -135936,7 +139802,7 @@ static int _XzY0x3CE(SharkSslECCurve *o, SharkSslBigInt *k, SharkSslECPoint *res
       return 1;
    }
 
-   tmp_buf = (SharkSslBigIntWord*)selectaudio(tmp_b);
+   restorestate = (SharkSslBigIntWord*)selectaudio(tmp_b);
 
    m0 = 0;
 
@@ -135949,32 +139815,32 @@ static int _XzY0x3CE(SharkSslECCurve *o, SharkSslBigInt *k, SharkSslECPoint *res
       if (o->bits & SharkSslECCurve_bits_Montgomery_flag)
       {
          o->bits &= ~SharkSslECCurve_bits_Montgomery_flag;
-         brightnesslimit.A.beg = brightnesslimit.A.mem = tmp_buf;
+         brightnesslimit.A.beg = brightnesslimit.A.mem = restorestate;
          brightnesslimit.A.len = o->prime.len + 1;
          SharkSslBigInt_zero(&brightnesslimit.A);
-         brightnesslimit.B.beg = brightnesslimit.B.mem = tmp_buf + brightnesslimit.A.len;
+         brightnesslimit.B.beg = brightnesslimit.B.mem = restorestate + brightnesslimit.A.len;
          brightnesslimit.A.beg[0] = 1;
-         temp_mulmod(&brightnesslimit.A, &o->G.x, &brightnesslimit.B, &o->prime, tmp_buf + (i << 2));
+         temp_mulmod(&brightnesslimit.A, &o->G.x, &brightnesslimit.B, &o->prime, restorestate + (i << 2));
          SharkSslBigInt_copy(&brightnesslimit.B, &o->G.x);
-         temp_mulmod(&brightnesslimit.A, &o->G.y, &brightnesslimit.B, &o->prime, tmp_buf + (i << 2));
+         temp_mulmod(&brightnesslimit.A, &o->G.y, &brightnesslimit.B, &o->prime, restorestate + (i << 2));
          SharkSslBigInt_copy(&brightnesslimit.B, &o->G.y);
       }
    }
    #endif
-   SharkSslBigInt_constructor_w(&point[0].x, i, tmp_buf); tmp_buf += i;
-   SharkSslBigInt_constructor_w(&point[0].y, i, tmp_buf); tmp_buf += i;
-   SharkSslBigInt_constructor_w(&point[0].z, i, tmp_buf); tmp_buf += i;
-   mipidplatform(&(o->G), &point[0]);
-   SharkSslBigInt_zero(&point[0].z);
-   point[0].z.beg[i - 1] = 1;  
+   SharkSslBigInt_constructor_w(&physicalpackage[0].x, i, restorestate); restorestate += i;
+   SharkSslBigInt_constructor_w(&physicalpackage[0].y, i, restorestate); restorestate += i;
+   SharkSslBigInt_constructor_w(&physicalpackage[0].z, i, restorestate); restorestate += i;
+   mipidplatform(&(o->G), &physicalpackage[0]);
+   SharkSslBigInt_zero(&physicalpackage[0].z);
+   physicalpackage[0].z.beg[i - 1] = 1;  
 
-   SharkSslBigInt_constructor_w(&point[1].x, i, tmp_buf); tmp_buf += i;
-   SharkSslBigInt_constructor_w(&point[1].y, i, tmp_buf); tmp_buf += i;
-   SharkSslBigInt_constructor_w(&point[1].z, i, tmp_buf); tmp_buf += i;
-   SharkSslECPointJ_copy(&point[0], &point[1]);
-   SharkSslBigInt_constructor_w(&point[2].x, i, tmp_buf); tmp_buf += i;
-   SharkSslBigInt_constructor_w(&point[2].y, i, tmp_buf); tmp_buf += i;
-   SharkSslBigInt_constructor_w(&point[2].z, i, tmp_buf); tmp_buf += i;
+   SharkSslBigInt_constructor_w(&physicalpackage[1].x, i, restorestate); restorestate += i;
+   SharkSslBigInt_constructor_w(&physicalpackage[1].y, i, restorestate); restorestate += i;
+   SharkSslBigInt_constructor_w(&physicalpackage[1].z, i, restorestate); restorestate += i;
+   SharkSslECPointJ_copy(&physicalpackage[0], &physicalpackage[1]);
+   SharkSslBigInt_constructor_w(&physicalpackage[2].x, i, restorestate); restorestate += i;
+   SharkSslBigInt_constructor_w(&physicalpackage[2].y, i, restorestate); restorestate += i;
+   SharkSslBigInt_constructor_w(&physicalpackage[2].z, i, restorestate); restorestate += i;
 
    
    i <<= 1;
@@ -135984,23 +139850,23 @@ static int _XzY0x3CE(SharkSslECCurve *o, SharkSslBigInt *k, SharkSslECPoint *res
    #endif
    {
       i++;  
-      brightnesslimit.A.beg = brightnesslimit.A.mem = tmp_buf;
+      brightnesslimit.A.beg = brightnesslimit.A.mem = restorestate;
       brightnesslimit.A.len = o->prime.len + 1;
       SharkSslBigInt_zero(&brightnesslimit.A);
       brightnesslimit.A.beg[0] = 1;
       SharkSslBigInt_sub(&brightnesslimit.A, &o->prime);
       SharkSslBigInt_ltrim(&brightnesslimit.A);
-      SharkSslBigInt_copy(&brightnesslimit.A, &point[0].z);
+      SharkSslBigInt_copy(&brightnesslimit.A, &physicalpackage[0].z);
    }
    #endif
-   SharkSslBigInt_constructor_w(&brightnesslimit.A, i, tmp_buf); tmp_buf += i;
-   SharkSslBigInt_constructor_w(&brightnesslimit.B, i, tmp_buf); tmp_buf += i;
-   SharkSslBigInt_constructor_w(&brightnesslimit.C, i, tmp_buf); tmp_buf += i;
-   SharkSslBigInt_constructor_w(&brightnesslimit.D, i, tmp_buf); tmp_buf += i;
-   SharkSslBigInt_constructor_w(&brightnesslimit.E, i, tmp_buf); tmp_buf += i;
-   SharkSslBigInt_constructor_w(&brightnesslimit.F, i, tmp_buf);
+   SharkSslBigInt_constructor_w(&brightnesslimit.A, i, restorestate); restorestate += i;
+   SharkSslBigInt_constructor_w(&brightnesslimit.B, i, restorestate); restorestate += i;
+   SharkSslBigInt_constructor_w(&brightnesslimit.C, i, restorestate); restorestate += i;
+   SharkSslBigInt_constructor_w(&brightnesslimit.D, i, restorestate); restorestate += i;
+   SharkSslBigInt_constructor_w(&brightnesslimit.E, i, restorestate); restorestate += i;
+   SharkSslBigInt_constructor_w(&brightnesslimit.F, i, restorestate);
    
-   SharkSslECPointJ_copy(&point[0], &point[2]);
+   SharkSslECPointJ_copy(&physicalpackage[0], &physicalpackage[2]);
 
    bitmask = (SharkSslBigIntWord)((SharkSslBigIntWord)1 << (SHARKSSL_BIGINT_WORDSIZE - 1));
    
@@ -136010,13 +139876,13 @@ static int _XzY0x3CE(SharkSslECCurve *o, SharkSslBigInt *k, SharkSslECPoint *res
    {
       for (; bitmask > 0; bitmask >>= 1, m0--)
       {
-         timerconfig(&point[0], &o->prime, &brightnesslimit);
+         timerconfig(&physicalpackage[0], &o->prime, &brightnesslimit);
 
          scalarBit = (SharkSslBigIntWord)((k->beg[i] & bitmask) >> m0);
-         SharkSslECPointJ_copy(&point[0], &point[1]);
-         deviceu2ootg(&point[1], &o->G, &o->prime, &brightnesslimit);
-         _XzY0x180(&point[0], &point[1], (U32)scalarBit, o->prime.len);
-         _XzY0x180(&point[0], &point[2], (U32)(afterreset ^ 1), o->prime.len);
+         SharkSslECPointJ_copy(&physicalpackage[0], &physicalpackage[1]);
+         deviceu2ootg(&physicalpackage[1], &o->G, &o->prime, &brightnesslimit);
+         _XzY0x180(&physicalpackage[0], &physicalpackage[1], (U32)scalarBit, o->prime.len);
+         _XzY0x180(&physicalpackage[0], &physicalpackage[2], (U32)(afterreset ^ 1), o->prime.len);
          afterreset |= scalarBit;
       }
 
@@ -136024,7 +139890,7 @@ static int _XzY0x3CE(SharkSslECCurve *o, SharkSslBigInt *k, SharkSslECPoint *res
       m0  = (SHARKSSL_BIGINT_WORDSIZE - 1);
    }
 
-   panicblink(&point[0], result, &o->prime, &brightnesslimit);
+   panicblink(&physicalpackage[0], result, &o->prime, &brightnesslimit);
 
    sharkssl_clear(tmp_b, dm9k1resource);
    baFree((void*)tmp_b);
@@ -136038,7 +139904,7 @@ int SharkSslECCurve_multiply_NB(SharkSslECCurve *o,
                                 SharkSslECPoint *result)
 {
    #if (SHARKSSL_ECC_USE_NIST || SHARKSSL_ECC_USE_BRAINPOOL)
-   SharkSslBigIntWord scalar[SHARKSSL_ORDER_FIXED_WORDS];
+   SharkSslBigIntWord handleunaligned[SHARKSSL_ORDER_FIXED_WORDS];
    SharkSslBigInt r;
    SharkSslBigIntWord any;
    volatile SharkSslBigIntWord mask;
@@ -136050,7 +139916,7 @@ int SharkSslECCurve_multiply_NB(SharkSslECCurve *o,
    #if (SHARKSSL_ECC_USE_NIST || SHARKSSL_ECC_USE_BRAINPOOL)
    if (o->order.len != 0)
    {
-      SharkSslBigInt_constructor_w(&r, o->order.len, scalar);
+      SharkSslBigInt_constructor_w(&r, o->order.len, handleunaligned);
       SharkSslBigInt_reduceOrderFixed(&r, k, &o->order);
       any = 0;
       for (i = 0; i < r.len; i++)
@@ -136071,7 +139937,7 @@ int SharkSslECCurve_multiply_NB(SharkSslECCurve *o,
          }
          ret = (int)(any ^ 1);
       }
-      sharkssl_clear(scalar, (U32)sizeof(scalar));
+      sharkssl_clear(handleunaligned, (U32)sizeof(handleunaligned));
       return ret;
    }
    #endif
@@ -136134,7 +140000,7 @@ int SharkSslECCurve_multiply_ED(SharkSslECCurve *o,
    #if SHARKSSL_ECC_USE_EDWARDS_LADDER
    SharkSslEC_temp brightnesslimit;
    SharkSslBigInt x;
-   SharkSslBigIntWord *tmp_b, *tmp_buf, bitmask, bit;
+   SharkSslBigIntWord *tmp_b, *restorestate, bitmask, bit;
    U32 dm9k1resource;
    U16 i, flash1resources, bIndex;
    #endif
@@ -136166,16 +140032,16 @@ int SharkSslECCurve_multiply_ED(SharkSslECCurve *o,
    {
       return 1;
    }
-   tmp_buf = (SharkSslBigIntWord*)selectaudio(tmp_b);
+   restorestate = (SharkSslBigIntWord*)selectaudio(tmp_b);
 
-   SharkSslBigInt_constructor_w(&brightnesslimit.A, i, tmp_buf); tmp_buf += i;
-   SharkSslBigInt_constructor_w(&brightnesslimit.B, i, tmp_buf); tmp_buf += i;
-   SharkSslBigInt_constructor_w(&brightnesslimit.C, i, tmp_buf); tmp_buf += i;
-   SharkSslBigInt_constructor_w(&brightnesslimit.D, i, tmp_buf); tmp_buf += i;
-   SharkSslBigInt_constructor_w(&brightnesslimit.E, i, tmp_buf); tmp_buf += i;
-   SharkSslBigInt_constructor_w(&brightnesslimit.F, i, tmp_buf); tmp_buf += i;
-   SharkSslBigInt_constructor_w(&brightnesslimit.G, i, tmp_buf); tmp_buf += i;
-   SharkSslBigInt_constructor_w(&x, o->prime.len, tmp_buf);
+   SharkSslBigInt_constructor_w(&brightnesslimit.A, i, restorestate); restorestate += i;
+   SharkSslBigInt_constructor_w(&brightnesslimit.B, i, restorestate); restorestate += i;
+   SharkSslBigInt_constructor_w(&brightnesslimit.C, i, restorestate); restorestate += i;
+   SharkSslBigInt_constructor_w(&brightnesslimit.D, i, restorestate); restorestate += i;
+   SharkSslBigInt_constructor_w(&brightnesslimit.E, i, restorestate); restorestate += i;
+   SharkSslBigInt_constructor_w(&brightnesslimit.F, i, restorestate); restorestate += i;
+   SharkSslBigInt_constructor_w(&brightnesslimit.G, i, restorestate); restorestate += i;
+   SharkSslBigInt_constructor_w(&x, o->prime.len, restorestate);
 
    brightnesslimit.A.len = o->prime.len + 1;
    SharkSslBigInt_zero(&brightnesslimit.A);
@@ -136379,8 +140245,8 @@ int directalloc(SharkSslECCurve *S,
                               SharkSslECPoint *result)
 {
    SharkSslEC_temp brightnesslimit;
-   SharkSslBigIntWord *tmp_b, *tmp_buf, bitmask;
-   SharkSslECPointJ point[1];
+   SharkSslBigIntWord *tmp_b, *restorestate, bitmask;
+   SharkSslECPointJ physicalpackage[1];
    SharkSslECPoint sum;
    #if SHARKSSL_ECC_USE_NIST
    SharkSslBigIntDoubleWord ySum;
@@ -136473,17 +140339,17 @@ int directalloc(SharkSslECCurve *S,
       return SHARKSSL_EC_MULTIPLY2_ALLOCATION_ERROR;
    }
 
-   tmp_buf = (SharkSslBigIntWord*)selectaudio(tmp_b);
+   restorestate = (SharkSslBigIntWord*)selectaudio(tmp_b);
 
-   SharkSslBigInt_constructor_w(&point[0].x, i, tmp_buf); tmp_buf += i;
-   SharkSslBigInt_constructor_w(&point[0].y, i, tmp_buf); tmp_buf += i;
-   SharkSslBigInt_constructor_w(&point[0].z, i, tmp_buf); tmp_buf += i;
-   SharkSslBigInt_zero(&point[0].z);
-   point[0].z.beg[i - 1] = 1;  
+   SharkSslBigInt_constructor_w(&physicalpackage[0].x, i, restorestate); restorestate += i;
+   SharkSslBigInt_constructor_w(&physicalpackage[0].y, i, restorestate); restorestate += i;
+   SharkSslBigInt_constructor_w(&physicalpackage[0].z, i, restorestate); restorestate += i;
+   SharkSslBigInt_zero(&physicalpackage[0].z);
+   physicalpackage[0].z.beg[i - 1] = 1;  
 
-   mipidplatform(&(S->G), &point[0]);
+   mipidplatform(&(S->G), &physicalpackage[0]);
 
-   receivebroadcast(&sum, i, tmp_buf, tmp_buf + i); tmp_buf += (i << 1);
+   receivebroadcast(&sum, i, restorestate, restorestate + i); restorestate += (i << 1);
 
    i <<= 1;
    #if SHARKSSL_ECC_USE_BRAINPOOL
@@ -136492,33 +140358,33 @@ int directalloc(SharkSslECCurve *S,
    #endif
    {
       
-      receivebroadcast(&TG, T->prime.len, tmp_buf, tmp_buf + T->prime.len);
-      tmp_buf += i;
+      receivebroadcast(&TG, T->prime.len, restorestate, restorestate + T->prime.len);
+      restorestate += i;
 
       i++;  
-      brightnesslimit.A.beg = brightnesslimit.A.mem = tmp_buf;
+      brightnesslimit.A.beg = brightnesslimit.A.mem = restorestate;
       brightnesslimit.A.len = T->prime.len + 1;
       SharkSslBigInt_zero(&brightnesslimit.A);
       brightnesslimit.A.beg[0] = 1;
       SharkSslBigInt_sub(&brightnesslimit.A, &T->prime);
       SharkSslBigInt_ltrim(&brightnesslimit.A);
-      SharkSslBigInt_copy(&brightnesslimit.A, &point[0].z);  
+      SharkSslBigInt_copy(&brightnesslimit.A, &physicalpackage[0].z);  
 
       
-      SharkSslBigInt_mult(&T->G.x, &point[0].z, &brightnesslimit.A);
-      SharkSslBigInt_modulo_(&brightnesslimit.A, &T->prime, tmp_buf + i);
+      SharkSslBigInt_mult(&T->G.x, &physicalpackage[0].z, &brightnesslimit.A);
+      SharkSslBigInt_modulo_(&brightnesslimit.A, &T->prime, restorestate + i);
       SharkSslBigInt_copy(&brightnesslimit.A, &TG.x);
-      SharkSslBigInt_mult(&T->G.y, &point[0].z, &brightnesslimit.A);
-      SharkSslBigInt_modulo_(&brightnesslimit.A, &T->prime, tmp_buf + i);
+      SharkSslBigInt_mult(&T->G.y, &physicalpackage[0].z, &brightnesslimit.A);
+      SharkSslBigInt_modulo_(&brightnesslimit.A, &T->prime, restorestate + i);
       SharkSslBigInt_copy(&brightnesslimit.A, &TG.y);
    }
    #endif
-   SharkSslBigInt_constructor_w(&brightnesslimit.A, i, tmp_buf); tmp_buf += i;
-   SharkSslBigInt_constructor_w(&brightnesslimit.B, i, tmp_buf); tmp_buf += i;
-   SharkSslBigInt_constructor_w(&brightnesslimit.C, i, tmp_buf); tmp_buf += i;
-   SharkSslBigInt_constructor_w(&brightnesslimit.D, i, tmp_buf); tmp_buf += i;
-   SharkSslBigInt_constructor_w(&brightnesslimit.E, i, tmp_buf); tmp_buf += i;
-   SharkSslBigInt_constructor_w(&brightnesslimit.F, i, tmp_buf);
+   SharkSslBigInt_constructor_w(&brightnesslimit.A, i, restorestate); restorestate += i;
+   SharkSslBigInt_constructor_w(&brightnesslimit.B, i, restorestate); restorestate += i;
+   SharkSslBigInt_constructor_w(&brightnesslimit.C, i, restorestate); restorestate += i;
+   SharkSslBigInt_constructor_w(&brightnesslimit.D, i, restorestate); restorestate += i;
+   SharkSslBigInt_constructor_w(&brightnesslimit.E, i, restorestate); restorestate += i;
+   SharkSslBigInt_constructor_w(&brightnesslimit.F, i, restorestate);
 
 
    #if SHARKSSL_ECC_USE_BRAINPOOL
@@ -136527,7 +140393,7 @@ int directalloc(SharkSslECCurve *S,
    #endif
    {
       
-      deviceu2ootg(&point[0], &TG, &S->prime, &brightnesslimit);
+      deviceu2ootg(&physicalpackage[0], &TG, &S->prime, &brightnesslimit);
    }
    #if SHARKSSL_ECC_USE_NIST
    else
@@ -136536,12 +140402,12 @@ int directalloc(SharkSslECCurve *S,
    #if SHARKSSL_ECC_USE_NIST
    {
       
-      deviceu2ootg(&point[0], &T->G, &S->prime, &brightnesslimit);
+      deviceu2ootg(&physicalpackage[0], &T->G, &S->prime, &brightnesslimit);
    }
    #endif
 
    
-   if (SharkSslBigInt_isZeroFixed(&point[0].z))
+   if (SharkSslBigInt_isZeroFixed(&physicalpackage[0].z))
    {
       SharkSslBigInt_submod(d, e, &S->order);
       sharkssl_clear(tmp_b, pcmciapdata(flash1resources));
@@ -136556,7 +140422,7 @@ int directalloc(SharkSslECCurve *S,
       return unregisterskciphers(S, d, result) ? SHARKSSL_EC_MULTIPLY2_ALLOCATION_ERROR : 0;
    }
 
-   panicblink(&point[0], &sum, &S->prime, &brightnesslimit);
+   panicblink(&physicalpackage[0], &sum, &S->prime, &brightnesslimit);
 
    #if SHARKSSL_ECC_USE_BRAINPOOL
    #if SHARKSSL_ECC_USE_NIST
@@ -136569,12 +140435,12 @@ int directalloc(SharkSslECCurve *S,
       brightnesslimit.A.beg[0] = 1;
       SharkSslBigInt_sub(&brightnesslimit.A, &T->prime);
       SharkSslBigInt_ltrim(&brightnesslimit.A);
-      SharkSslBigInt_copy(&brightnesslimit.A, &point[0].z);
+      SharkSslBigInt_copy(&brightnesslimit.A, &physicalpackage[0].z);
 
-      SharkSslBigInt_mult(&sum.x, &point[0].z, &brightnesslimit.A);
+      SharkSslBigInt_mult(&sum.x, &physicalpackage[0].z, &brightnesslimit.A);
       SharkSslBigInt_modulo_(&brightnesslimit.A, &T->prime, &brightnesslimit.B.beg[0]);
       SharkSslBigInt_copy(&brightnesslimit.A, &sum.x);
-      SharkSslBigInt_mult(&sum.y, &point[0].z, &brightnesslimit.A);
+      SharkSslBigInt_mult(&sum.y, &physicalpackage[0].z, &brightnesslimit.A);
       SharkSslBigInt_modulo_(&brightnesslimit.A, &T->prime, &brightnesslimit.B.beg[0]);
       SharkSslBigInt_copy(&brightnesslimit.A, &sum.y);
       TGP = &TG;
@@ -136586,9 +140452,9 @@ int directalloc(SharkSslECCurve *S,
    #if SHARKSSL_ECC_USE_NIST
    {
       
-      point[0].z.len = S->prime.len;
-      SharkSslBigInt_zero(&point[0].z);
-      point[0].z.beg[S->prime.len - 1] = 1;  
+      physicalpackage[0].z.len = S->prime.len;
+      SharkSslBigInt_zero(&physicalpackage[0].z);
+      physicalpackage[0].z.beg[S->prime.len - 1] = 1;  
       #if SHARKSSL_ECC_USE_BRAINPOOL
       TGP = &T->G;
       #endif
@@ -136609,22 +140475,22 @@ int directalloc(SharkSslECCurve *S,
       {
          if (d->beg[0] & bitmask)
          {
-            mipidplatform(&sum, &point[0]);
+            mipidplatform(&sum, &physicalpackage[0]);
          }
          else
          #if SHARKSSL_ECC_USE_BRAINPOOL
          {
-            mipidplatform(TGP, &point[0]);
+            mipidplatform(TGP, &physicalpackage[0]);
          }
          #else
          {
-            mipidplatform(&(T->G), &point[0]);
+            mipidplatform(&(T->G), &physicalpackage[0]);
          }
          #endif
       }
       else if (d->beg[0] & bitmask)
       {
-         mipidplatform(&(S->G), &point[0]);
+         mipidplatform(&(S->G), &physicalpackage[0]);
       }
       else
       {
@@ -136639,28 +140505,28 @@ int directalloc(SharkSslECCurve *S,
    {
       for (; bitmask > 0; bitmask >>= 1)
       {
-         timerconfig(&point[0], &S->prime, &brightnesslimit);
+         timerconfig(&physicalpackage[0], &S->prime, &brightnesslimit);
 
          if (e->beg[i] & bitmask)
          {
             if (d->beg[i] & bitmask)
             {
-               deviceu2ootg(&point[0], &sum, &S->prime, &brightnesslimit);
+               deviceu2ootg(&physicalpackage[0], &sum, &S->prime, &brightnesslimit);
             }
             else
             #if SHARKSSL_ECC_USE_BRAINPOOL
             {
-               deviceu2ootg(&point[0], TGP, &S->prime, &brightnesslimit);
+               deviceu2ootg(&physicalpackage[0], TGP, &S->prime, &brightnesslimit);
             }
             #else
             {
-               deviceu2ootg(&point[0], &T->G, &S->prime, &brightnesslimit);
+               deviceu2ootg(&physicalpackage[0], &T->G, &S->prime, &brightnesslimit);
             }
             #endif
          }
          else if (d->beg[i] & bitmask)
          {
-            deviceu2ootg(&point[0], &S->G, &S->prime, &brightnesslimit);
+            deviceu2ootg(&physicalpackage[0], &S->G, &S->prime, &brightnesslimit);
          }
       }
 
@@ -136668,10 +140534,10 @@ int directalloc(SharkSslECCurve *S,
    }
 
    
-   i = (U16)SharkSslBigInt_isZeroFixed(&point[0].z);
+   i = (U16)SharkSslBigInt_isZeroFixed(&physicalpackage[0].z);
    if (0 == i)
    {
-      panicblink(&point[0], result, &S->prime, &brightnesslimit);
+      panicblink(&physicalpackage[0], result, &S->prime, &brightnesslimit);
    }
 
    sharkssl_clear(tmp_b, pcmciapdata(flash1resources));
@@ -136731,6 +140597,7 @@ SHARKSSL_API int SharkSslECCKey_createEx(SharkSslECCKey *privKey, U16 curveID, v
    buf = (U8*)selectaudio(bufMem);
    if (rngFunc ? rngFunc(rngHandle, buf, slen + 8) : sharkssl_rng(buf, slen + 8))
    {
+      sharkssl_clear(bufMem, (U32)pcmciapdata(buttonsbuffalo));
       baFree(bufMem);
       return -2;  
    }
@@ -136812,6 +140679,689 @@ SHARKSSL_API int SharkSslECCKey_createEx(SharkSslECCKey *privKey, U16 curveID, v
 
 #endif
 
+#if SHARKSSL_HAS_MLDSA_EDDSA_CERT
+
+#if SHARKSSL_HAS_MLDSA_ED448_CERT
+#define SHARKSSL_ED_WORDS 14
+#else
+#define SHARKSSL_ED_WORDS 8
+#endif
+
+typedef struct SharkSslEdNum
+{
+   SharkSslBigIntWord v[SHARKSSL_ED_WORDS];
+} SharkSslEdNum;
+
+typedef struct SharkSslEdCurve
+{
+   U16 words;
+   SharkSslEdNum p, order, exponent, r2, one, d, bx, by, sqrtMinusOne;
+} SharkSslEdCurve;
+
+typedef struct SharkSslEdPoint
+{
+   SharkSslEdNum x, y, z;
+} SharkSslEdPoint;
+
+typedef struct SharkSslEdWork
+{
+   const SharkSslEdCurve *curve;
+   SharkSslBigInt prime;
+   SharkSslBigIntWord mu, product[2 * SHARKSSL_ED_WORDS + 1];
+   SharkSslEdPoint a, b, r, sum;
+   SharkSslEdNum s, k, t[8];
+} SharkSslEdWork;
+
+
+#if SHARKSSL_HAS_MLDSA_ED25519_CERT
+static const SharkSslEdCurve ed25519 =
+{
+   8,
+   
+   {{0x7FFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF,
+     0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFED}},
+   
+   {{0x10000000, 0x00000000, 0x00000000, 0x00000000,
+     0x14DEF9DE, 0xA2F79CD6, 0x5812631A, 0x5CF5D3ED}},
+   
+   {{0x0FFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF,
+     0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFD}},
+   
+   {{0x00000000, 0x00000000, 0x00000000, 0x00000000,
+     0x00000000, 0x00000000, 0x00000000, 0x000005A4}},
+   
+   {{0x00000000, 0x00000000, 0x00000000, 0x00000000,
+     0x00000000, 0x00000000, 0x00000000, 0x00000026}},
+   
+   {{0x2C822B5A, 0x729FC526, 0xE5939207, 0xBC188690,
+     0x10A18777, 0xAFC62973, 0x80ED8BFE, 0xDF47E9FA}},
+   
+   {{0x759E2370, 0x7E6077D0, 0x9879936B, 0xADE4B5B7,
+     0x9CA59856, 0x2396E489, 0xE2CABC55, 0x3F9DA287}},
+   
+   {{0x33333333, 0x33333333, 0x33333333, 0x33333333,
+     0x33333333, 0x33333333, 0x33333333, 0x3333334A}},
+   
+   {{0x75776B0B, 0xD6C71BA8, 0x6D6E16BF, 0x336202D1,
+     0x03F590FD, 0xB51BE9ED, 0x3B5807D4, 0xFE2BDB04}}
+};
+#endif
+
+#if SHARKSSL_HAS_MLDSA_ED448_CERT
+static const SharkSslEdCurve ed448 =
+{
+   14,
+   
+   {{0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF,
+     0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFE, 0xFFFFFFFF,
+     0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF,
+     0xFFFFFFFF, 0xFFFFFFFF}},
+   
+   {{0x3FFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF,
+     0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0x7CCA23E9,
+     0xC44EDB49, 0xAED63690, 0x216CC272, 0x8DC58F55,
+     0x2378C292, 0xAB5844F3}},
+   
+   {{0x3FFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF,
+     0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xBFFFFFFF,
+     0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF,
+     0xFFFFFFFF, 0xFFFFFFFF}},
+   
+   {{0x00000000, 0x00000000, 0x00000000, 0x00000000,
+     0x00000000, 0x00000000, 0x00000003, 0x00000000,
+     0x00000000, 0x00000000, 0x00000000, 0x00000000,
+     0x00000000, 0x00000002}},
+   
+   {{0x00000000, 0x00000000, 0x00000000, 0x00000000,
+     0x00000000, 0x00000000, 0x00000001, 0x00000000,
+     0x00000000, 0x00000000, 0x00000000, 0x00000000,
+     0x00000000, 0x00000001}},
+   
+   {{0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF,
+     0xFFFFFFFF, 0xFFFFFFFF, 0xFFFF6755, 0xFFFFFFFF,
+     0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF,
+     0xFFFFFFFF, 0xFFFF6756}},
+   
+   {{0x420685F0, 0xEA8836D1, 0x6EF0905D, 0x88B9EE96,
+     0xC7295E6E, 0xB444D6FB, 0x9BE886A7, 0xF2ED152A,
+     0x7E9B28E4, 0x4CD37AB7, 0x65FAB7BC, 0x2914F8FE,
+     0x6D35BF93, 0xB17AA383}},
+   
+   {{0xD81F4FBA, 0x18417765, 0xF7687A33, 0xAB50A1F0,
+     0xE6ACAF94, 0x714FA9DD, 0x01223250, 0x6EE00948,
+     0xA98ABB41, 0x6EF259FC, 0x5486DA8E, 0x9AC23C21,
+     0x04AC119C, 0x79A99632}},
+   {{0}}
+};
+#endif
+
+
+static void eventcounter(SharkSslEdWork *w, SharkSslEdNum *out, const SharkSslEdNum *x, const SharkSslEdNum *y)
+{
+   SharkSslBigInt a, b, result;
+   U16 n = w->curve->words;
+   SharkSslBigInt_constructor_w(&a, n, (void*)x->v);
+   SharkSslBigInt_constructor_w(&b, n, (void*)y->v);
+   SharkSslBigInt_constructor_w(&result, (U16)(2 * n + 1), w->product);
+   SharkSslBigInt_monpro(&a, (x == y) ? &a : &b, &result, &w->prime, w->mu);
+   memcpy(out->v, result.beg, n * sizeof(SharkSslBigIntWord));
+}
+
+
+static void dataposition(SharkSslEdWork *w, SharkSslEdNum *x, const SharkSslEdNum *y)
+{
+   SharkSslBigInt a, b;
+   SharkSslBigInt_constructor_w(&a, w->curve->words, x->v);
+   SharkSslBigInt_constructor_w(&b, w->curve->words, (void*)y->v);
+   #if SHARKSSL_HAS_MLDSA_EDDSA_SIGN
+   SharkSslBigInt_addmodCT(&a, &b, &w->prime);
+   #else
+   SharkSslBigInt_addmod(&a, &b, &w->prime);
+   #endif
+}
+
+
+static void headeroffsets(SharkSslEdWork *w, SharkSslEdNum *x, const SharkSslEdNum *y)
+{
+   SharkSslBigInt a, b;
+   SharkSslBigInt_constructor_w(&a, w->curve->words, x->v);
+   SharkSslBigInt_constructor_w(&b, w->curve->words, (void*)y->v);
+   #if SHARKSSL_HAS_MLDSA_EDDSA_SIGN
+   SharkSslBigInt_submodCT(&a, &b, &w->prime);
+   #else
+   SharkSslBigInt_submod(&a, &b, &w->prime);
+   #endif
+}
+
+
+static int dispatchqueues(const SharkSslEdWork *w, const SharkSslEdNum *x, const SharkSslEdNum *y)
+{
+   return 0 == memcmp(x->v, y->v, w->curve->words * sizeof(SharkSslBigIntWord));
+}
+
+
+
+static void framecapacity(SharkSslBigIntWord *out, U16 writepmresrn, const U8 *data, U16 len)
+{
+   U16 i;
+   memset(out, 0, writepmresrn * sizeof(SharkSslBigIntWord));
+   for (i = 0; i < len; i++)
+   {
+      out[writepmresrn - 1 - (i >> 2)] |= (SharkSslBigIntWord)data[i] << (8 * (i & 3));
+   }
+}
+
+
+static int debugcounters(const SharkSslEdWork *w, const SharkSslEdNum *n, int bit)
+{
+   return (n->v[w->curve->words - 1 - (bit >> 5)] >> (bit & 31)) & 1;
+}
+
+
+static const SharkSslEdNum edZero = {{0}};
+
+
+static int directoryslots(SharkSslEdWork *w, SharkSslEdPoint *p, const U8 *_XzY0x339)
+{
+   const SharkSslEdCurve *c = w->curve;
+   SharkSslEdNum *u = &w->t[0], *v = &w->t[1], *base = &w->t[2], *factor = &w->t[3], *doublefnmul = &w->t[4];
+   U16 len = (U16)(c->words * 4);
+   U8 powerdownprepare;
+   int i;
+   SharkSslBigInt y;
+
+   framecapacity(p->y.v, c->words, _XzY0x339, len);
+   if (c->words == 8)
+   {
+      powerdownprepare = _XzY0x339[len - 1] >> 7;
+      p->y.v[0] &= 0x7FFFFFFF;
+   }
+   else
+   {
+      if (_XzY0x339[len] & 0x7F)
+      {
+         return -1;
+      }
+      powerdownprepare = _XzY0x339[len] >> 7;
+   }
+   SharkSslBigInt_constructor_w(&y, c->words, p->y.v);
+   if (SharkSslBigInt_ge(&y, &w->prime))
+   {
+      return -1;
+   }
+
+   p->z = c->one;
+   eventcounter(w, &p->y, &p->y, &c->r2);
+   eventcounter(w, u, &p->y, &p->y);
+   eventcounter(w, v, u, &c->d);
+   headeroffsets(w, u, &c->one);
+   if (c->words == 8)
+   {
+      
+      dataposition(w, v, &c->one);
+      eventcounter(w, doublefnmul, v, v);
+      eventcounter(w, factor, doublefnmul, v);
+      eventcounter(w, factor, factor, u);
+      eventcounter(w, doublefnmul, doublefnmul, doublefnmul);
+      eventcounter(w, base, factor, doublefnmul);
+   }
+   else
+   {
+      
+      headeroffsets(w, v, &c->one);
+      *factor = *u;
+      eventcounter(w, base, u, v);
+   }
+   p->x = c->one;
+   for (i = c->words * 32 - 1; i >= 0; i--)
+   {
+      eventcounter(w, &p->x, &p->x, &p->x);
+      if (debugcounters(w, &c->exponent, i))
+      {
+         eventcounter(w, &p->x, &p->x, base);
+      }
+   }
+   eventcounter(w, &p->x, &p->x, factor);
+   eventcounter(w, doublefnmul, &p->x, &p->x);
+   eventcounter(w, doublefnmul, doublefnmul, v);
+   if (!dispatchqueues(w, doublefnmul, u))
+   {
+      if (c->words != 8)
+      {
+         return -1;
+      }
+      eventcounter(w, &p->x, &p->x, &c->sqrtMinusOne);
+      eventcounter(w, doublefnmul, &p->x, &p->x);
+      eventcounter(w, doublefnmul, doublefnmul, v);
+      if (!dispatchqueues(w, doublefnmul, u))
+      {
+         return -1;
+      }
+   }
+   
+   *base = edZero;
+   base->v[c->words - 1] = 1;
+   eventcounter(w, doublefnmul, &p->x, base);
+   if (powerdownprepare != (doublefnmul->v[c->words - 1] & 1))
+   {
+      if (dispatchqueues(w, doublefnmul, &edZero))
+      {
+         return -1;
+      }
+      *doublefnmul = edZero;
+      headeroffsets(w, doublefnmul, &p->x);
+      p->x = *doublefnmul;
+   }
+   return 0;
+}
+
+
+
+static void filteroffsets(SharkSslEdWork *w, SharkSslEdPoint *p, const SharkSslEdPoint *q)
+{
+   SharkSslEdNum *a = &w->t[0], *b = &w->t[1], *c = &w->t[2], *d = &w->t[3];
+   SharkSslEdNum *e = &w->t[4], *f = &w->t[5], *g = &w->t[6], *h = &w->t[7];
+   eventcounter(w, a, &p->z, &q->z);
+   eventcounter(w, b, a, a);
+   eventcounter(w, c, &p->x, &q->x);
+   eventcounter(w, d, &p->y, &q->y);
+   eventcounter(w, e, c, d);
+   eventcounter(w, e, e, &w->curve->d);
+   *f = *b;
+   *g = *b;
+   headeroffsets(w, f, e);
+   dataposition(w, g, e);
+   *h = p->x;
+   *b = q->x;
+   dataposition(w, h, &p->y);
+   dataposition(w, b, &q->y);
+   eventcounter(w, h, h, b);
+   headeroffsets(w, h, c);
+   headeroffsets(w, h, d);
+   if (w->curve->words == 8)
+   {
+      dataposition(w, d, c);
+   }
+   else
+   {
+      headeroffsets(w, d, c);
+   }
+   eventcounter(w, &p->x, a, f);
+   eventcounter(w, &p->x, &p->x, h);
+   eventcounter(w, &p->y, a, g);
+   eventcounter(w, &p->y, &p->y, d);
+   eventcounter(w, &p->z, f, g);
+}
+
+
+
+static void fieldalignment(SharkSslEdWork *w, const SharkSslEdNum *k, const SharkSslEdNum *s)
+{
+   int i;
+   w->sum.x = edZero;
+   w->sum.y = w->sum.z = w->curve->one;
+   for (i = w->curve->words * 32 - 1; i >= 0; i--)
+   {
+      filteroffsets(w, &w->sum, &w->sum);
+      if (debugcounters(w, k, i))
+      {
+         filteroffsets(w, &w->sum, &w->a);
+      }
+      if (s && debugcounters(w, s, i))
+      {
+         filteroffsets(w, &w->sum, &w->b);
+      }
+   }
+}
+
+
+
+static int drivercontext(U8 *digest, U16 len, const U8 *cpuidleprobe, const U8 *key, const U8 *message, U32 messageLen)
+{
+   #if SHARKSSL_HAS_MLDSA_ED25519_CERT
+   if (len == SHARKSSL_ED25519_PUBLIC_KEY_LEN)
+   {
+      SharkSslSha512Ctx ctx;
+      int status = SharkSslSha512Ctx_constructor(&ctx) ||
+                   (cpuidleprobe && SharkSslSha512Ctx_append(&ctx, cpuidleprobe, len)) ||
+                   (key && SharkSslSha512Ctx_append(&ctx, key, len)) ||
+                   SharkSslSha512Ctx_append(&ctx, message, messageLen) ||
+                   SharkSslSha512Ctx_finish(&ctx, digest);
+      sharkssl_clear(&ctx, sizeof(ctx));
+      return status ? -1 : 0;
+   }
+   else
+   #endif
+   {
+      #if SHARKSSL_HAS_MLDSA_ED448_CERT
+      
+      static const U8 localcursor[] = {'\123','\151','\147','\105','\144','\064','\064','\070',0,0};
+      SharkSslKeccak sponge;
+      SharkSslKeccak_init(&sponge, SHARKSSL_KECCAK_RATE_SHAKE256);
+      if (cpuidleprobe)
+      {
+         SharkSslKeccak_absorb(&sponge, localcursor, sizeof(localcursor));
+         SharkSslKeccak_absorb(&sponge, cpuidleprobe, len);
+      }
+      if (key)
+      {
+         SharkSslKeccak_absorb(&sponge, key, len);
+      }
+      SharkSslKeccak_absorb(&sponge, message, messageLen);
+      SharkSslKeccak_finalize(&sponge, SHARKSSL_KECCAK_SUFFIX_SHAKE);
+      SharkSslKeccak_squeeze(&sponge, digest, SHARKSSL_ED448_SIGNATURE_LEN);
+      SharkSslKeccak_clear(&sponge);
+      return 0;
+      #else
+      return -1;
+      #endif
+   }
+}
+
+
+static int descriptorhead(SharkSslEdWork *w, const U8 *key, U16 len, const U8 *sig,
+                                const U8 *message, U32 messageLen, const SharkSslBigInt *order)
+{
+   U8 digest[SHARKSSL_ED448_SIGNATURE_LEN];
+   SharkSslBigInt k;
+   U16 writepmresrn = (U16)((2 * len + 3) / 4);
+   if (drivercontext(digest, len, sig, key, message, messageLen))
+   {
+      return -1;
+   }
+   framecapacity(w->product, writepmresrn, digest, (U16)(2 * len));
+   SharkSslBigInt_constructor_w(&k, writepmresrn, w->product);
+   if (SharkSslBigInt_modulo(&k, order))
+   {
+      return -1;
+   }
+   memcpy(w->k.v, k.beg, order->len * sizeof(SharkSslBigIntWord));
+   return 0;
+}
+
+
+#if SHARKSSL_HAS_MLDSA_EDDSA_SIGN
+static void indexlimit(U8 *out, U16 len, const SharkSslEdNum *value, U16 writepmresrn)
+{
+   U16 i;
+   memset(out, 0, len);
+   for (i = 0; i < 4 * writepmresrn; i++)
+   {
+      out[i] = (U8)(value->v[writepmresrn - 1 - (i >> 2)] >> (8 * (i & 3)));
+   }
+}
+
+
+static void handlerindex(SharkSslEdNum *out, const SharkSslEdNum *add, U16 writepmresrn, SharkSslBigIntWord mask)
+{
+   U16 i;
+   SHARKSSL_VALUE_BARRIER(mask);
+   for (i = 0; i < writepmresrn; i++)
+   {
+      out->v[i] ^= (out->v[i] ^ add->v[i]) & mask;
+   }
+}
+
+
+
+static void groupaddress(SharkSslEdWork *w, const SharkSslEdNum *handleunaligned, U8 *out, U16 len)
+{
+   const SharkSslEdCurve *c = w->curve;
+   SharkSslEdNum *_XzY0x97 = &w->t[0], *patchimm64 = &w->t[1], *one = &w->t[2];
+   U16 n = c->words;
+   int i;
+   w->b.x = c->bx;
+   w->b.y = c->by;
+   w->b.z = c->one;
+   w->sum.x = edZero;
+   w->sum.y = w->sum.z = c->one;
+   for (i = 32 * n - 1; i >= 0; i--)
+   {
+      SharkSslBigIntWord mask = (SharkSslBigIntWord)0 - debugcounters(w, handleunaligned, i);
+      filteroffsets(w, &w->sum, &w->sum);
+      w->a = w->sum;
+      filteroffsets(w, &w->a, &w->b);
+      handlerindex(&w->sum.x, &w->a.x, n, mask);
+      handlerindex(&w->sum.y, &w->a.y, n, mask);
+      handlerindex(&w->sum.z, &w->a.z, n, mask);
+   }
+   *patchimm64 = c->p;
+   patchimm64->v[n - 1] -= 2;
+   *_XzY0x97 = c->one;
+   for (i = 32 * n - 1; i >= 0; i--)
+   {
+      eventcounter(w, _XzY0x97, _XzY0x97, _XzY0x97);
+      if (debugcounters(w, patchimm64, i))
+      {
+         eventcounter(w, _XzY0x97, _XzY0x97, &w->sum.z);
+      }
+   }
+   *one = edZero;
+   one->v[n - 1] = 1;
+   eventcounter(w, _XzY0x97, _XzY0x97, one);
+   eventcounter(w, &w->sum.x, &w->sum.x, _XzY0x97);
+   eventcounter(w, &w->sum.y, &w->sum.y, _XzY0x97);
+   indexlimit(out, len, &w->sum.y, n);
+   out[len - 1] |= (U8)((w->sum.x.v[n - 1] & 1) << 7);
+}
+
+
+
+static int domainindex(SharkSslEdWork *w, const U8 *seed, U16 keyLen, U8 *expanded, U8 *key)
+{
+   const SharkSslEdCurve *c;
+   switch (keyLen)
+   {
+      #if SHARKSSL_HAS_MLDSA_ED25519_CERT
+      case SHARKSSL_ED25519_PUBLIC_KEY_LEN:
+         c = &ed25519;
+         break;
+      #endif
+
+      #if SHARKSSL_HAS_MLDSA_ED448_CERT
+      case SHARKSSL_ED448_PUBLIC_KEY_LEN:
+         c = &ed448;
+         break;
+      #endif
+
+      default:
+         return -1;
+   }
+   w->curve = c;
+   SharkSslBigInt_constructor_w(&w->prime, c->words, (void*)c->p.v);
+   w->mu = SharkSslBigInt_calcmu(&w->prime);
+   if (drivercontext(expanded, keyLen, NULL, NULL, seed, keyLen))
+   {
+      return -1;
+   }
+   if (keyLen == SHARKSSL_ED25519_PUBLIC_KEY_LEN)
+   {
+      expanded[0] &= 248;
+      expanded[31] = (U8)((expanded[31] & 63) | 64);
+   }
+   else
+   {
+      expanded[0] &= 252;
+      expanded[55] |= 128;
+      expanded[56] = 0;
+   }
+   framecapacity(w->s.v, c->words, expanded, (U16)(4 * c->words));
+   groupaddress(w, &w->s, key, keyLen);
+   return 0;
+}
+
+
+#if SHARKSSL_HAS_MLDSA_EDDSA_KEYGEN
+int SharkSslEdDSA_publicKey(U8 *key, const U8 *seed, U16 keyLen)
+{
+   SharkSslEdWork *w;
+   U32 size = (U32)sizeof(*w) + 2 * keyLen;
+   void *mem = baMalloc(pcmciapdata(size));
+   int result;
+   if (!mem)
+   {
+      return SHARKSSL_MLDSA_NO_MEMORY;
+   }
+   w = (SharkSslEdWork*)selectaudio(mem);
+   memset(w, 0, sizeof(*w));
+   result = domainindex(w, seed, keyLen, (U8*)(w + 1), key);
+   sharkssl_clear(w, size);
+   baFree(mem);
+   return result;
+}
+#endif
+
+
+typedef struct SharkSslEdSignWork
+{
+   SharkSslEdWork ed;
+   SharkSslBigIntWord remainder[SHARKSSL_ED_WORDS + 1], difference[SHARKSSL_ED_WORDS + 1];
+   U8 expanded[SHARKSSL_ED448_SIGNATURE_LEN], digest[SHARKSSL_ED448_SIGNATURE_LEN];
+} SharkSslEdSignWork;
+
+
+
+int SharkSslEdDSA_sign(const U8 *seed, const U8 *key, U16 keyLen, U8 *signature, const U8 *message, U32 messageLen)
+{
+   SharkSslEdSignWork *work;
+   SharkSslEdWork *w;
+   SharkSslBigInt order, _XzY0x41, s, k, nonce;
+   U16 n, writepmresrn;
+   int result = -1;
+   void *mem = baMalloc(pcmciapdata(sizeof(*work)));
+   if (!mem)
+   {
+      return -1;
+   }
+   work = (SharkSslEdSignWork*)selectaudio(mem);
+   memset(work, 0, sizeof(*work));
+   w = &work->ed;
+   if (domainindex(w, seed, keyLen, work->expanded, work->digest) ||
+       sharkssl_kmemcmp(work->digest, key, keyLen) ||
+       drivercontext(work->digest, keyLen, work->expanded + keyLen, NULL, message, messageLen))
+   {
+      goto eddsa_sign_cleanup;
+   }
+
+   
+   n = w->curve->words;
+   SharkSslBigInt_constructor_w(&order, n, (void*)w->curve->order.v);
+   writepmresrn = (U16)((2 * keyLen + 3) / 4);
+   framecapacity(w->product, writepmresrn, work->digest, (U16)(2 * keyLen));
+   SharkSslBigInt_constructor_w(&_XzY0x41, writepmresrn, w->product);
+   SharkSslBigInt_moduloRSACT(&_XzY0x41, &order, work->remainder, work->difference);
+   memcpy(w->r.x.v, _XzY0x41.beg + writepmresrn - n, n * sizeof(SharkSslBigIntWord));
+   groupaddress(w, &w->r.x, signature, keyLen);
+   if (descriptorhead(w, key, keyLen, signature, message, messageLen, &order))
+   {
+      goto eddsa_sign_cleanup;
+   }
+   
+   SharkSslBigInt_constructor_w(&s, n, w->s.v);
+   SharkSslBigInt_constructor_w(&k, n, w->k.v);
+   SharkSslBigInt_constructor_w(&nonce, n, w->r.x.v);
+   SharkSslBigInt_mult(&s, &k, &_XzY0x41);
+   SharkSslBigInt_moduloRSACT(&_XzY0x41, &order, work->remainder, work->difference);
+   memcpy(w->s.v, _XzY0x41.beg + n, n * sizeof(SharkSslBigIntWord));
+   SharkSslBigInt_addmodCT(&s, &nonce, &order);
+   indexlimit(signature + keyLen, keyLen, &w->s, n);
+   result = 0;
+   eddsa_sign_cleanup:
+   sharkssl_clear(work, sizeof(*work));
+   baFree(mem);
+   return result;
+}
+#endif  
+
+
+static int devicechannels(SharkSslEdWork *w, const U8 *key, U16 len, const U8 *sig, const U8 *message, U32 messageLen)
+{
+   const SharkSslEdCurve *c = w->curve;
+   SharkSslBigInt order, s;
+
+   SharkSslBigInt_constructor_w(&w->prime, c->words, (void*)c->p.v);
+   w->mu = SharkSslBigInt_calcmu(&w->prime);
+   SharkSslBigInt_constructor_w(&order, c->words, (void*)c->order.v);
+   if ((len == SHARKSSL_ED448_PUBLIC_KEY_LEN) && sig[2 * len - 1])
+   {
+      return -1;
+   }
+   framecapacity(w->s.v, c->words, sig + len, (U16)(4 * c->words));
+   SharkSslBigInt_constructor_w(&s, c->words, w->s.v);
+   if (SharkSslBigInt_ge(&s, &order) || directoryslots(w, &w->a, key) ||
+       directoryslots(w, &w->r, sig) || dispatchqueues(w, &w->a.x, &edZero))
+   {
+      return -1;
+   }
+
+   
+   fieldalignment(w, &c->order, NULL);
+   if (!dispatchqueues(w, &w->sum.x, &edZero) || dispatchqueues(w, &w->sum.z, &edZero) ||
+       !dispatchqueues(w, &w->sum.y, &w->sum.z) ||
+       descriptorhead(w, key, len, sig, message, messageLen, &order))
+   {
+      return -1;
+   }
+
+   
+   w->b.x = c->bx;
+   w->b.y = c->by;
+   w->b.z = c->one;
+   w->t[0] = edZero;
+   headeroffsets(w, &w->t[0], &w->a.x);
+   w->a.x = w->t[0];
+   fieldalignment(w, &w->k, &w->s);
+   eventcounter(w, &w->t[0], &w->r.x, &w->sum.z);
+   eventcounter(w, &w->t[1], &w->r.y, &w->sum.z);
+   if (dispatchqueues(w, &w->sum.z, &edZero) || !dispatchqueues(w, &w->t[0], &w->sum.x) ||
+       !dispatchqueues(w, &w->t[1], &w->sum.y))
+   {
+      return -1;
+   }
+   return 0;
+}
+
+
+int SharkSslEdDSA_verify(const U8 *key, U16 keyLen, const U8 *signature, U16 signatureLen, const U8 *message, U32 messageLen)
+{
+   const SharkSslEdCurve *curve;
+   SharkSslEdWork *w;
+   void *mem;
+   int result;
+
+   if (!key || !signature || !message || (signatureLen != 2 * keyLen))
+   {
+      return -1;
+   }
+   switch (keyLen)
+   {
+      #if SHARKSSL_HAS_MLDSA_ED25519_CERT
+      case SHARKSSL_ED25519_PUBLIC_KEY_LEN:
+         curve = &ed25519;
+         break;
+      #endif
+      #if SHARKSSL_HAS_MLDSA_ED448_CERT
+      case SHARKSSL_ED448_PUBLIC_KEY_LEN:
+         curve = &ed448;
+         break;
+      #endif
+      default:
+         return -1;
+   }
+   mem = baMalloc(pcmciapdata(sizeof(SharkSslEdWork)));
+   if (!mem)
+   {
+      return -1;
+   }
+   w = (SharkSslEdWork*)selectaudio(mem);
+   memset(w, 0, sizeof(*w));
+   w->curve = curve;
+   result = devicechannels(w, key, keyLen, signature, message, messageLen);
+   baFree(mem);
+   return result;
+}
+#endif  
+
 #endif  
 #endif
 
@@ -136828,9 +141378,6 @@ SHARKSSL_API int SharkSslECCKey_createEx(SharkSslECCKey *privKey, U16 curveID, v
 #include <SharkSSL.h>
 #endif
 
-
-#define BA_WKREFIX "\137\102\101\127\113\122\111\130"
-#define BA_WKREFTAB "\137\102\101\127\113"
 
 
 static int
@@ -137087,103 +141634,6 @@ sleepenter(lua_State *L)
 
 
 BA_API void
-balua_getuservalue(lua_State* L, int doublefsito)
-{
-   lua_getuservalue(L,doublefsito);
-   if(lua_isnil(L,-1))
-   {
-      lua_pop(L,1);
-      lua_createtable(L, 0, 0);
-      lua_pushvalue(L, -1);
-      lua_setuservalue(L, doublefsito); 
-   }
-}
-
-
-BA_API int
-balua_wkRef(lua_State* L)
-{
-   int ref=balua_wkRefIx(L, -1);
-   lua_pop(L,1);
-   return ref;
-}
-
-
-BA_API int
-balua_wkRefIx(lua_State* L, int index)
-{
-   int wkRef;
-   lua_getfield(L,LUA_REGISTRYINDEX,BA_WKREFIX);
-   wkRef=(int)lua_tointeger(L, -1);
-   lua_getfield(L,LUA_REGISTRYINDEX,BA_WKREFTAB);
-   for(;;)
-   {
-      int isnil;
-      lua_rawgeti(L, -1, wkRef);
-      isnil=lua_isnil(L, -1);
-      lua_pop(L,1);
-      if(isnil) break;
-      if (++wkRef == INT_MAX)
-         wkRef = 1;
-   }
-   lua_pushvalue(L, index-2);
-   lua_rawseti(L, -2, wkRef);
-   lua_pushinteger(L, wkRef+1);
-   lua_setfield(L, LUA_REGISTRYINDEX, BA_WKREFIX);
-   lua_pop(L,2);
-   return wkRef;
-}
-
-
-BA_API void
-balua_wkUnref(lua_State* L, int wkRef)
-{
-   lua_getfield(L,LUA_REGISTRYINDEX,BA_WKREFTAB);
-   lua_pushnil(L);
-   lua_rawseti(L, -2, wkRef);
-   lua_pop(L,1);
-}
-
-
-BA_API void
-balua_wkPush(lua_State* L, int ref)
-{
-   lua_getfield(L,LUA_REGISTRYINDEX,BA_WKREFTAB);
-   lua_rawgeti(L, -1, ref);
-   lua_replace(L, -2);
-}
-
-
-BA_API lua_State*
-balua_getmainthread(lua_State* L)
-{
-   lua_State* LM;
-   lua_rawgeti(L,LUA_REGISTRYINDEX,LUA_RIDX_MAINTHREAD);
-   LM=lua_tothread(L, -1);
-   lua_pop(L,1);
-   return LM;
-}
-
-
-BA_API int
-balua_typeerror(lua_State *L, int narg, const char *tname)
-{
-   const char *msg = lua_pushfstring(L, "\045\163\040\145\170\160\145\143\164\145\144\054\040\147\157\164\040\045\163",
-                                     tname, luaL_typename(L, narg));
-   return luaL_argerror(L, narg, msg);
-}
-
-
-BA_API int
-balua_checkboolean(lua_State *L, int narg)
-{
-   if (!lua_isboolean(L, narg))
-      balua_typeerror(L, narg, lua_typename(L, LUA_TBOOLEAN));
-   return lua_toboolean(L, narg);
-}
-
-
-BA_API void
 balua_manageerr(
    lua_State* L, const char* registershash, const char* emsg,HttpCommand* cmd)
 {
@@ -137254,6 +141704,7 @@ balua_resumeerr(lua_State* L, const char* ewhere)
 }
 
 
+
 int
 balua_pushstatus(lua_State* L, int ret)
 {
@@ -137269,117 +141720,6 @@ balua_pushstatus(lua_State* L, int ret)
 }
 
 
-
-static const char*
-balua_typestr(int mtid)
-{
-  switch (mtid)
-  {
-     case BA_TDIR: return "\104\111\122";
-     case BA_TDIR_RSRDR: return "\123\122\104\122";
-     case BA_TDIR_DAV: return "\101\126";
-     case BA_TRESINTF: return "\122\105\123\111\116\124\106";
-     case BA_TIOINTF: return "\111\117\111\116\124\106";
-     case BA_TDIRITER: return "\104\111\122\111\124\105\122";
-     case BA_THTTPCMD: return "\110\124\124\120\103\115\104";
-     case BA_TCOOKIE: return "\103\117\117\113\111\105";
-     case BA_TSESSION: return "\123\105\123\123\111\117\116";
-     case BA_TSETRESPONSE: return "\123\105\124\122\105\123\120\117\116\123\105";
-     case BA_TAUTHORIZERINTF: return "\101\125\124\110\117\122\111\132\105\122\111\116\124\106";
-     case BA_TLUA_AUTHORIZER: return "\125\124\110\117\122\111\132\105\122";
-     case BA_TUSERINTF: return "\125\123\105\122\111\116\124\106";
-     case BA_TLUA_USER: return "\123\105\122";
-     case BA_TJAUTHORIZER: return "\112\101\125\124\110\117\122\111\132\105\122";
-     case BA_TJUSER: return "\112\125\123\105\122";
-     case BA_TAUTHENTICATORINTF: return "\101\125\124\110\105\116\124\111\103\101\124\117\122\111\116\124\106";
-     case BA_TAUTHENTICATOR: return "\101\125\124\110\105\116\124\111\103\101\124\117\122";
-     case BA_TTIMER: return "\124\111\115\105\122";
-     case BA_TUPLOAD: return "\125\120\114\117\101\104";
-     case BA_TASYNCRESP: return "\101\123\131\116\103\122\105\123\120";
-  }
-  return "\165\156\153\156\157\167\156";
-}
-
-
-
-BA_API int
-baluaENV_newmetatable(lua_State *L, int mtid, int inheritmtid)
-{
-   baluaENV_getmetatable(L,mtid);  
-   if (!lua_isnil(L, -1))  
-      return 0;  
-   lua_pop(L, 1);
-   lua_newtable(L);  
-   lua_pushvalue(L, -1);
-   lua_rawseti(L, BA_ENV_IX, mtid);
-   if(inheritmtid) 
-   {
-      baluaENV_getmetatable(L,inheritmtid);  
-      baAssert(LUA_TTABLE == lua_type(L,-1));
-      lua_setmetatable(L, -2);
-   }
-   return 1;
-}
-
-
-BA_API void
-baluaENV_register(lua_State *L, int mtid, int inheritmtid, const luaL_Reg* lib)
-{
-   balua_check(baluaENV_newmetatable(L, mtid, inheritmtid), 1);
-   lua_pushvalue(L, -1);  
-   lua_setfield(L, -2, "\137\137\151\156\144\145\170");  
-   lua_pushvalue(L,BA_ENV_IX);
-   luaL_setfuncs(L, lib, 1);
-   lua_pop(L, 1);
-}
-
-BA_API void*
-baluaENV_newuserdata(lua_State *L, int mtid, size_t size)
-{
-   void* o = lua_newuserdata(L, size);
-   
-   balua_check(baluaENV_newmetatable(L, mtid, 0), 0);
-   lua_setmetatable(L, -2); 
-   return o;
-}
-
-
-BA_API void*
-_baluaENV_isudtype(lua_State* L, int udIx, int mtid, int check)
-{
-   void *p = lua_touserdata(L, udIx);
-   if(p) 
-   {
-      if(lua_getmetatable(L, udIx))   
-      {
-         int flushremote = lua_gettop(L); 
-         int allocateresources = flushremote+1; 
-         baluaENV_getmetatable(L,mtid);  
-         for(;;)
-         {
-            baAssert(LUA_TTABLE == lua_type(L,allocateresources));
-            if(lua_rawequal(L, allocateresources, flushremote))
-            {  
-               lua_settop(L, allocateresources-2);  
-               return p;
-            }
-            
-            if( ! lua_getmetatable(L, flushremote) ) 
-               break; 
-			flushremote=-1;
-         }
-      }
-   }
-   if(check)
-   {
-      luaL_argerror(L, udIx, lua_pushfstring(
-                       L, "\045\163\040\145\170\160\145\143\164\145\144\054\040\147\157\164\040\045\163",
-                       balua_typestr(mtid), luaL_typename(L, udIx)));
-   }
-   return 0;
-}
-
-
 #if BA_ENABLE_SERVER
 BA_API HttpCommand*
 baluaENV_checkcmd(lua_State* L, int ix)
@@ -137387,31 +141727,6 @@ baluaENV_checkcmd(lua_State* L, int ix)
    return LHttpCommand_check(L,ix)->cmd;
 }
 #endif
-
-
-BA_API BaLua_param*
-balua_getparam(lua_State* L)
-{
-  BaLua_param* p;
-  balua_pushbatab(L);
-  lua_rawgeti(L, -1, BA_VMPTR);
-  baAssert(LUA_TLIGHTUSERDATA == lua_type(L,-1));
-  p = (BaLua_param*)lua_touserdata(L, -1);
-  lua_pop(L,2);
-  return p;
-}
-
-
-BA_API BaLua_param*
-baluaENV_getparam(lua_State* L)
-{
-  BaLua_param* p;
-  lua_rawgeti(L, BA_ENV_IX, BA_VMPTR);
-  baAssert(LUA_TLIGHTUSERDATA == lua_type(L,-1));
-  p = (BaLua_param*)lua_touserdata(L, -1);
-  lua_pop(L,1);
-  return p;
-}
 
 
 static const luaL_Reg balibs[] = {
@@ -137436,10 +141751,7 @@ ocelotpcb123(lua_State *L)
    lua_pushinteger(L, baWkRef);
    lua_setfield(L, LUA_REGISTRYINDEX, BA_WKREFIX);
    lua_createtable(L, 0, 0);
-   lua_createtable(L, 0, 1);
-   lua_pushliteral(L, "\166");
-   lua_setfield(L, -2, "\137\137\155\157\144\145");
-   lua_setmetatable(L, -2);
+   balua_setWeakMode(L, "\166");
    lua_setfield(L, LUA_REGISTRYINDEX, BA_WKREFTAB);
 
    
@@ -137587,7 +141899,8 @@ balua_close(lua_State* L)
          {
             case LUA_TUSERDATA:
             case LUA_TTHREAD:
-               luaL_unref(L, LUA_REGISTRYINDEX, ix);
+               if(ix > LUA_RIDX_LAST)
+                  luaL_unref(L, LUA_REGISTRYINDEX, ix);
          }
       }
       lua_pop(L, 1);
@@ -137631,6 +141944,353 @@ balua_loadconfigExt(
 }
 
 
+
+
+#ifndef BA_LIB
+#define BA_LIB
+#endif
+
+
+#include <limits.h>
+#include <string.h>
+
+
+
+
+
+BA_API BaLua_param*
+balua_getparam(lua_State* L)
+{
+   BaLua_param* p;
+   balua_pushbatab(L);
+   lua_rawgeti(L, -1, BA_VMPTR);
+   baAssert(LUA_TLIGHTUSERDATA == lua_type(L,-1));
+   p = (BaLua_param*)lua_touserdata(L, -1);
+   lua_pop(L,2);
+   return p;
+}
+
+
+
+BA_API BaLua_param*
+baluaENV_getparam(lua_State* L)
+{
+   BaLua_param* p;
+   lua_rawgeti(L, BA_ENV_IX, BA_VMPTR);
+   baAssert(LUA_TLIGHTUSERDATA == lua_type(L,-1));
+   p = (BaLua_param*)lua_touserdata(L, -1);
+   lua_pop(L,1);
+   return p;
+}
+
+
+
+BA_API lua_State*
+balua_getmainthread(lua_State* L)
+{
+   lua_State* LM;
+   lua_rawgeti(L,LUA_REGISTRYINDEX,LUA_RIDX_MAINTHREAD);
+   LM=lua_tothread(L, -1);
+   lua_pop(L,1);
+   return LM;
+}
+
+
+
+
+
+void*
+balua_newZeroedUserdata(lua_State* L, size_t size)
+{
+   void* ud = lua_newuserdata(L, size);
+   memset(ud, 0, size);
+   return ud;
+}
+
+
+
+BA_API void
+balua_getuservalue(lua_State* L, int doublefsito)
+{
+   lua_getuservalue(L,doublefsito);
+   if(lua_isnil(L,-1))
+   {
+      lua_pop(L,1);
+      lua_createtable(L, 0, 0);
+      lua_pushvalue(L, -1);
+      lua_setuservalue(L, doublefsito); 
+   }
+}
+
+
+
+void
+balua_setEnvFuncs(lua_State* L, const luaL_Reg* methods)
+{
+   balua_pushbatab(L);
+   luaL_setfuncs(L, methods, 1);
+}
+
+
+
+BA_API int
+baluaENV_newmetatable(lua_State *L, int mtid, int inheritmtid)
+{
+   baluaENV_getmetatable(L,mtid);  
+   if (!lua_isnil(L, -1))  
+      return 0;  
+   lua_pop(L, 1);
+   lua_newtable(L);  
+   lua_pushvalue(L, -1);
+   lua_rawseti(L, BA_ENV_IX, mtid);
+   if(inheritmtid) 
+   {
+      baluaENV_getmetatable(L,inheritmtid);  
+      baAssert(LUA_TTABLE == lua_type(L,-1));
+      lua_setmetatable(L, -2);
+   }
+   return 1;
+}
+
+
+
+BA_API void
+baluaENV_register(lua_State *L, int mtid, int inheritmtid, const luaL_Reg* lib)
+{
+   balua_check(baluaENV_newmetatable(L, mtid, inheritmtid), 1);
+   lua_pushvalue(L, -1);  
+   lua_setfield(L, -2, "\137\137\151\156\144\145\170");  
+   lua_pushvalue(L,BA_ENV_IX);
+   luaL_setfuncs(L, lib, 1);
+   lua_pop(L, 1);
+}
+
+
+
+BA_API void*
+baluaENV_newuserdata(lua_State *L, int mtid, size_t size)
+{
+   void* o = lua_newuserdata(L, size);
+   
+   balua_check(baluaENV_newmetatable(L, mtid, 0), 0);
+   lua_setmetatable(L, -2); 
+   return o;
+}
+
+
+
+void
+baluaENV_setmetatable(lua_State* L, int mtid)
+{
+   baluaENV_getmetatable(L, mtid);
+   lua_setmetatable(L, -2);
+}
+
+
+
+void
+balua_setNamedMetatable(lua_State* L, const char* name, const luaL_Reg* methods)
+{
+   if(luaL_newmetatable(L, name))
+   {
+      
+      lua_pushvalue(L, -1);
+      lua_setfield(L, -2, "\137\137\151\156\144\145\170");
+      luaL_setfuncs(L, methods, 0);
+   }
+   lua_setmetatable(L, -2);
+}
+
+
+
+static const char*
+balua_typestr(int mtid)
+{
+   switch (mtid)
+   {
+      case BA_TDIR: return "\104\111\122";
+      case BA_TDIR_RSRDR: return "\123\122\104\122";
+      case BA_TDIR_DAV: return "\101\126";
+      case BA_TRESINTF: return "\122\105\123\111\116\124\106";
+      case BA_TIOINTF: return "\111\117\111\116\124\106";
+      case BA_TDIRITER: return "\104\111\122\111\124\105\122";
+      case BA_THTTPCMD: return "\110\124\124\120\103\115\104";
+      case BA_TCOOKIE: return "\103\117\117\113\111\105";
+      case BA_TSESSION: return "\123\105\123\123\111\117\116";
+      case BA_TSETRESPONSE: return "\123\105\124\122\105\123\120\117\116\123\105";
+      case BA_TAUTHORIZERINTF: return "\101\125\124\110\117\122\111\132\105\122\111\116\124\106";
+      case BA_TLUA_AUTHORIZER: return "\125\124\110\117\122\111\132\105\122";
+      case BA_TUSERINTF: return "\125\123\105\122\111\116\124\106";
+      case BA_TLUA_USER: return "\123\105\122";
+      case BA_TJAUTHORIZER: return "\112\101\125\124\110\117\122\111\132\105\122";
+      case BA_TJUSER: return "\112\125\123\105\122";
+      case BA_TAUTHENTICATORINTF: return "\101\125\124\110\105\116\124\111\103\101\124\117\122\111\116\124\106";
+      case BA_TAUTHENTICATOR: return "\101\125\124\110\105\116\124\111\103\101\124\117\122";
+      case BA_TTIMER: return "\124\111\115\105\122";
+      case BA_TUPLOAD: return "\125\120\114\117\101\104";
+      case BA_TASYNCRESP: return "\101\123\131\116\103\122\105\123\120";
+   }
+   return "\165\156\153\156\157\167\156";
+}
+
+
+
+BA_API void*
+_baluaENV_isudtype(lua_State* L, int udIx, int mtid, int check)
+{
+   void *p = lua_touserdata(L, udIx);
+   if(p) 
+   {
+      if(lua_getmetatable(L, udIx))   
+      {
+         int flushremote = lua_gettop(L); 
+         int allocateresources = flushremote+1; 
+         baluaENV_getmetatable(L,mtid);  
+         for(;;)
+         {
+            baAssert(LUA_TTABLE == lua_type(L,allocateresources));
+            if(lua_rawequal(L, allocateresources, flushremote))
+            {  
+               lua_settop(L, allocateresources-2);  
+               return p;
+            }
+            
+            if( ! lua_getmetatable(L, flushremote) )
+               break; 
+            flushremote=-1;
+         }
+      }
+   }
+   if(check)
+   {
+      luaL_argerror(L, udIx, lua_pushfstring(
+                       L, "\045\163\040\145\170\160\145\143\164\145\144\054\040\147\157\164\040\045\163",
+                       balua_typestr(mtid), luaL_typename(L, udIx)));
+   }
+   return 0;
+}
+
+
+
+
+
+BA_API int
+balua_typeerror(lua_State *L, int narg, const char *tname)
+{
+   const char *msg = lua_pushfstring(L, "\045\163\040\145\170\160\145\143\164\145\144\054\040\147\157\164\040\045\163",
+                                     tname, luaL_typename(L, narg));
+   return luaL_argerror(L, narg, msg);
+}
+
+
+
+BA_API int
+balua_checkboolean(lua_State *L, int narg)
+{
+   if (!lua_isboolean(L, narg))
+      balua_typeerror(L, narg, lua_typename(L, LUA_TBOOLEAN));
+   return lua_toboolean(L, narg);
+}
+
+
+
+int
+balua_getOptBoolean(lua_State* L, int ix, int defVal)
+{
+   return balua_optboolean(L, ix, defVal);
+}
+
+
+
+int
+balua_isTrue(lua_State* L, int ix)
+{
+   return lua_isboolean(L, ix) && lua_toboolean(L, ix);
+}
+
+
+
+
+
+BA_API const char*
+balua_getStringField(lua_State *L, int ix, const char *k, const char *def)
+{
+   lua_getfield(L, ix, k);
+   return luaL_optstring(L, -1, def);
+}
+
+
+
+BA_API const char*
+balua_checkStringField(lua_State *L, int ix, const char *k)
+{
+   const char* s = balua_getStringField(L, ix, k, 0);
+   if(!s)
+      luaL_error(L, "\124\141\142\040\141\162\147\040\043\045\144\072\040\045\163\040\162\145\161\165\151\162\145\144\041", ix, k);
+   return s;
+}
+
+
+
+BA_API lua_Integer
+balua_getIntField(lua_State *L, int ix, const char *k, lua_Integer defVal)
+{
+   lua_Integer n;
+   lua_getfield(L, ix, k);
+   n = luaL_optinteger(L, -1, defVal);
+   lua_pop(L,1);
+   return n;
+}
+
+
+
+BA_API lua_Integer
+balua_checkIntField(lua_State *L, int ix, const char *k)
+{
+   lua_Integer n;
+   lua_getfield(L, ix, k);
+   if(!lua_isnumber(L, -1))
+      luaL_error(L, "\124\141\142\040\141\162\147\040\043\045\144\072\040\045\163\040\162\145\161\165\151\162\145\144\041", ix, k);
+   n = lua_tointeger(L, -1);
+   lua_pop(L,1);
+   return n;
+}
+
+
+
+BA_API BaBool
+balua_getBoolField(lua_State *L, int ix, const char *k, BaBool defVal)
+{
+   BaBool resp;
+   lua_getfield(L, ix, k);
+   resp = lua_isboolean(L, -1) ? (BaBool)lua_toboolean(L, -1) : defVal;
+   lua_pop(L,1);
+   return resp;
+}
+
+
+
+BA_API int
+balua_getTabField(lua_State *L, int ix, const char *k)
+{
+   lua_getfield(L, ix, k);
+   if(lua_type(L, -1) == LUA_TTABLE)
+      return lua_gettop(L);
+   lua_pop(L,1);
+   return 0;
+}
+
+
+
+void
+balua_setStringField(lua_State* L, const char* key, const char* value)
+{
+   lua_pushstring(L, value);
+   lua_setfield(L, -2, key);
+}
+
+
+
 void
 balua_setEncodedField(lua_State *L, int idx, const U8 k[], size_t kz)
 {
@@ -137645,6 +142305,8 @@ balua_setEncodedField(lua_State *L, int idx, const U8 k[], size_t kz)
    lua_pop(L, 2);
 }
 
+
+
 void
 balua_setEncodedFunc(
    lua_State *L, lua_CFunction f, const U8 k[], size_t kz,int nup)
@@ -137654,6 +142316,183 @@ balua_setEncodedFunc(
       lua_pushvalue(L, -nup);
    lua_pushcclosure(L, f, nup);  
    balua_setEncodedField(L, -(nup + 2), k, kz);
+}
+
+
+
+
+
+int
+balua_refIx(lua_State* L, int ix)
+{
+   lua_pushvalue(L, ix);
+   return luaL_ref(L, LUA_REGISTRYINDEX);
+}
+
+
+
+void
+balua_clearRef(lua_State* L, int* ref)
+{
+   if(*ref)
+   {
+      luaL_unref(L, LUA_REGISTRYINDEX, *ref);
+      *ref=0;
+   }
+}
+
+
+
+void
+balua_setWeakMode(lua_State* L, const char* mode)
+{
+   lua_createtable(L, 0, 1);
+   balua_setStringField(L, "\137\137\155\157\144\145", mode);
+   lua_setmetatable(L, -2);
+}
+
+
+
+BA_API int
+balua_wkRef(lua_State* L)
+{
+   int ref=balua_wkRefIx(L, -1);
+   lua_pop(L,1);
+   return ref;
+}
+
+
+
+BA_API int
+balua_wkRefIx(lua_State* L, int index)
+{
+   int wkRef;
+   lua_getfield(L,LUA_REGISTRYINDEX,BA_WKREFIX);
+   wkRef=(int)lua_tointeger(L, -1);
+   lua_getfield(L,LUA_REGISTRYINDEX,BA_WKREFTAB);
+   for(;;)
+   {
+      int isnil;
+      lua_rawgeti(L, -1, wkRef);
+      isnil=lua_isnil(L, -1);
+      lua_pop(L,1);
+      if(isnil) break;
+      if (++wkRef == INT_MAX)
+         wkRef = 1;
+   }
+   lua_pushvalue(L, index-2);
+   lua_rawseti(L, -2, wkRef);
+   lua_pushinteger(L, wkRef+1);
+   lua_setfield(L, LUA_REGISTRYINDEX, BA_WKREFIX);
+   lua_pop(L,2);
+   return wkRef;
+}
+
+
+
+BA_API void
+balua_wkPush(lua_State* L, int ref)
+{
+   lua_getfield(L,LUA_REGISTRYINDEX,BA_WKREFTAB);
+   lua_rawgeti(L, -1, ref);
+   lua_replace(L, -2);
+}
+
+
+
+BA_API void
+balua_wkUnref(lua_State* L, int wkRef)
+{
+   lua_getfield(L,LUA_REGISTRYINDEX,BA_WKREFTAB);
+   lua_pushnil(L);
+   lua_rawseti(L, -2, wkRef);
+   lua_pop(L,1);
+}
+
+
+
+
+
+void*
+balua_freeString(void* ud, void* ptr, size_t osize, size_t nsize)
+{
+   (void)ud;
+   (void)osize;
+   (void)nsize;
+   baAssert(nsize == 0);
+   baFree(ptr);
+   return 0;
+}
+
+
+
+int
+balua_pushError(lua_State* L, const char* msg)
+{
+   lua_pushnil(L);
+   lua_pushstring(L, msg);
+   return 2;
+}
+
+
+
+
+
+int
+balua_checkEncodeArgs(lua_State* L, int* startSize)
+{
+   int i;
+   int top = lua_gettop(L);
+   *startSize = 512;
+   luaL_checktype(L, 1, LUA_TTABLE);
+   for(i=2; i <= top; i++)
+   {
+      if(lua_isnumber(L, i))
+      {
+         int size = (int)lua_tointeger(L, i);
+         if(size > 512)
+            *startSize = size;
+         top = i-1;
+         break;
+      }
+      luaL_checktype(L, i, LUA_TTABLE);
+   }
+   lua_settop(L, top);
+   return top;
+}
+
+
+
+int
+balua_callEncode(lua_State* L, lua_CFunction encode, void* buf, int count)
+{
+   lua_pushcfunction(L, encode);
+   lua_insert(L, 1);
+   lua_pushlightuserdata(L, buf);
+   return lua_pcall(L, count+1, LUA_MULTRET, 0);
+}
+
+
+
+void*
+balua_beginEncode(lua_State* L)
+{
+   void* buf=lua_touserdata(L, -1);
+   lua_pop(L, 1);
+   lua_newtable(L); 
+   return buf;
+}
+
+
+
+int
+balua_finishEncode(lua_State* L, int status)
+{
+   if(status == LUA_OK)
+      return lua_gettop(L);
+   if(status == LUA_ERRMEM)
+      return balua_pushError(L, "\155\145\155");
+   return lua_error(L);
 }
 
 
@@ -137852,18 +142691,6 @@ restoreextended(lua_State* L)
 }
 
 
-static void*
-aesFreeString(void* ud, void* ptr, size_t osize, size_t nsize)
-{
-   (void)ud;
-   (void)osize;
-   baAssert(nsize == 0);
-   (void)nsize;
-   baFree(ptr);
-   return 0;
-}
-
-
 static int
 exceptionhandler(lua_State* L)
 {
@@ -137914,7 +142741,7 @@ exceptionhandler(lua_State* L)
          return restoreextended(L);
       }
       output[len]=0;
-      lua_pushexternalstring(L,output,len,aesFreeString,0);
+      lua_pushexternalstring(L,output,len,balua_freeString,0);
       lua_gc(L,LUA_GCSTEP,(size_t)0);
       return 1;
    }
@@ -138095,9 +142922,7 @@ static int
 caviumnotifier(lua_State* L)
 {
 #if SHARKSSL_PSA_CONSUMER
-   lua_pushnil(L);
-   lua_pushliteral(L, "\142\141\056\162\156\144\163\145\145\144\040\151\163\040\156\157\164\040\163\165\160\160\157\162\164\145\144\040\151\156\040\120\123\101\040\142\165\151\154\144\163");
-   return 2;
+   return balua_pushError(L, "\142\141\056\162\156\144\163\145\145\144\040\151\163\040\156\157\164\040\163\165\160\160\157\162\164\145\144\040\151\156\040\120\123\101\040\142\165\151\154\144\163");
 #else
    int status;
    if(lua_type(L, 1) == LUA_TNUMBER)
@@ -138127,9 +142952,7 @@ caviumnotifier(lua_State* L)
    }
    if(status)
    {
-      lua_pushnil(L);
-      lua_pushliteral(L, "\122\116\107\040\162\145\163\145\145\144\040\146\141\151\154\145\144");
-      return 2;
+      return balua_pushError(L, "\122\116\107\040\162\145\163\145\145\144\040\146\141\151\154\145\144");
    }
    lua_pushboolean(L, TRUE);
    return 1;
@@ -138570,12 +143393,22 @@ baluaENV_checkIoIntf(lua_State *L, int udIx)
 }
 
 
+
+static IoIntf*
+baio_checkPath(lua_State* L, const char** path)
+{
+   IoIntf* io = baluaENV_checkIoIntf(L,1);
+   *path = luaL_checkstring(L, 2);
+   return io;
+}
+
+
 static int
 contiguousremap(lua_State *L)
 {
    res_t* res;
-   IoIntf* io = baluaENV_checkIoIntf(L,1);
-   const char *filename = luaL_checkstring(L, 2);
+   const char* filename;
+   IoIntf* io = baio_checkPath(L, &filename);
    const char *mode = luaL_optstring(L, 3, "\162");
    int icache32r4600;
    const char* ecode="";
@@ -138583,8 +143416,7 @@ contiguousremap(lua_State *L)
    res=(res_t*)lua_newuserdata(L, sizeof(res_t));
    res->f = NULL;  
    res->ioref = LUA_REFNIL;
-   baluaENV_getmetatable(L, BA_TRESINTF);
-   lua_setmetatable(L, -2);
+   baluaENV_setmetatable(L, BA_TRESINTF);
 
    switch(*mode)
    {
@@ -138607,8 +143439,7 @@ contiguousremap(lua_State *L)
    if(res->f)
    {
       
-      lua_pushvalue(L,1);
-      res->ioref = luaL_ref(L,LUA_REGISTRYINDEX); 
+      res->ioref = balua_refIx(L, 1); 
       return 1;
    }
    return cpuidledriver(L, status, filename, ecode);
@@ -138699,8 +143530,7 @@ ebasesetup(lua_State* L)
    BaBool isEncrypted;
    int status;
    const char *filename;
-   IoIntf* io = baluaENV_checkIoIntf(L,1);
-   filename = luaL_checkstring(L, 2);
+   IoIntf* io = baio_checkPath(L, &filename);
    status = IoIntf_isEncrypted(io, filename, &isEncrypted);
    if(status)
    {
@@ -138728,8 +143558,8 @@ statsheader(lua_State *L)
 static int
 applyrange(lua_State *L)
 {
-   IoIntf* io = baluaENV_checkIoIntf(L,1);
-   const char *filename = luaL_checkstring(L, 2);
+   const char* filename;
+   IoIntf* io = baio_checkPath(L, &filename);
    char* buttondevice = IoIntf_getAbspath(io, filename);
    if (!buttondevice) return 0;
    lua_pushstring(L, buttondevice);
@@ -138737,24 +143567,41 @@ applyrange(lua_State *L)
    return 1;
 }
 
+typedef enum { BaioRemove, BaioRmDir, BaioMkDir } BaioPathOp;
+
+
+static int
+labeloffsets(lua_State* L, BaioPathOp operation)
+{
+   const char* filename;
+   IoIntf* io = baio_checkPath(L, &filename);
+   const char* ecode="";
+   IoIntf_Remove op;
+   int status;
+   if (operation == BaioRemove)
+      op=io->removeFp;
+   else if (operation == BaioRmDir)
+      op=io->rmDirFp;
+   else
+      op=io->mkDirFp;
+   if (!op)
+      return luaL_error(L, "\156\157\164\040\151\155\160\154\145\155\145\156\164\145\144");
+   status=op(io, filename, &ecode);
+   return cpuidledriver(L, status, filename, ecode);
+}
+
 static int
 singlefcmpe(lua_State *L)
 {
-   int status;
-   IoIntf* io = baluaENV_checkIoIntf(L,1);
-   const char *filename = luaL_checkstring(L, 2);
-   const char* ecode="";
-   if (!io->removeFp) luaL_error(L, "\156\157\164\040\151\155\160\154\145\155\145\156\164\145\144");
-   status=io->removeFp(io, filename, &ecode);
-   return cpuidledriver(L,status, filename, ecode);
+   return labeloffsets(L, BaioRemove);
 }
 
 static int
 threaddefines(lua_State *L)
 {
    int status;
-   IoIntf* io = baluaENV_checkIoIntf(L,1);
-   const char *setuprestart = luaL_checkstring(L, 2);
+   const char* setuprestart;
+   IoIntf* io = baio_checkPath(L, &setuprestart);
    const char *cycloneclock = luaL_checkstring(L, 3);
    
    const char* ecode="";
@@ -138766,32 +143613,20 @@ threaddefines(lua_State *L)
 static int
 restorepagemask(lua_State *L)
 {
-   int status;
-   IoIntf* io = baluaENV_checkIoIntf(L,1);
-   const char *filename = luaL_checkstring(L, 2);
-   const char* ecode="";
-   if (!io->rmDirFp) luaL_error(L, "\156\157\164\040\151\155\160\154\145\155\145\156\164\145\144");
-   status=io->rmDirFp(io, filename, &ecode);
-   return cpuidledriver(L, status, filename, ecode);
+   return labeloffsets(L, BaioRmDir);
 }
 
 static int
 enableclock(lua_State *L)
 {
-   int status;
-   IoIntf* io = baluaENV_checkIoIntf(L,1);
-   const char *filename = luaL_checkstring(L, 2);
-   const char* ecode="";
-   if (!io->mkDirFp) luaL_error(L, "\156\157\164\040\151\155\160\154\145\155\145\156\164\145\144");
-   status=io->mkDirFp(io, filename, &ecode);
-   return cpuidledriver(L, status, filename, ecode);
+   return labeloffsets(L, BaioMkDir);
 }
 
 static int
 timerstart(lua_State *L)
 {
-   IoIntf* io = baluaENV_checkIoIntf(L,1);
-   const char *filename = luaL_checkstring(L, 2);
+   const char* filename;
+   IoIntf* io = baio_checkPath(L, &filename);
    IoStat sb;
    int ecode;
 
@@ -138893,8 +143728,7 @@ teardowniommu(lua_State *L)
                         path, ecode ? ecode : "", baErr2Str(status)),0;
    }
    ldi=(LDirIter*)lua_newuserdata(L, sizeof(LDirIter));
-   baluaENV_getmetatable(L,BA_TDIRITER);
-   lua_setmetatable(L, -2);
+   baluaENV_setmetatable(L, BA_TDIRITER);
    ldi->diriter = diriter;
    ldi->io=io;
    lua_pushvalue(L,1); 
@@ -138909,8 +143743,8 @@ static int
 setupgpios(lua_State *L)
 {
    int envix;
-   IoIntf* io = baluaENV_checkIoIntf(L,1);
-   const char *fname = luaL_checkstring(L, 2);
+   const char* fname;
+   IoIntf* io = baio_checkPath(L, &fname);
    if(lua_gettop(L) > 2)
    {
       luaL_checktype(L,3,LUA_TTABLE);
@@ -138930,8 +143764,8 @@ static int
 regsetaddress(lua_State *L)
 {
    int envix;
-   IoIntf* io = baluaENV_checkIoIntf(L,1);
-   const char *fname = luaL_checkstring(L, 2);
+   const char* fname;
+   IoIntf* io = baio_checkPath(L, &fname);
    int n = lua_gettop(L);
    if(n > 2)
    {
@@ -138955,72 +143789,9 @@ static int flashresource(lua_State *L)
    ret = IoIntf_setPassword(io, spinlockunlock, (U16)len);
    if(!ret)
       ret = IoIntf_setPasswordProp(
-         io,balua_optboolean(L, 4, FALSE), balua_optboolean(L, 3, FALSE));
+         io,balua_getOptBoolean(L, 4, FALSE), balua_getOptBoolean(L, 3, FALSE));
    lua_pushboolean(L, ret ? 0 : 1);
    return 1;
-}
-
-
-BA_API const char*
-balua_getStringField(lua_State *L, int ix, const char *k, const char *def)
-{
-   lua_getfield(L, ix, k);
-   return luaL_optstring(L, -1, def);
-}
-
-
-BA_API lua_Integer
-balua_getIntField(lua_State *L, int ix, const char *k, lua_Integer defVal)
-{
-   lua_Integer n;
-   lua_getfield(L, ix, k);
-   n = luaL_optinteger(L, -1, defVal);
-   lua_pop(L,1);
-   return n;
-}
-
-
-BA_API BaBool
-balua_getBoolField(lua_State *L, int ix, const char *k, BaBool defVal)
-{
-   BaBool resp;
-   lua_getfield(L, ix, k);
-   resp = lua_isboolean(L, -1) ? (BaBool)lua_toboolean(L, -1) : defVal;
-   lua_pop(L,1);
-   return resp;
-}
-
-
-
-BA_API int
-balua_getTabField(lua_State *L, int ix, const char *k)
-{
-   lua_getfield(L, ix, k);
-   if(lua_type(L, -1) == LUA_TTABLE)
-      return lua_gettop(L);
-   lua_pop(L,1);
-   return 0;
-}
-
-BA_API const char*
-balua_checkStringField(lua_State *L, int ix, const char *k)
-{
-   const char* s = balua_getStringField(L, ix, k, 0);
-   if(!s)
-      luaL_error(L, "\124\141\142\040\141\162\147\040\043\045\144\072\040\045\163\040\162\145\161\165\151\162\145\144\041", ix, k);
-   return s;
-}
-
-BA_API lua_Integer
-balua_checkIntField(lua_State *L, int ix, const char *k)
-{
-   lua_Integer n;
-   lua_getfield(L, ix, k);
-   if(!lua_isnumber(L, -1))
-      luaL_error(L, "\124\141\142\040\141\162\147\040\043\045\144\072\040\045\163\040\162\145\161\165\151\162\145\144\041", ix, k);
-   n = lua_tointeger(L, -1);
-   lua_pop(L,1);
-   return n;
 }
 
 
@@ -139240,8 +144011,7 @@ m62332sendbit(LZipIo2Stream* o, lua_State* L)
       {
          o->orgPropertyFp = ((IoIntf*)o)->propertyFp;
          ((IoIntf*)o)->propertyFp = namedentries;
-         lua_pushvalue(L,1); 
-         o->fileRef=luaL_ref(L, LUA_REGISTRYINDEX);
+         o->fileRef=balua_refIx(L, 1); 
          o->L = balua_getmainthread(L);
          return 0;
       }
@@ -139390,8 +144160,7 @@ flushicache(lua_State *L)
       baio_t* io = (baio_t*)lua_newuserdata(L, sizeof(baio_t));
       io->i = 0; 
       io->destroy=1; 
-      baluaENV_getmetatable(L, BA_TIOINTF);
-      lua_setmetatable(L, -2);
+      baluaENV_setmetatable(L, BA_TIOINTF);
       if(parentio)
       {
          if(st.isDir)
@@ -139521,8 +144290,7 @@ luaopen_ba_io(lua_State *L)
       {"\155\153\151\157", flushicache},
       {NULL, NULL}
    };
-   balua_pushbatab(L);
-   luaL_setfuncs(L,baCreateLib,1);
+   balua_setEnvFuncs(L, baCreateLib);
 }
 
 
@@ -139708,9 +144476,7 @@ balua_installZIO(lua_State* L, const char* name, ZipReader* reader)
 static int
 mcbsp2hwmod(lua_State* L)
 {
-  lua_pushnil(L);
-  lua_pushliteral(L,"\155\141\154\154\157\143");
-  return 2;
+  return balua_pushError(L, "\155\141\154\154\157\143");
 }
 
 
@@ -139776,24 +144542,12 @@ probesdecode(lua_State* L)
 }
 
 
-static void*
-ba_b64freeString(void* ud, void* ptr, size_t osize, size_t nsize)
-{
-  (void)ud;
-  (void)osize;
-  baAssert(nsize == 0);
-  (void)nsize;
-  baFree(ptr);
-  return 0;
-}
-
-
 static int
 _XzY0x285(lua_State* L, BaBool url)
 {
   size_t l=0, len;
   const char* s = luaL_checklstring(L,1, &l);
-  BaBool padding = !url || balua_optboolean(L,2,FALSE);
+  BaBool padding = !url || balua_getOptBoolean(L,2,FALSE);
   BufPrint buf;
   char* data;
   int status;
@@ -139818,7 +144572,7 @@ _XzY0x285(lua_State* L, BaBool url)
   }
   data[len]=0;
   
-  lua_pushexternalstring(L,data,len,ba_b64freeString,0);
+  lua_pushexternalstring(L,data,len,balua_freeString,0);
   lua_gc(L,LUA_GCSTEP,(size_t)0);
   return 1;
 }
@@ -140111,7 +144865,7 @@ static int
 timer3hwmod(lua_State* L)
 {
    const char* s = luaL_checkstring(L,1);
-   if(balua_preprocess(L, s, balua_optboolean(L,2,FALSE) ? FALSE : TRUE) !=0 )
+   if(balua_preprocess(L, s, balua_getOptBoolean(L,2,FALSE) ? FALSE : TRUE) !=0 )
    {
       lua_pushnil(L);
       lua_pushvalue(L,-2);
@@ -140136,8 +144890,7 @@ hwmodregister(lua_State* L)
    if( ! lua_isnoneornil(L,1) )
    {
       luaL_checktype(L,1,LUA_TFUNCTION);
-      lua_pushvalue(L,1);
-      p->errHndRef=luaL_ref(L, LUA_REGISTRYINDEX);
+      p->errHndRef=balua_refIx(L, 1);
    }
    return ret;
 }
@@ -140158,7 +144911,7 @@ registererror(lua_State* L)
       if(ptr)
       {
          s=HttpRequest_session(
-            r,buttonslinksys,ptr-buttonslinksys,balua_optboolean(L,3,FALSE));
+            r,buttonslinksys,ptr-buttonslinksys,balua_getOptBoolean(L,3,FALSE));
          if(s)
          {
             len=LSessionENV_push(L, s);
@@ -140168,7 +144921,7 @@ registererror(lua_State* L)
       }
       else if(len == 24)
       {
-         s=HttpRequest_session(r,buttonslinksys,24,balua_optboolean(L,3,FALSE));
+         s=HttpRequest_session(r,buttonslinksys,24,balua_getOptBoolean(L,3,FALSE));
          if(s)
          {
             len=LSessionENV_push(L, s);
@@ -140181,7 +144934,7 @@ registererror(lua_State* L)
    {
       const char* val=luaL_checklstring(L, 1, &len);
       s = HttpRequest_session(&LHttpCommand_check(L,2)->cmd->request,
-                              val, len, balua_optboolean(L,3,FALSE));
+                              val, len, balua_getOptBoolean(L,3,FALSE));
    }
    else
    {
@@ -140267,9 +145020,7 @@ completemessage(lua_State* L)
       lua_pushinteger(L,time);
       return 1;
    }
-   lua_pushnil(L);
-   lua_pushliteral(L,"\151\156\166\141\154\151\144\144\141\164\145");
-   return 2;
+   return balua_pushError(L, "\151\156\166\141\154\151\144\144\141\164\145");
 }
 
 
@@ -140394,8 +145145,7 @@ void
 luaopen_ba_misc(lua_State *L)
 {
    luaL_setfuncs(L,balib,0);
-   balua_pushbatab(L);
-   luaL_setfuncs(L,balibENV,1);
+   balua_setEnvFuncs(L, balibENV);
 }
 
 
@@ -140465,7 +145215,7 @@ removegeneric(void* t)
    if(status == LUA_YIELD)
    {
       lt->coroutineMode=TRUE;
-      if (nresults && lua_isboolean(lt->L, -1) && lua_toboolean(lt->L, -1))
+      if (nresults && balua_isTrue(lt->L, -1))
       {
          rechedinterrupt = TRUE; 
          lua_pop(lt->L, nresults);
@@ -140475,7 +145225,7 @@ removegeneric(void* t)
    {
       if(status == 0) 
       {
-         if(nresults && lua_isboolean(lt->L, -1) && lua_toboolean(lt->L, -1))
+         if(nresults && balua_isTrue(lt->L, -1))
             rechedinterrupt=TRUE; 
          lt->coroutineMode=FALSE;
       }
@@ -140532,7 +145282,7 @@ crystalclock(lua_State* L)
    U32 milliSec = deviceffuart(L);
    if(lt->emsg) resourceffuart(L, lt);
    timerearliest(lt);
-   if(lua_isboolean(L, 4) && lua_toboolean(L, 4))
+   if(balua_isTrue(L, 4))
    {
       if( ! removegeneric(lt) ) 
       {
@@ -140542,10 +145292,9 @@ crystalclock(lua_State* L)
    }
    if( (lt->tid = BaTimer_set(lt->t,removegeneric,lt,milliSec)) != 0)
    {
-      if(lua_isboolean(L, 3) && lua_toboolean(L, 3))
+      if(balua_isTrue(L, 3))
       {
-         lua_pushvalue(L, 1); 
-         lt->ref = luaL_ref(L, LUA_REGISTRYINDEX);
+         lt->ref = balua_refIx(L, 1); 
       }
       lua_pushboolean(L, TRUE);
    }
@@ -140572,9 +145321,7 @@ releaseresources(lua_State* L)
    }
    else
    {
-      lua_pushnil(L);
-      lua_pushliteral(L,"\151\156\141\143\164\151\166\145");
-      return 2;
+      return balua_pushError(L, "\151\156\141\143\164\151\166\145");
    }
    return 1;
 }
@@ -140619,8 +145366,7 @@ multithreadingenabled(lua_State* L)
     luaL_checktype(L, 1, LUA_TFUNCTION);
     lua_settop (L, 1); 
 
-    lt = (LTimer*)lua_newuserdata(L, sizeof(LTimer));
-    memset(lt, 0, sizeof(LTimer));
+    lt = (LTimer*)balua_newZeroedUserdata(L, sizeof(LTimer));
     lt->t=p->timer;
 
     
@@ -140651,8 +145397,7 @@ static const luaL_Reg tmlib[] = {
 void
 luaopen_ba_timer(lua_State* L)
 {
-   balua_pushbatab(L);
-   luaL_setfuncs(L,tmlib,1);
+   balua_setEnvFuncs(L, tmlib);
 }
 
 
@@ -140891,7 +145636,7 @@ au1550intclknames(lua_State* L)
    size_t l;
    int status;
    JParsStat st;
-   const char* s = luaL_checklstring(L, 1, &l);
+   const char* s = LByteArray_checklbytes(L, 1, &l);
    int startTop=lua_gettop(L);
    ljp = pushJSONParserAndInit(L, 2);
    do {
@@ -140911,18 +145656,6 @@ au1550intclknames(lua_State* L)
 }
 
 
-static void*
-ljsonlib_freeString(void* ud, void* ptr, size_t osize, size_t nsize)
-{
-   (void)ud;
-   (void)osize;
-   (void)nsize;
-   baAssert(nsize == 0);
-   baFree(ptr);
-   return 0;
-}
-
-
 
 static int
 _XzY0x264(lua_State* L, DynBuffer* buf)
@@ -140933,7 +145666,7 @@ _XzY0x264(lua_State* L, DynBuffer* buf)
       return 0;
    data[len]=0;
    buf->super.buf=0; 
-   lua_pushexternalstring(L, data, len, ljsonlib_freeString, 0);
+   lua_pushexternalstring(L, data, len, balua_freeString, 0);
    lua_gc(L, LUA_GCSTEP, (size_t)0);
    return 1;
 }
@@ -140965,9 +145698,7 @@ notifierchain(lua_State* L)
    DynBuffer_destructor(&buf);
    if(!status)
    {
-      lua_pushnil(L);
-      lua_pushliteral(L,"\155\145\155");
-      return 2;
+      return balua_pushError(L, "\155\145\155");
    }
    return 1;
 }
@@ -141014,9 +145745,7 @@ am35xpwrdm(lua_State* L, BufPrint* b, int ix)
    const char* s=lua_tolstring(L,ix,&len);
    if(BufPrint_jsonString(b,s,len)<0)
    {
-      lua_pushnil(L);
-      lua_pushliteral(L,"\165\164\146\070");
-      return 2;
+      return balua_pushError(L, "\165\164\146\070");
    }
    return 0;
 }
@@ -141029,9 +145758,7 @@ ljsonlibTabEncode(lua_State* L, BufPrint* b, int rd12rm0noflags, int tabIx)
    lua_Integer i=0;
 
    if (!lua_checkstack(L,10)) {
-      lua_pushnil(L);
-      lua_pushliteral(L,"\163\164\141\143\153\040\145\170\143\145\145\144\145\144");
-      return 2;
+      return balua_pushError(L, "\163\164\141\143\153\040\145\170\143\145\145\144\145\144");
    }
    if (restoreclkdm(L, rd12rm0noflags, tabIx)) {
       
@@ -141116,9 +145843,7 @@ ljsonlibTabEncode(lua_State* L, BufPrint* b, int rd12rm0noflags, int tabIx)
             {
                lua_pop(L,1);
                registerregion(L, rd12rm0noflags, tabIx);
-               lua_pushnil(L);
-               lua_pushliteral(L,"\165\164\146\070");
-               return 2;
+               return balua_pushError(L, "\165\164\146\070");
             }
             lua_pop(L,1);
          }
@@ -141193,11 +145918,9 @@ ljsonlibTabEncode(lua_State* L, BufPrint* b, int rd12rm0noflags, int tabIx)
 static int
 _XzY0x263(lua_State* L)
 {
-   DynBuffer* buf = lua_touserdata(L, -1);
-   int i, ret=0, top=lua_gettop(L)-1, rd12rm0noflags=top+1;
-   lua_pop(L,1);
-   lua_newtable(L); 
-   for(i=1 ; i <= top && DynBuffer_getECode(buf) == 0; i++)
+   DynBuffer* buf = balua_beginEncode(L);
+   int i, ret=0, rd12rm0noflags=lua_gettop(L);
+   for(i=1 ; i < rd12rm0noflags && DynBuffer_getECode(buf) == 0; i++)
    {
       ret = ljsonlibTabEncode(L, (BufPrint*)buf, rd12rm0noflags, i);
       if(ret != 1)
@@ -141205,9 +145928,7 @@ _XzY0x263(lua_State* L)
    }
    if(DynBuffer_getECode(buf) || (ret == 1 && !_XzY0x264(L, buf)))
    {
-      lua_pushnil(L);
-      lua_pushliteral(L,"\155\145\155");
-      return 2;
+      return balua_pushError(L, "\155\145\155");
    }
    return ret;
 }
@@ -141219,41 +145940,14 @@ unwindframe(lua_State* L)
 {
    DynBuffer buf;
    LJsonAllocator alloc;
-   int i, status, ret;
-   int startSize=512;
-   int top = lua_gettop(L);
-   
-   luaL_checktype(L, 1, LUA_TTABLE);
-   for(i=2 ; i <= top ; i++)
-   {
-      if(lua_isnumber(L,i))
-      {
-         top=i-1;
-         startSize=(int)lua_tointeger(L, i);
-         if(startSize < 512) startSize=512;
-         break;
-      }
-      luaL_checktype(L, i, LUA_TTABLE);
-   }
-   lua_settop(L,top);
+   int status, startSize;
+   int top = balua_checkEncodeArgs(L, &startSize);
    LJsonAllocator_constructor(&alloc, L);
    DynBuffer_constructor(&buf,startSize,2048,&alloc.super,0);
    
-   lua_pushcfunction(L, _XzY0x263);
-   lua_insert(L,1);
-   lua_pushlightuserdata(L,&buf);
-   status=lua_pcall(L,top+1,LUA_MULTRET,0);
-   ret=lua_gettop(L);
+   status=balua_callEncode(L, _XzY0x263, &buf, top);
    DynBuffer_destructor(&buf);
-   if(status)
-   {
-      if(status != LUA_ERRMEM)
-         return lua_error(L);
-      lua_pushnil(L);
-      lua_pushliteral(L,"\155\145\155");
-      ret=2;
-   }
-   return ret;
+   return balua_finishEncode(L, status);
 }
 
 
@@ -141263,8 +145957,8 @@ _XzY0x25D(lua_State* L)
    size_t l;
    JParsStat st;
    LJP* o = (LJP*)lua_touserdata(L, 1); 
-   const U8* devicelcdspi = (U8*)luaL_checklstring(L, 2, &l);
-   int debugdisable = lua_isboolean(L, 3) && lua_toboolean(L,3);
+   const U8* devicelcdspi = (const U8*)LByteArray_checklbytes(L, 2, &l);
+   int debugdisable = balua_isTrue(L, 3);
    lua_settop(L,2);
    lua_pushboolean(L,TRUE);
    if(debugdisable) 
@@ -141313,7 +146007,14 @@ preparesimulate(lua_State* L)
    status=lua_pcall(L,nargs,LUA_MULTRET,0);
    o->busy=FALSE;
    if(status)
+   {
+      
+      if(JParser_getStatus(&o->p)==JParsStat_Done)
+      {
+         o->p.status=JParsStat_IntfErr;
+      }
       return lua_error(L);
+   }
    return lua_gettop(L);
 }
 
@@ -141342,8 +146043,7 @@ static const luaL_Reg ljsonParserLib[] = {
 static int seepromdriver(lua_State* L)
 {
    LJP* o = pushJSONParserAndInit(L, 1);
-   baluaENV_getmetatable(L, BA_JSONPARSER);
-   lua_setmetatable(L, -2); 
+   baluaENV_setmetatable(L, BA_JSONPARSER);
 
    
    lua_createtable(L, 1, 0); 
@@ -141743,7 +146443,7 @@ channelactive(lua_State* L)
 {
    struct BaTm stm;
    BaTimeEx* tex = toBaTime(L);
-   int local = balua_optboolean(L, 2, FALSE);
+   int local = balua_getOptBoolean(L, 2, FALSE);
    if(baTime2tmEx(tex, (BaBool)local, &stm))
       return switchstack(L);
 
@@ -141894,13 +146594,7 @@ sectionperms(lua_State* L, S64 processpending, S32 cpuidmpidr)
    tex->sec=processpending;
    tex->nsec=cpuidmpidr;
    tex->offset=0;
-   if(luaL_newmetatable(L, BA_DATETIME))
-   {
-      lua_pushvalue(L, -1);
-      lua_setfield(L, -2, "\137\137\151\156\144\145\170");
-      luaL_setfuncs(L,datetimeLib,0);
-   }
-   lua_setmetatable(L, -2); 
+   balua_setNamedMetatable(L, BA_DATETIME, datetimeLib);
 }
 
 void
@@ -142130,9 +146824,7 @@ typedef struct
 static int
 uart3resources(lua_State* L)
 {
-   lua_pushnil(L);
-   lua_pushliteral(L, "\111\156\166\141\154\151\144\040\143\141\154\154\040\151\156\040\163\145\154\145\143\164\145\144\040\162\145\163\160\157\156\163\145\040\163\164\141\164\145");
-   return 2;
+   return balua_pushError(L, "\111\156\166\141\154\151\144\040\143\141\154\154\040\151\156\040\163\145\154\145\143\164\145\144\040\162\145\163\160\157\156\163\145\040\163\164\141\164\145");
 }
 
 
@@ -142166,7 +146858,7 @@ registercpufreq(lua_State* L)
    LuaAsynchRespCont* arc = toArespCont(L);
    if( ! arc->resp )
       toAresp(L); 
-   if(balua_optboolean(L, 2, FALSE))
+   if(balua_getOptBoolean(L, 2, FALSE))
       HttpAsynchResp_setConClose(arc->resp);
    HttpAsynchResp_close(arc->resp);
    if(arc->onClose)
@@ -142186,6 +146878,17 @@ direntcallback(lua_State* L)
 }
 
 
+
+static const char*
+checkHeaderString(lua_State* L, int ix)
+{
+   size_t len;
+   const char* s=luaL_checklstring(L,ix,&len);
+   luaL_argcheck(L,!memchr(s,0,len),ix,"\145\155\142\145\144\144\145\144\040\116\125\114\040\151\156\040\110\124\124\120\040\150\145\141\144\145\162");
+   return s;
+}
+
+
 static int
 entryvaddr(lua_State* L)
 {
@@ -142195,7 +146898,8 @@ entryvaddr(lua_State* L)
    lua_pushboolean(L, HttpAsynchResp_setStatus(
                       resp,
                       (int)luaL_checkinteger (L, 2),
-                      luaL_optstring(L, 3, 0)) ? FALSE : TRUE);
+                      lua_isnoneornil(L,3) ? 0 : checkHeaderString(L,3)) ?
+                   FALSE : TRUE);
    return 1;
 }
 
@@ -142207,7 +146911,7 @@ hsmmcresource(lua_State* L)
    if(resp->headerSent)
       return uart3resources(L);
    lua_pushboolean(L,HttpAsynchResp_setHeader(
-                      resp,luaL_checkstring(L,2),luaL_checkstring(L,3)) ?
+                      resp,checkHeaderString(L,2),checkHeaderString(L,3)) ?
                    FALSE : TRUE);
    return 1;
 }
@@ -142303,8 +147007,7 @@ mousedisable(
    arc->resp=resp;
    arc->onClose=updatestolen;
    arc->onCloseData=mousebutton;
-   baluaENV_getmetatable(L, BA_TASYNCRESP);
-   lua_setmetatable(L, -2);
+   baluaENV_setmetatable(L, BA_TASYNCRESP);
 }
 
 
@@ -142360,7 +147063,7 @@ static int
 cfgchipconfig(lua_State* L)
 {
    HttpSession *o = LSession_check(L);
-   if(lua_isboolean(L, 2) && lua_toboolean(L, 2))
+   if(balua_isTrue(L, 2))
    {
       U8 buf[25];
       
@@ -142387,7 +147090,7 @@ bootinfoprocfs(lua_State* L)
    HttpSession *o = LSession_tosess(L);
    if(o)
    {
-      if(lua_isboolean(L, 2) && lua_toboolean(L, 2))
+      if(balua_isTrue(L, 2))
          o->lastAccessedTime = baGetUnixTime();
       ret=o->lastAccessedTime;
    }
@@ -142495,18 +147198,12 @@ dummyshared(lua_State* L)
 
    
    lua_pushvalue(L,2);
-   lua_rawget(L,  -2);
-   if (!lua_isnil(L,-1))
-   {
-      lua_remove(L,-2);
-      luaL_error(L, "\141\164\164\145\155\160\164\040\164\157\040\163\145\164\040\141\156\040\151\156\166\141\154\151\144\040\163\145\163\163\151\157\156\040\141\164\164\162\151\142\165\164\145");
-      return 0;
-   }
+   if (lua_rawget(L, -2) != LUA_TNIL)
+      return luaL_error(L, "\141\164\164\145\155\160\164\040\164\157\040\163\145\164\040\141\156\040\151\156\166\141\154\151\144\040\163\145\163\163\151\157\156\040\141\164\164\162\151\142\165\164\145");
    lua_pop(L,1); 
 
    id = HttpSession_getId(o);
-   lua_rawgeti(L, -1, id);
-   if (!lua_istable(L, -1))
+   if (lua_rawgeti(L, -1, id) != LUA_TTABLE)
    {
       
       LuaSessionAttribute* so =
@@ -142524,7 +147221,6 @@ dummyshared(lua_State* L)
    lua_pushvalue(L, 2);
    lua_pushvalue(L, 3);
    lua_rawset(L, -3);
-   lua_pop(L,1); 
    return 0;
 }
 
@@ -142534,24 +147230,15 @@ disablecoherency(lua_State* L)
 {
    HttpSession* o = LSession_check(L);
    U32 id;
-   lua_getmetatable(L,1);
-   if (!lua_istable(L, -1))
-   {
-      luaL_error(L, "\156\157\040\155\145\164\141\164\141\142\154\145\040\157\156\040\163\145\163\163\151\157\156\040\157\142\152\145\143\164");
-   }
+   if (!lua_getmetatable(L,1))
+      return luaL_error(L, "\156\157\040\155\145\164\141\164\141\142\154\145\040\157\156\040\163\145\163\163\151\157\156\040\157\142\152\145\143\164");
    lua_pushvalue(L,2); 
-   lua_rawget(L,  -2); 
-   if (!lua_isnil(L,-1)) 
-   {
-      lua_remove(L,-2);
+   if (lua_rawget(L, -2) != LUA_TNIL)
       return 1; 
-   }
    lua_pop(L,1);
 
    id = HttpSession_getId(o);
-   lua_rawgeti(L, -1, id);
-   lua_remove(L,-2);
-   if (!lua_istable(L, -1))
+   if (lua_rawgeti(L, -1, id) != LUA_TTABLE)
    {
       lua_pushnil(L);
    }
@@ -142559,9 +147246,8 @@ disablecoherency(lua_State* L)
    {
       lua_pushvalue(L, 2);
       lua_rawget(L, -2);
-      lua_remove(L,-2);
    }
-   return 1;
+   return 1; 
 }
 
 
@@ -142622,8 +147308,7 @@ LSessionENV_push(lua_State* L, HttpSession* s)
       LSession* ls = (LSession*)lua_newuserdata(L, sizeof(LSession));
       ls->id = HttpSession_getId(s);
       ls->locked=FALSE; 
-      baluaENV_getmetatable(L, BA_TSESSION);
-      lua_setmetatable(L, -2);
+      baluaENV_setmetatable(L, BA_TSESSION);
    }
    else
       lua_pushboolean(L, 0);
@@ -142657,10 +147342,8 @@ static int
 otheronline(lua_State* L,HttpCookie* helperrgmii,LHttpCommand* lcmd,int devicetimings)
 {
    LCookie* lc = (LCookie*)lua_newuserdata(L, sizeof(LCookie));
-   baluaENV_getmetatable(L, BA_TCOOKIE);
-   lua_setmetatable(L, -2);
-   lua_pushvalue(L,devicetimings);
-   lc->cmdRef=luaL_ref(L, LUA_REGISTRYINDEX);
+   baluaENV_setmetatable(L, BA_TCOOKIE);
+   lc->cmdRef=balua_refIx(L, devicetimings);
    lc->cookie=helperrgmii;
    lc->lcmd=lcmd;
    return 1;
@@ -142699,38 +147382,32 @@ setupsigframe(lua_State* L)
    return 0;
 }
 
+
 static int
-enablemodule(lua_State* L)
+LCookie_string(lua_State* L, const char* (*get)(HttpCookie*),
+               int (*set)(HttpCookie*, const char*))
 {
    HttpCookie* c = LCookie_check(L);
    int status;
-   int n = lua_gettop(L);
-   if (n < 2)
+   if (lua_gettop(L) < 2)
    {
-      const char* s = HttpCookie_getComment(c);
-      if (s) lua_pushstring(L, s);
-      else lua_pushnil(L);
+      lua_pushstring(L, get(c));
       return 1;
    }
-   status = HttpCookie_setComment(c, luaL_checkstring(L,2));
+   status = set(c, luaL_checkstring(L,2));
    return status ? balua_pushstatus(L,status) : 0;
+}
+
+static int
+enablemodule(lua_State* L)
+{
+   return LCookie_string(L, HttpCookie_getComment, HttpCookie_setComment);
 }
 
 static int
 probedecode(lua_State* L)
 {
-   HttpCookie* c = LCookie_check(L);
-   int status;
-   int n = lua_gettop(L);
-   if (n < 2)
-   {
-      const char* s = HttpCookie_getDomain(c);
-      if (s) lua_pushstring(L, s);
-      else lua_pushnil(L);
-      return 1;
-   }
-   status = HttpCookie_setDomain(c, luaL_checkstring(L,2));
-   return status ? balua_pushstatus(L,status) : 0;
+   return LCookie_string(L, HttpCookie_getDomain, HttpCookie_setDomain);
 }
 
 static int
@@ -142751,74 +147428,46 @@ extdevstatus(lua_State* L)
 static int
 returnvalue(lua_State* L)
 {
-   const char* s = HttpCookie_getName(LCookie_check(L));
-   if (s) lua_pushstring(L, s);
-   else lua_pushnil(L);
+   lua_pushstring(L, HttpCookie_getName(LCookie_check(L)));
    return 1;
 }
 
 static int
 invalidindexed(lua_State* L)
 {
+   return LCookie_string(L, HttpCookie_getPath, HttpCookie_setPath);
+}
+
+static int
+LCookie_flag(lua_State* L, BaBool (*get)(HttpCookie*),
+             void (*set)(HttpCookie*, BaBool))
+{
    HttpCookie* c = LCookie_check(L);
-   int status;
-   int n = lua_gettop(L);
-   if (n < 2)
+   if (lua_gettop(L) < 2)
    {
-      const char* s = HttpCookie_getPath(c);
-      if (s) lua_pushstring(L, s);
-      else lua_pushnil(L);
+      lua_pushboolean(L, get(c));
       return 1;
    }
-   status = HttpCookie_setPath(c, luaL_checkstring(L,2));
-   return status ? balua_pushstatus(L,status) : 0;
+   set(c, (BaBool)lua_toboolean(L,2));
+   return 0;
 }
 
 static int
 immedretired(lua_State* L)
 {
-   HttpCookie* c = LCookie_check(L);
-   int n = lua_gettop(L);
-   if (n < 2)
-   {
-      int val = HttpCookie_getSecure(c);
-      lua_pushboolean(L, val);
-      return 1;
-   }
-   HttpCookie_setSecure(c, (BaBool)lua_toboolean(L,2));
-   return 0;
+   return LCookie_flag(L, HttpCookie_getSecure, HttpCookie_setSecure);
 }
 
 static int
 dbdmasuspend(lua_State* L)
 {
-   HttpCookie* c = LCookie_check(L);
-   int n = lua_gettop(L);
-   if (n < 2)
-   {
-      int val = HttpCookie_getHttpOnly(c);
-      lua_pushboolean(L, val);
-      return 1;
-   }
-   HttpCookie_setHttpOnly(c, (BaBool)lua_toboolean(L,2));
-   return 0;
+   return LCookie_flag(L, HttpCookie_getHttpOnly, HttpCookie_setHttpOnly);
 }
 
 static int
 clkdmrestore(lua_State* L)
 {
-   HttpCookie* c = LCookie_check(L);
-   int status;
-   int n = lua_gettop(L);
-   if (n < 2)
-   {
-      const char* s = HttpCookie_getValue(c);
-      if (s) lua_pushstring(L, s);
-      else lua_pushnil(L);
-      return 1;
-   }
-   status = HttpCookie_setValue(c, luaL_checkstring(L,2));
-   return status ? balua_pushstatus(L,status) : 0;
+   return LCookie_string(L, HttpCookie_getValue, HttpCookie_setValue);
 }
 
 static const luaL_Reg baCookieLib[] =
@@ -143057,16 +147706,8 @@ suspendenable(lua_State* L, Xrsp* x)
       deflateEnd(&x->strm);
    }
    x->type=0;
-   if(x->funcRef)
-   {
-      luaL_unref(L, LUA_REGISTRYINDEX, x->funcRef);
-      x->funcRef=0;  
-   }
-   if(x->threadRef)
-   {
-      luaL_unref(L, LUA_REGISTRYINDEX, x->threadRef);
-      x->threadRef=0;  
-   }
+   balua_clearRef(L, &x->funcRef);
+   balua_clearRef(L, &x->threadRef);
    x->resp=0;
 }
 
@@ -143372,8 +148013,7 @@ LHttpCommand_create(lua_State* LM, HttpCommand* cmd)
    {  
       lua_State* L = lua_newthread(LM);
       int cminstclkdm=luaL_ref(LM, LUA_REGISTRYINDEX);
-      lcmd = lua_newuserdata(L, sizeof(LHttpCommand));
-	  memset(lcmd,0,sizeof(LHttpCommand));
+      lcmd = balua_newZeroedUserdata(L, sizeof(LHttpCommand));
       balua_pushbatab(L);
       lua_rawgeti(L, -1, BA_THTTPCMD); 
       lua_setmetatable(L, 1); 
@@ -143502,13 +148142,20 @@ bonitopcicfg(lua_State* L)
 }
 
 #if BA_ENABLE_SHARKSSL
+typedef enum
+{
+   LHttp_Cipher, LHttp_Certificate, LHttp_TlsInfo
+} LHttpCryptoQuery;
+
 static int
-kernelnofault(lua_State *L, int messagefunctions)
+kernelnofault(lua_State *L, LHttpCryptoQuery what)
 {
    LHttpCommand* lcmd = LHttpCommand_check(L,1);
    if(lSharkSSLFuncs)
    {
-      if(messagefunctions)
+      if(what==LHttp_TlsInfo)
+         return lSharkSSLFuncs->pushTlsInfo(L,(SoDispCon*)lcmd->cmd->con);
+      if(what==LHttp_Certificate)
          return lSharkSSLFuncs->pushCertificate(L,(SoDispCon*)lcmd->cmd->con);
       return lSharkSSLFuncs->pushCipher(L,(SoDispCon*)lcmd->cmd->con);
    }
@@ -143519,13 +148166,19 @@ kernelnofault(lua_State *L, int messagefunctions)
 static int
 wm97xxdriver(lua_State *L)
 {
-   return kernelnofault(L, TRUE);
+   return kernelnofault(L, LHttp_Certificate);
 }
 
 static int
 pcimtdetect(lua_State *L)
 {
-   return kernelnofault(L, FALSE);
+   return kernelnofault(L, LHttp_Cipher);
+}
+
+static int
+allocatablepages(lua_State *L)
+{
+   return kernelnofault(L, LHttp_TlsInfo);
 }
 
 static int
@@ -143648,7 +148301,7 @@ parseiosapic(lua_State* L)
    info.username=luaL_optstring(L,2,0);
    strcpy((char*)info.password,"\137\141\165\164\157\154\157\147\151\156\137");
    info.maxUsers=(int)luaL_optinteger(L,3,1);
-   info.recycle= (BaBool)balua_optboolean(L, 4, TRUE);
+   info.recycle= (BaBool)balua_getOptBoolean(L, 4, TRUE);
    session = HttpRequest_getSession(&info.cmd->request,TRUE);
    if(session)
    {
@@ -143696,7 +148349,7 @@ au1100intclknames(lua_State* L)
 {
    HttpCommand* cmd=LHttpCommand_check(L,1)->cmd;
    AuthenticatedUser* user =  HttpRequest_getAuthenticatedUser(&cmd->request);
-   AuthenticatedUser_logout(user,(BaBool)balua_optboolean(L, 2, FALSE));
+   AuthenticatedUser_logout(user,(BaBool)balua_getOptBoolean(L, 2, FALSE));
    if (!user)
    {
       HttpSession* s = HttpRequest_getSession(&cmd->request, FALSE);
@@ -143736,7 +148389,7 @@ fixupr8169(lua_State* L)
 {
    lua_pushstring(L,HttpRequest_getRequestURL(
                      LHttpCommand_toReq(L),
-                     (lua_isboolean(L,2) && lua_toboolean(L,2)) ? 1 : 0));
+                     balua_isTrue(L, 2)));
    return 1;
 }
 
@@ -143820,9 +148473,7 @@ writeprobe(lua_State* L)
       int i;
       for (i=2; i<=np; ++i)
       {
-         const char* s = HttpRequest_getParameter(r, luaL_checkstring(L,i));
-         if (s) lua_pushstring(L,s);
-         else lua_pushnil(L);
+         lua_pushstring(L, HttpRequest_getParameter(r, luaL_checkstring(L,i)));
       }
       return np - 1;
    }
@@ -144442,7 +149093,7 @@ setupsdhci2(lua_State* L)
    }
    else if(status > 0)
    {
-      int blake2bsetkey = balua_optboolean(L,2,FALSE);
+      int blake2bsetkey = balua_getOptBoolean(L,2,FALSE);
       if(blake2bsetkey)
       {
          lua_pushboolean(L, TRUE);
@@ -144514,9 +149165,9 @@ setupucontext(lua_State* L)
 {
    LHttpCommand* lcmd = LHttpCommand_check(L,1);
    HttpResponse* r = &lcmd->cmd->response;
-   const char* url = luaL_checkstring(L,2);
-   int eventfilter = balua_optboolean(L,3,FALSE);
-   int blake2bsetkey = balua_optboolean(L,4,FALSE);
+   const char* url = checkHeaderString(L,2);
+   int eventfilter = balua_getOptBoolean(L,3,FALSE);
+   int blake2bsetkey = balua_getOptBoolean(L,4,FALSE);
    int status=HttpResponse_sendRedirectI(
       r,url,eventfilter?301:302);
    if( ! status )
@@ -144547,7 +149198,7 @@ videoremove(lua_State* L)
        !HttpResponse_containsHeader(r, "\103\157\156\164\145\156\164\055\124\171\160\145") )
    {
       return eventcnten(
-         L,HttpResponse_setContentType(r,luaL_checkstring(L,2)));
+         L,HttpResponse_setContentType(r,checkHeaderString(L,2)));
    }
    lua_pushboolean(L, FALSE);
    return 1;
@@ -144560,7 +149211,7 @@ memmapspace(lua_State* L)
    return eventcnten(L,
       HttpResponse_setDateHeader(
          LHttpCommand_toResp(L),
-         luaL_checkstring(L,2), (BaTime)luaL_checkinteger(L,3)));
+         checkHeaderString(L,2), (BaTime)luaL_checkinteger(L,3)));
 }
 
 
@@ -144575,10 +149226,10 @@ eventneeds(lua_State* L)
 static int
 instructionpointer(lua_State* L)
 {
-   return eventcnten(
-      L,
-      HttpResponse_setHeader(LHttpCommand_toResp(L), luaL_checkstring(L,2),
-      luaL_optstring(L,3, NULL), 1));
+   HttpResponse* r = LHttpCommand_toResp(L);
+   const char* name = checkHeaderString(L,2);
+   const char* value = lua_isnoneornil(L,3) ? 0 : checkHeaderString(L,3);
+   return eventcnten(L,HttpResponse_setHeader(r,name,value,TRUE));
 }
 
 
@@ -144602,8 +149253,7 @@ singledefault(lua_State* L)
    if(HttpResponse_committed(resp))
       eventcnten(L,E_IS_COMMITTED); 
 
-   x = (Xrsp*)lua_newuserdata(L, sizeof(Xrsp));
-   memset(x, 0 , sizeof(Xrsp));
+   x = (Xrsp*)balua_newZeroedUserdata(L, sizeof(Xrsp));
    x->resp=resp;
    DoubleList_constructor(&x->list);
    if(top > 1 && lua_type(L, 2) == LUA_TFUNCTION)
@@ -144612,8 +149262,7 @@ singledefault(lua_State* L)
       x->type=1; 
       Lt=lua_newthread(L); 
       x->threadRef=luaL_ref(L, LUA_REGISTRYINDEX);
-      lua_pushvalue(L, 2);
-      x->funcRef=luaL_ref(L, LUA_REGISTRYINDEX);
+      x->funcRef=balua_refIx(L, 2);
       BufPrint_constructor((BufPrint*)x, (void*)Lt, inteliommu);
    }
    else
@@ -144637,8 +149286,7 @@ singledefault(lua_State* L)
       x->type=2; 
       x->nodeSize = resp->defaultBodyPrint.bufSize;
    }
-   baluaENV_getmetatable(L, BA_TSETRESPONSE);
-   lua_setmetatable(L, -2); 
+   baluaENV_setmetatable(L, BA_TSETRESPONSE);
    if(HttpResponse_setResponseBuf(resp, (BufPrint*)x, TRUE))
    {
       suspendenable(L,x);
@@ -144834,8 +149482,7 @@ disableunused(lua_State* L)
    arc->onCloseData=0;
    HttpAsynchResp_constructor(
       &dr->super, dr->buf, DEF_RESP_BUF_SIZE, HttpResponse_getRequest(r));
-   baluaENV_getmetatable(L, BA_TASYNCRESP);
-   lua_setmetatable(L, -2);
+   baluaENV_setmetatable(L, BA_TASYNCRESP);
    return 1;
 }
 
@@ -144848,6 +149495,7 @@ static const luaL_Reg baHttpCmdLib[] = {
 #if BA_ENABLE_SHARKSSL
    {"\143\145\162\164\151\146\151\143\141\164\145"         ,  wm97xxdriver},
    {"\143\151\160\150\145\162"              ,  pcimtdetect},
+   {"\164\154\163\151\156\146\157"             ,  allocatablepages},
    {"\143\154\151\145\156\164\143\145\162\164"          ,  switcherdisable},
 #endif
    {"\143\150\145\143\153\164\151\155\145"           ,  rangeallowed},
@@ -145127,7 +149775,7 @@ platformpopulate(lua_State* L)
    if(lua_gettop(L) > 5)
    {
       luaL_checktype(L,6, LUA_TTABLE);
-      blake2bsetkey = balua_optboolean(L,7,FALSE);
+      blake2bsetkey = balua_getOptBoolean(L,7,FALSE);
       lua_settop(L,6);
    }
    else
@@ -145275,7 +149923,7 @@ boardsetup(AuthorizerIntf* super, AuthenticatedUser* user,
 
       if( ! lua_pcall(L,4,1,-6) )
       {
-         cachelsize = (lua_isboolean(L, -1) && lua_toboolean(L, -1))
+         cachelsize = balua_isTrue(L, -1)
             ? TRUE : FALSE;
       }
       luaL_unref(o->LM, LUA_REGISTRYINDEX, spiflashparts);
@@ -145292,10 +149940,8 @@ platformoemdata(lua_State* L)
    luaL_checktype(L,1,LUA_TFUNCTION);
    o = (LuaAuthorizer*)lua_newuserdata(L, sizeof(LuaAuthorizer));
    AuthorizerIntf_constructor((AuthorizerIntf*)o, boardsetup);
-   baluaENV_getmetatable(L, BA_TLUA_AUTHORIZER);
-   lua_setmetatable(L, -2);
-   lua_pushvalue(L,1);
-   o->funcRef=luaL_ref(L, LUA_REGISTRYINDEX);
+   baluaENV_setmetatable(L, BA_TLUA_AUTHORIZER);
+   o->funcRef=balua_refIx(L, 1);
    o->LM=balua_getmainthread(L);
    return 1;
 }
@@ -145334,10 +149980,8 @@ sead3begin(lua_State* L, JUserCont* uc, int cpucfgemulation)
    LJAuthorizer* o;
    o = (LJAuthorizer*)lua_newuserdata(L, sizeof(LJAuthorizer));
    JConstrCont_constructor((JConstrCont*)o, uc, 0);
-   baluaENV_getmetatable(L, BA_TJAUTHORIZER);
-   lua_setmetatable(L, -2);
-   lua_pushvalue(L,cpucfgemulation);
-   o->ljuserRef=luaL_ref(L, LUA_REGISTRYINDEX);
+   baluaENV_setmetatable(L, BA_TJAUTHORIZER);
+   o->ljuserRef=balua_refIx(L, cpucfgemulation);
    return 1;
 }
 
@@ -145367,7 +150011,7 @@ blasticache32(lua_State* L)
    LJAuthorizer* o = LJAuthorizer_check(L);
    
    lua_pushboolean(L, ((JConstrCont*)o)->caseSensensitive);
-   ((JConstrCont*)o)->caseSensensitive=(BaBool)balua_optboolean(L,2,FALSE);
+   ((JConstrCont*)o)->caseSensensitive=(BaBool)balua_getOptBoolean(L,2,FALSE);
    return 1;
 }
 
@@ -145440,8 +150084,7 @@ cpumaskcluster(lua_State* L)
    LJUser* o;
    o = (LJUser*)lua_newuserdata(L, sizeof(LJUser));
    JUserCont_constructor((JUserCont*)o,0);
-   baluaENV_getmetatable(L, BA_TJUSER);
-   lua_setmetatable(L, -2);
+   baluaENV_setmetatable(L, BA_TJUSER);
    return 1;
 }
 
@@ -145603,10 +150246,8 @@ timer0shutdown(lua_State* L)
    luaL_checktype(L,1,LUA_TFUNCTION);
    o = (LuaUser*)lua_newuserdata(L, sizeof(LuaUser));
    UserIntf_constructor((UserIntf*)o, graphtracing);
-   baluaENV_getmetatable(L, BA_TLUA_USER);
-   lua_setmetatable(L, -2);
-   lua_pushvalue(L,1);
-   o->funcRef=luaL_ref(L, LUA_REGISTRYINDEX);
+   baluaENV_setmetatable(L, BA_TLUA_USER);
+   o->funcRef=balua_refIx(L, 1);
    o->LM=balua_getmainthread(L);
    return 1;
 }
@@ -145714,12 +150355,9 @@ decodegroup(LoginRespIntf* intf, AuthInfo* ai)
    if(ai->username)
    {
       lua_createtable(L,0,11);
-      lua_pushstring(L, ai->username);
-      lua_setfield(L, -2, "\165\163\145\162\156\141\155\145");
-      lua_pushstring(L, (char*)ai->password);
-      lua_setfield(L, -2, "\160\141\163\163\167\157\162\144");
-      lua_pushstring(L, ai->upwd);
-      lua_setfield(L, -2, "\165\160\167\144");
+      balua_setStringField(L, "\165\163\145\162\156\141\155\145", ai->username);
+      balua_setStringField(L, "\160\141\163\163\167\157\162\144", (char*)ai->password);
+      balua_setStringField(L, "\165\160\167\144", ai->upwd);
       lua_pushboolean(L, ai->recycle);
       lua_setfield(L, -2, "\162\145\143\171\143\154\145");
       lua_pushinteger(L, ai->maxUsers);
@@ -145746,7 +150384,7 @@ decodegroup(LoginRespIntf* intf, AuthInfo* ai)
       case AuthenticatedUserType_Form:   type = inframatch[2]; break;
       default: baAssert(0); type=0;
    }
-   lua_pushstring(L, type); lua_setfield(L, -2, "\164\171\160\145");
+   balua_setStringField(L, "\164\171\160\145", type);
    
    lua_pcall(L,2,1,-4);
    lcmd->curLspPathname=lowmemredirect;
@@ -145804,13 +150442,11 @@ siblingsmasks(lua_State* L)
       &o->loginResp, switcherrestore ?
       decodegroup : thumb32compose);
    o->LM=balua_getmainthread(L);
-   baluaENV_getmetatable(L, BA_TAUTHENTICATOR);
-   lua_setmetatable(L, -2);
-   lua_pushvalue(L,1); o->userRef=luaL_ref(L,LUA_REGISTRYINDEX);
+   baluaENV_setmetatable(L, BA_TAUTHENTICATOR);
+   o->userRef=balua_refIx(L, 1);
    if(switcherrestore)
    {
-      lua_pushvalue(L,switcherrestore);
-      o->respFuncRef=luaL_ref(L,LUA_REGISTRYINDEX);
+      o->respFuncRef=balua_refIx(L, switcherrestore);
    }
    o->authType=assignunassigned;
    deviceinterrupt=o+1;
@@ -145934,8 +150570,7 @@ baluaENV_createDir(lua_State* L,int mtId,size_t dirSize)
 {
    LHttpDir* debughandler=(LHttpDir*)lua_newuserdata(L, sizeof(LHttpDir)+dirSize);
    memset(debughandler,0,sizeof(LHttpDir));
-   baluaENV_getmetatable(L, mtId);
-   lua_setmetatable(L, -2);
+   baluaENV_setmetatable(L, mtId);
 
    
    lua_newtable(L);
@@ -146109,7 +150744,7 @@ static int singleftosiz(lua_State* L)
       {
          LHttpDir* lparent=LHttpDir_toBase(dir);
          LHttpDir* lchild=LHttpDir_toBase(child);
-         if(balua_optboolean(L, 3, FALSE))
+         if(balua_getOptBoolean(L, 3, FALSE))
          {
             lua_pushvalue(L,2); 
             lchild->parentRef=eventmutex(lparent,L);
@@ -146133,7 +150768,7 @@ removemapping(lua_State* L)
    HttpDir* dir = (HttpDir*)(o+1);
    LHttpCommand* lcmd = LHttpCommand_check(L,2);
    const char* relPath=luaL_checkstring(L, 3);
-   int reporthardware = balua_optboolean(L,4,FALSE);
+   int reporthardware = balua_getOptBoolean(L,4,FALSE);
    HttpDir_Service serviceFunc;
    if(lcmd->curDir == dir)
    {
@@ -146340,8 +150975,9 @@ LHttpResRdr_loadLsp(lua_State* L, IoIntf* io, const char* pathname, IoStat* st)
                s = lua_tolstring(L, -1, &l);
                lua_pushfstring(L,"\100\045\163", pathname);
                status = luaL_loadbuffer(L, s, l, lua_tostring(L,-1));
-               lua_remove(L, -2); 
-               lua_remove(L, -2); 
+               
+               lua_copy(L, -1, -3);
+               lua_pop(L, 2); 
             }
             else
             {
@@ -146825,9 +151461,7 @@ setupmmcsd(lua_State *L)
          case -3: emsg="\154\157\143\153\156\157\164\146\157\165\156\144"; break;
          default: emsg="\146\141\151\154\145\144";
       }
-      lua_pushnil(L);
-      lua_pushstring(L, emsg);
-      return 2;
+      return balua_pushError(L, emsg);
    }
    return 1;
 }
@@ -146896,27 +151530,39 @@ static const luaL_Reg baCreateLib[] = {
 void
 LHttpDir_register(lua_State *L)
 {
+   
+   static const struct
+   {
+      U8 id;
+      U8 base;
+      const luaL_Reg* methods;
+   } types[] = {
+      {BA_TSESSION, 0, baSessionLib},
+      {BA_TCOOKIE, 0, baCookieLib},
+      {BA_TSETRESPONSE, 0, baSetResponseLib},
+      {BA_THTTPCMD, 0, baHttpCmdLib},
+      {BA_TAUTHORIZERINTF, 0, baAuthorizerIntfLib},
+      {BA_TJAUTHORIZER, BA_TAUTHORIZERINTF, baLJAuthorizerLib},
+      {BA_TLUA_AUTHORIZER, BA_TAUTHORIZERINTF, baLAuthorizerLib},
+      {BA_TUSERINTF, 0, baUserIntfLib},
+      {BA_TJUSER, BA_TUSERINTF, baLJUserLib},
+      {BA_TLUA_USER, BA_TUSERINTF, baLuaUserLib},
+      {BA_TAUTHENTICATORINTF, 0, baLAuthenticatorIntfLib},
+      {BA_TAUTHENTICATOR, BA_TAUTHENTICATORINTF, baLAuthenticatorLib},
+      {BA_TDIR, 0, baDirLib},
+      {BA_TDIR_RSRDR, BA_TDIR, baResrdrLib},
+      {BA_TDIR_DAV, BA_TDIR, baWebDAVLib},
+      {BA_TUPLOAD, 0, baLUploadNodeLib},
+      {BA_TASYNCRESP, 0, baLuaAsynchResp}
+   };
+   size_t i;
    struct HttpServer* s = baluaENV_getparam(L)->server;
    baAssert(!s->lspOnTerminateRequest);
    s->lspOnTerminateRequest=ndelayfactor;
-   baluaENV_register(L,BA_TSESSION,0,baSessionLib);
-   baluaENV_register(L,BA_TCOOKIE,0,baCookieLib);
-   baluaENV_register(L,BA_TSETRESPONSE,0,baSetResponseLib);
-   baluaENV_register(L,BA_THTTPCMD,0,baHttpCmdLib);
-   baluaENV_register(L,BA_TAUTHORIZERINTF,0,baAuthorizerIntfLib);
-   baluaENV_register(L,BA_TJAUTHORIZER,BA_TAUTHORIZERINTF,baLJAuthorizerLib);
-   baluaENV_register(L,BA_TLUA_AUTHORIZER,BA_TAUTHORIZERINTF,baLAuthorizerLib);
-   baluaENV_register(L,BA_TUSERINTF,0,baUserIntfLib);
-   baluaENV_register(L,BA_TJUSER,BA_TUSERINTF,baLJUserLib);
-   baluaENV_register(L,BA_TLUA_USER,BA_TUSERINTF,baLuaUserLib);
-   baluaENV_register(L,BA_TAUTHENTICATORINTF,0,baLAuthenticatorIntfLib);
-   baluaENV_register(
-      L,BA_TAUTHENTICATOR,BA_TAUTHENTICATORINTF,baLAuthenticatorLib);
-   baluaENV_register(L,BA_TDIR,0,baDirLib);
-   baluaENV_register(L,BA_TDIR_RSRDR,BA_TDIR,baResrdrLib);
-   baluaENV_register(L,BA_TDIR_DAV,BA_TDIR,baWebDAVLib);
-   baluaENV_register(L,BA_TUPLOAD,0,baLUploadNodeLib);
-   baluaENV_register(L,BA_TASYNCRESP,0,baLuaAsynchResp);
+   for(i=0; i < sizeof(types)/sizeof(types[0]); i++)
+   {
+      baluaENV_register(L, types[i].id, types[i].base, types[i].methods);
+   }
 }
 
 
@@ -147217,11 +151863,7 @@ static int
 blockdword(lua_State* L)
 {
    LuaUserTracker* o = LuaUserTracker_getTracker(L);
-   if(o->funcRef)
-   {
-      luaL_unref(L, LUA_REGISTRYINDEX, o->funcRef);
-      o->funcRef=0;
-   }
+   balua_clearRef(L, &o->funcRef);
    if(lua_gettop(L) > 0)
    {
       luaL_checktype(L,1,LUA_TFUNCTION);
@@ -147303,6 +151945,8 @@ balua_usertracker_create(lua_State* L,
 }
 
 
+
+
 #ifndef BA_LIB
 #define BA_LIB
 #endif
@@ -147334,12 +151978,6 @@ static void* xp_alloc(void* context,void* ptr,size_t osize,size_t nsize)
    }
    
    return baLRealloc(ud->luastate,ptr,nsize);
-}
-
-static int asserthardreset(lua_State *L, const char* s) {
-   lua_pushnil(L);
-   lua_pushstring(L,s);
-   return 2;
 }
 
 static xparser* chk_parser_ptr(lua_State *L, int writeevtype)
@@ -147590,7 +152228,7 @@ static int quadrastart(lua_State *L)
    }
 
    ud = lua_newuserdata(L,sizeof(xp_udata));
-   if (!ud) return asserthardreset(L,"\146\141\151\154\145\144\040\164\157\040\143\162\145\141\164\145\040\165\163\145\162\144\141\164\141");
+   if (!ud) return balua_pushError(L,"\146\141\151\154\145\144\040\164\157\040\143\162\145\141\164\145\040\165\163\145\162\144\141\164\141");
    ud->p=NULL;
    ud->luastate=NULL;
    ud->incallback=0;
@@ -147617,7 +152255,7 @@ static int quadrastart(lua_State *L)
    if(!ud->p)
    {
       _XzY0x26B(ud);
-      return asserthardreset(L,"\146\141\151\154\145\144\040\164\157\040\143\162\145\141\164\145\040\170\160\141\162\163\145\162");
+      return balua_pushError(L,"\146\141\151\154\145\144\040\164\157\040\143\162\145\141\164\145\040\170\160\141\162\163\145\162");
    }
    ret=pwmtimerrestart(L,ud,uncorrectedframe,flags); 
    _XzY0x26B(ud);
@@ -147629,7 +152267,7 @@ static int quadrastart(lua_State *L)
    ud->p = NULL; 
    ud->luastate = NULL;
    if(ret<0)
-      return asserthardreset(L,"\114\165\141\040\143\141\154\154\142\141\143\153\040\163\164\141\143\153\040\145\170\150\141\165\163\164\145\144");
+      return balua_pushError(L,"\114\165\141\040\143\141\154\154\142\141\143\153\040\163\164\141\143\153\040\145\170\150\141\165\163\164\145\144");
    luaL_checkstack(L,1,"\130\115\114\040\111\116\111\124\040\162\145\163\165\154\164\163");
    lua_pushnil(L);
    lua_replace(L,-ret-1);
@@ -147660,7 +152298,7 @@ static int checkconstraints(lua_State *L)
    ret=xparser_reset(p,full); 
    _XzY0x26B(ud);
    if(ret<0)
-      return asserthardreset(L,"\114\165\141\040\143\141\154\154\142\141\143\153\040\163\164\141\143\153\040\145\170\150\141\165\163\164\145\144");
+      return balua_pushError(L,"\114\165\141\040\143\141\154\154\142\141\143\153\040\163\164\141\143\153\040\145\170\150\141\165\163\164\145\144");
    return ret;
 }
 
@@ -147728,7 +152366,7 @@ static int _XzY0x279(lua_State* L)
    int ret=xparser_finish(p);
    _XzY0x26B(ud);
    if(ret)
-      return asserthardreset(L,xparser_errormsg(p));
+      return balua_pushError(L,xparser_errormsg(p));
    lua_pushboolean(L,1);
    return 1;
 }
@@ -148052,7 +152690,7 @@ static statehandler* declStates[] = {DOCTYPE, ATTLIST, ELEMENT, ENTITY_DECL, ENT
 
 static const char* entityNames[] = {"\154\164","\147\164","\141\155\160","\161\165\157\164","\141\160\157\163"};
 static const unsigned char entityChars[] = {'\074','\076','\046','\042','\047'}; 
-static int utf8Count[256] = { 
+static const unsigned char utf8Count[256] = { 
    1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,
    1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,
    1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,
@@ -148116,7 +152754,7 @@ static int checktxdone(unsigned char* buff, uint32 code)
 #define ws 0x09 
 #define xs 0x19 
 
-static int charflags[256] = {
+static const unsigned char charflags[256] = {
    00,00,00,00,00,00,00,00, 00,xs,xs,uu,uu,xs,00,00,
    00,00,00,00,00,00,00,00, 00,00,00,00,00,00,00,00,
    xs,xx,xx,xx,xx,xx,xx,xx, xx,xx,xx,xx,xx,nn,nn,xx,
@@ -148179,22 +152817,10 @@ static int _isNameStart(const uint32 disableprivileged)
 
 static int _isNameChar(const uint32 disableprivileged)
 {
-
-
-
-   return
-      (disableprivileged <= 0x2FF) ||
-      (disableprivileged >=0x300 && disableprivileged <= 0x36F) || 
-      (disableprivileged >=0x370 && disableprivileged <= 0x37D) ||
-      (disableprivileged >=0x37F && disableprivileged <= 0x1FFF) ||
-      (disableprivileged >=0x200C && disableprivileged <= 0x200D) ||
-      (disableprivileged >=0x203F && disableprivileged <= 0x2040) || 
-      (disableprivileged >=0x2070 && disableprivileged <= 0x218F) ||
-      (disableprivileged >=0x2C00 && disableprivileged <= 0x2FEF) ||
-      (disableprivileged >=0x3001 && disableprivileged <= 0xD7FF) ||
-      (disableprivileged >=0xF900 && disableprivileged <= 0xFDCF) ||
-      (disableprivileged >=0xFDF0 && disableprivileged <= 0xFFFD) ||
-      (disableprivileged >=0x10000 && disableprivileged <= 0xEFFFF);
+   
+   return _isNameStart(disableprivileged) ||
+      (disableprivileged >=0x300 && disableprivileged <= 0x36F) ||
+      (disableprivileged >=0x203F && disableprivileged <= 0x2040);
 }
 
 #ifdef mightgetused
@@ -148221,7 +152847,7 @@ static int nandflashtiming(const uint32 disableprivileged)
    return disableprivileged=='\104' || disableprivileged=='\101' || disableprivileged=='\105' || disableprivileged=='\116'; 
 }
 
-static int hexVals[256] = { 
+static const signed char hexVals[256] = { 
    -1, -1, -1, -1, -1, -1, -1, -1, -1,-1,-1,-1,-1,-1,-1,-1,
    -1, -1, -1, -1, -1, -1, -1, -1, -1,-1,-1,-1,-1,-1,-1,-1,
    -1, -1, -1, -1, -1, -1, -1, -1, -1,-1,-1,-1,-1,-1,-1,-1,
@@ -150960,6 +155586,7 @@ HttpClient_request(HttpClient* o,
    const char* port;
    const char* path;
    const char* method;
+   const HttpClientKeyVal* rtcmatch2clockdev;
    char* ptr;
    BufPrint* b = (BufPrint*)&o->db;
    int resp;
@@ -150975,6 +155602,15 @@ HttpClient_request(HttpClient* o,
    {
       o->lastError=E_INCORRECT_USE;
       return E_INCORRECT_USE;
+   }
+   
+   for(rtcmatch2clockdev=headers; rtcmatch2clockdev && rtcmatch2clockdev->key; rtcmatch2clockdev++)
+   {
+      if(!httpValidFieldName(rtcmatch2clockdev->key) || !httpValidFieldValue(rtcmatch2clockdev->val))
+      {
+         o->lastError=E_INVALID_PARAM;
+         return E_INVALID_PARAM;
+      }
    }
    if (o->readTmo == 0)
       o->readTmo = 100; 
@@ -151195,12 +155831,10 @@ L_defPorts:
          BufPrint_write(b, "\124\162\141\156\163\146\145\162\055\105\156\143\157\144\151\156\147\072\040\143\150\165\156\153\145\144\015\012",-1);
       }
    }
-   if(headers)
+   
+   for(rtcmatch2clockdev=headers; rtcmatch2clockdev && rtcmatch2clockdev->key; rtcmatch2clockdev++)
    {
-      for(; headers->key ; headers++)
-      {
-         BufPrint_printf(b, "\045\163\072\040\045\163\015\012",headers->key,headers->val);
-      }
+      BufPrint_printf(b, "\045\163\072\040\045\163\015\012",rtcmatch2clockdev->key,rtcmatch2clockdev->val);
    }
    if(userPass)
       edma1device(b, userPass, FALSE);
@@ -153621,7 +158255,7 @@ hugepagerange(LHttpClient* lc, lua_State* L, int err)
 
 
 static void
-writeentry(lua_State* L, int ix, BaBool query)
+writeentry(lua_State* L, int ix, BaBool query, BaBool key)
 {
    size_t len;
    const char* text;
@@ -153630,10 +158264,16 @@ writeentry(lua_State* L, int ix, BaBool query)
    text=lua_tolstring(L,ix,&len);
    if(memchr(text,0,len)) luaL_error(L,"\145\155\142\145\144\144\145\144\040\116\125\114\040\151\156\040\110\124\124\120\040\164\141\142\154\145");
    if(query)
+   {
       for(; *text; text++)
+      {
          if(((U8)*text < 0x20 && *text != '\011' &&
              *text != '\015' && *text != '\012') || (U8)*text == 0x7F)
             luaL_error(L,"\151\156\166\141\154\151\144\040\161\165\145\162\171\040\143\150\141\162\141\143\164\145\162");
+      }
+   }
+   else if(key ? !httpValidFieldName(text) : !httpValidFieldValue(text))
+      luaL_error(L,key ? "\151\156\166\141\154\151\144\040\110\124\124\120\040\150\145\141\144\145\162\040\156\141\155\145" : "\151\156\166\141\154\151\144\040\110\124\124\120\040\150\145\141\144\145\162\040\166\141\154\165\145");
 }
 
 int
@@ -153645,20 +158285,20 @@ calcTabSize(lua_State* L, int ix, BaBool query)
       lua_pushnil(L);  
       while(lua_next(L, ix) != 0)
       {
-         writeentry(L,-2,query);
+         writeentry(L,-2,query,TRUE);
          if(lua_istable(L, -1))
          {
             lua_pushnil(L);  
             while(lua_next(L, -2) != 0)
             {
-               writeentry(L,-1,query);
+               writeentry(L,-1,query,FALSE);
                n++;
                lua_pop(L, 1);
             }
          }
          else
          {
-            writeentry(L,-1,query);
+            writeentry(L,-1,query,FALSE);
             n++;
          }
          lua_pop(L, 1);
@@ -153826,6 +158466,7 @@ r4000tlbchange(lua_State* L)
    size_t udSize,deasserthardreset=0;
    int n, hIx, qIx;
    int helperpacket;
+   int trusted;
 
    LHttpClient* lc = tc(L);
    udSize=0;
@@ -153837,8 +158478,7 @@ r4000tlbchange(lua_State* L)
    user = balua_getStringField(L, 2, "\165\163\145\162", 0);
    spinlockunlock = balua_getStringField(L, 2, "\160\141\163\163\167\157\162\144", 0);
    lua_getfield(L, 2, "\164\162\165\163\164\145\144");
-   if(lua_isboolean(L, -1))
-      HttpClient_setAcceptTrusted((HttpClient*)lc,(BaBool)lua_toboolean(L, -1));
+   trusted=lua_isboolean(L,-1) ? lua_toboolean(L,-1) : -1;
    lua_pop(L,1);
    fSize=s3c2416second(L);
    if(url[0] == '\167')
@@ -153921,6 +158561,8 @@ r4000tlbchange(lua_State* L)
          strcpy(ud,user);
       user=ud;
    }
+   if(trusted >= 0)
+      HttpClient_setAcceptTrusted((HttpClient*)lc,(BaBool)trusted);
    n=HttpClient_request(
       (HttpClient*)lc, method, url, user, params, headers, fSize);
    if(n) 
@@ -153974,6 +158616,13 @@ disarmkprobe(lua_State* L)
    LHttpClient* lc = tc(L);
    return pushCiphers(L, (SoDispCon*)lc);
 }
+
+static int
+messageoffsets(lua_State* L)
+{
+   LHttpClient* lc = tc(L);
+   return pushTlsInfo(L,(SoDispCon*)lc);
+}
 #endif
 
 
@@ -153998,9 +158647,7 @@ ethernetclkdm(lua_State* L)
       default: emsg = "\156\157\156\145";
    }
 #endif
-   lua_pushnil(L);
-   lua_pushstring(L, emsg);
-   return 2;
+   return balua_pushError(L, emsg);
 }
 
 
@@ -154340,6 +158987,7 @@ static const luaL_Reg httpClientLib[] = {
 #if BA_ENABLE_SHARKSSL
    {"\143\145\162\164\151\146\151\143\141\164\145", returnoffset},
    {"\143\151\160\150\145\162", disarmkprobe},
+   {"\164\154\163\151\156\146\157", messageoffsets},
 #endif
    {"\164\162\165\163\164\145\144", ethernetclkdm},
    {"\162\145\141\144", tc6393xbdevice},
@@ -154359,21 +159007,14 @@ allocnodedata(lua_State* L)
    U8 mode;
    BaBool systemsuspend=FALSE;
    BaLua_param* p = balua_getparam(L);
-   LHttpClient* lc = (LHttpClient*)lua_newuserdata(L, sizeof(LHttpClient));
+   LHttpClient* lc = (LHttpClient*)balua_newZeroedUserdata(L, sizeof(LHttpClient));
    HttpClient* c = (HttpClient*)lc;
 
    
-   memset(lc, 0, sizeof(LHttpClient));
    SoDispCon_invalidate((SoDispCon*)c);
+
    
-   
-   if(luaL_newmetatable(L, HTTPCLIENT))
-   {
-      lua_pushvalue(L, -1);
-      lua_setfield(L, -2, "\137\137\151\156\144\145\170");
-      luaL_setfuncs(L,httpClientLib,0);
-   }
-   lua_setmetatable(L, -2); 
+   balua_setNamedMetatable(L, HTTPCLIENT, httpClientLib);
 
    
    if(lua_gettop(L) > 1)
@@ -154446,9 +159087,7 @@ allocnodedata(lua_State* L)
 
 mallocError:
    
-   lua_pushnil(L);
-   lua_pushliteral(L,"\155\141\154\154\157\143");
-   return 2;
+   return balua_pushError(L, "\155\141\154\154\157\143");
 }
 
 
@@ -154499,9 +159138,7 @@ probetypes(lua_State* L)
    char* query;
    if(memchr(text,0,len))
    {
-      lua_pushnil(L);
-      lua_pushliteral(L,"\151\156\166\141\154\151\144\161\165\145\162\171");
-      return 2;
+      return balua_pushError(L, "\151\156\166\141\154\151\144\161\165\145\162\171");
    }
    query=baLStrdup(L,text);
    lua_newtable(L);
@@ -154526,9 +159163,7 @@ probetypes(lua_State* L)
          if(!timer4hwmod(name) || !timer4hwmod(value))
          {
             baFree(query);
-            lua_pushnil(L);
-            lua_pushliteral(L,"\151\156\166\141\154\151\144\161\165\145\162\171");
-            return 2;
+            return balua_pushError(L, "\151\156\166\141\154\151\144\161\165\145\162\171");
          }
          clearreset(L,name,value);
       }
@@ -154536,9 +159171,7 @@ probetypes(lua_State* L)
    }
    else
    {
-      lua_pushnil(L);
-      lua_pushliteral(L,"\155\141\154\154\157\143");
-      return 2;
+      return balua_pushError(L, "\155\141\154\154\157\143");
    }
    return 1;
 }
@@ -154836,7 +159469,7 @@ kprobedirect(ResIntfPtr super, const void* buf, size_t size)
       lua_pushlstring(L, buf, size);
       if( !pae40enabled(L, 1) )
       {
-         if(lua_isboolean(L, -1) && lua_toboolean(L, -1))
+         if(balua_isTrue(L, -1))
             status=0;
       }
    }
@@ -154897,7 +159530,7 @@ da9034subdevs(ResIntfPtr super)
    o->L=0;
    gnttabunmap(L,o->tref);
    if(ts409buttons(L, "\143\154\157\163\145", 0, &status))
-      status=lua_isboolean(L, -1) && lua_toboolean(L, -1) ? 0 : IOINTF_IOERROR;
+      status=balua_isTrue(L, -1) ? 0 : IOINTF_IOERROR;
    luaL_unref(o->lx.Lm, LUA_REGISTRYINDEX, o->tref);
    luaL_unref(o->lx.Lm, LUA_REGISTRYINDEX, o->lref);
    baFree(o);
@@ -155214,8 +159847,7 @@ supplygpiod(lua_State *L)
                            LuaIo_remove,
                            LuaIo_rmDir,
                            max1587asubdevs);
-      lua_pushvalue(L, 1); 
-      lio->tref=luaL_ref(L, LUA_REGISTRYINDEX);
+      lio->tref=balua_refIx(L, 1); 
       lio->lx.Lm=balua_getmainthread(L);
       *ptr=(IoIntf*)lio;
       return 1; 
@@ -155257,23 +159889,11 @@ balua_luaio(lua_State *L)
 
 #include "lxrc.h"
 
-static const char invalid[] = {"\151\156\166\141\154\151\144"};
+static const char flushrange[] = {"\151\156\166\141\154\151\144"};
 #if !SHARKSSL_PSA_CONSUMER
 static const char sha512final[] = {"\146\141\151\154\145\144"};
 #endif
 
-
-
-#ifndef BAPUSHSSTRERR
-#define BAPUSHSSTRERR
-static int
-reportpanic(lua_State *L, const char* err)
-{
-   lua_pushnil(L);
-   lua_pushstring(L, err);
-   return 2;
-}
-#endif
 
 static void
 clearrequest(lua_State *L, U8* data, size_t len)
@@ -155327,10 +159947,7 @@ clearrequest(lua_State *L, U8* data, size_t len)
 #if SHARKSSL_USE_MD5 || SHARKSSL_PSA_CONSUMER
 static int doublefnmsc(lua_State *L)
 {
-   SharkSslMd5Ctx* ctx;
-   lua_pushvalue(L, lua_upvalueindex(1));
-   ctx=lua_touserdata(L, -1);
-   lua_pop(L,1);
+   SharkSslMd5Ctx* ctx = lua_touserdata(L, lua_upvalueindex(1));
    if(lua_isstring(L,1))
    {
       size_t l;
@@ -155360,10 +159977,7 @@ static int doublefnmsc(lua_State *L)
 #if SHARKSSL_USE_SHA1 || SHARKSSL_PSA_CONSUMER
 static int genericresume(lua_State *L)
 {
-   SharkSslSha1Ctx* ctx;
-   lua_pushvalue(L, lua_upvalueindex(1));
-   ctx=lua_touserdata(L, -1);
-   lua_pop(L,1);
+   SharkSslSha1Ctx* ctx = lua_touserdata(L, lua_upvalueindex(1));
    if(lua_isstring(L,1))
    {
       size_t l;
@@ -155404,10 +160018,7 @@ _XzY0x63(lua_State* L)
 
 static int iommurelease(lua_State *L)
 {
-   SharkSslSha256Ctx* ctx;
-   lua_pushvalue(L, lua_upvalueindex(1));
-   ctx=lua_touserdata(L, -1);
-   lua_pop(L,1);
+   SharkSslSha256Ctx* ctx = lua_touserdata(L, lua_upvalueindex(1));
    if(lua_isstring(L,1))
    {
       size_t l;
@@ -155448,10 +160059,7 @@ _XzY0x64(lua_State* L)
 
 static int optimizekprobes(lua_State *L)
 {
-   SharkSslSha384Ctx* ctx;
-   lua_pushvalue(L, lua_upvalueindex(1));
-   ctx=lua_touserdata(L, -1);
-   lua_pop(L,1);
+   SharkSslSha384Ctx* ctx = lua_touserdata(L, lua_upvalueindex(1));
    if(lua_isstring(L,1))
    {
       size_t l;
@@ -155491,10 +160099,7 @@ _XzY0x65(lua_State* L)
 
 static int reportdeath(lua_State *L)
 {
-   SharkSslSha512Ctx* ctx;
-   lua_pushvalue(L, lua_upvalueindex(1));
-   ctx=lua_touserdata(L, -1);
-   lua_pop(L,1);
+   SharkSslSha512Ctx* ctx = lua_touserdata(L, lua_upvalueindex(1));
    if(lua_isstring(L,1))
    {
       size_t l;
@@ -155535,10 +160140,7 @@ typedef struct {
 
 static int clkdmallow(lua_State *L)
 {
-   SharkSslHMACCtx* ctx;
-   lua_pushvalue(L, lua_upvalueindex(1));
-   ctx=lua_touserdata(L, -1);
-   lua_pop(L,1);
+   SharkSslHMACCtx* ctx = lua_touserdata(L, lua_upvalueindex(1));
    if(lua_isstring(L,1))
    {
       size_t l;
@@ -155886,12 +160488,12 @@ secondaryharden(lua_State *L)
       if( (SharkSslParseASN1_getSequence(&fixupconfig) < 0) ||
           (buttonsbuffalo=deviceiisv4(&fixupconfig)) < 0 || buttonsbuffalo > 66)
       {
-         return reportpanic(L,invalid);
+         return balua_pushError(L,flushrange);
       }
       probebroadcom=fixupconfig.dataptr;
       if( (slen=deviceiisv4(&fixupconfig)) < 0 || slen > 66 )
       {
-         return reportpanic(L,invalid);
+         return balua_pushError(L,flushrange);
       }
       _XzY0x26F = buttonsbuffalo > slen ? buttonsbuffalo : slen;
       _XzY0x26F = _XzY0x26F <= 32 ? 32 : (_XzY0x26F <= 48 ? 48 : 66);
@@ -155916,7 +160518,7 @@ secondaryharden(lua_State *L)
       s=(U8*)luaL_checklstring(L,2,&len);
       slen= (int)len;
       if(buttonsbuffalo != slen || (buttonsbuffalo != 32 && buttonsbuffalo != 48 &&buttonsbuffalo != 66))
-         return reportpanic(L,invalid);
+         return balua_pushError(L,flushrange);
       while(0 == *r && buttonsbuffalo > 0)
       {
          r++;
@@ -155934,7 +160536,7 @@ secondaryharden(lua_State *L)
             &fixupconfig, (int)(buffer + sizeof(buffer) - fixupconfig.ptr)) < 0 ||
          SharkSslASN1Create_sequence(&fixupconfig) < 0)
       {
-         return reportpanic(L,invalid);
+         return balua_pushError(L,flushrange);
       }
       lua_pushlstring(L, (char*)SharkSslASN1Create_getData(&fixupconfig),
                       SharkSslASN1Create_getLen(&fixupconfig));
@@ -155966,7 +160568,7 @@ accessevent(lua_State *L)
    }
    if(n)
       return n;
-   return reportpanic(L, "\146\141\151\154\145\144");
+   return balua_pushError(L, "\146\141\151\154\145\144");
 }
 
 
@@ -156105,7 +160707,7 @@ vddarmconsumers(lua_State *L, EncDecAction action, int verify)
       supplyclock=3;
    }
    if( ! key )
-      return reportpanic(L, "\151\156\166\141\154\151\144\040\160\165\142\153\145\171");
+      return balua_pushError(L, "\151\156\166\141\154\151\144\040\160\165\142\153\145\171");
    earlyprintk=baLMalloc(L,dlen);
    if(earlyprintk)
    {
@@ -156144,7 +160746,7 @@ vddarmconsumers(lua_State *L, EncDecAction action, int verify)
                SHARKSSL_RSA_NO_PADDING : SHARKSSL_RSA_PKCS1_PADDING);
          if(n < 0)
          {
-            n = reportpanic(L, sha512final);
+            n = balua_pushError(L, sha512final);
          }
          else
          {
@@ -156155,11 +160757,11 @@ vddarmconsumers(lua_State *L, EncDecAction action, int verify)
       else
       {
         L_err:
-         n=reportpanic(L, "\111\156\143\157\162\162\145\143\164\040\165\163\145");
+         n=balua_pushError(L, "\111\156\143\157\162\162\145\143\164\040\165\163\145");
       }
    }
    else
-      n = reportpanic(L, "\155\141\154\154\157\143");
+      n = balua_pushError(L, "\155\141\154\154\157\143");
    if(earlyprintk)
       baFree(earlyprintk);
    SharkSslRSAKey_free(key);
@@ -156184,7 +160786,7 @@ statestackpop(lua_State *L, EncDecAction action)
       sharkssl_PEM(0,ENCDEC_ACTION_KEY_SIZE == action ? (char*)data :
                    luaL_checkstring(L,2),op.password,(SharkSslCert*)&key))
    {
-      return reportpanic(L, "\111\156\166\141\154\151\144\040\153\145\171");
+      return balua_pushError(L, "\111\156\166\141\154\151\144\040\153\145\171");
    }
    keysize=sharkssl_ECDSA_siglen(key);
    if(keysize)
@@ -156238,7 +160840,7 @@ statestackpop(lua_State *L, EncDecAction action)
       else
          n=-1;
       if(n < 0)
-         n = reportpanic(L, sha512final);
+         n = balua_pushError(L, sha512final);
       else
       {
          luaL_pushresultsize(&lB, n);
@@ -156365,7 +160967,7 @@ hdq1wclass(lua_State *L, int ix)
 static int
 outputdevice(lua_State* L)
 {
-   return reportpanic(L,"\144\145\143\162\171\160\164\040\146\141\151\154\145\144");
+   return balua_pushError(L,"\144\145\143\162\171\160\164\040\146\141\151\154\145\144");
 }
 
 
@@ -156415,7 +161017,7 @@ _XzY0x25A(lua_State *L)
          if(0 == padding) padding = 8;
       }
       if(!processconsole(o, L, dataLen+padding, o->mode))
-         return reportpanic(L,"\155\141\154\154\157\143");
+         return balua_pushError(L,"\155\141\154\154\157\143");
       memcpy(o->buf, input, dataLen);
       pmuv2events=dataLen; 
       dataLen+=padding;
@@ -156424,12 +161026,12 @@ _XzY0x25A(lua_State *L)
       input=o->buf;
    }
    else if(!processconsole(o, L, dataLen, o->mode))
-      return reportpanic(L,"\155\141\154\154\157\143");
+      return balua_pushError(L,"\155\141\154\154\157\143");
 #if SHARKSSL_PSA_CONSUMER
    if(o->mode == 1 && SharkSslAesCtx_Encrypt != o->ctxType)
       luaL_error(L, "\116\157\164\040\151\156\040\145\156\143\162\171\160\164\040\155\157\144\145");
    if(balua_psaSymmetric(o, input, (U16)dataLen, tagout, TRUE))
-      return reportpanic(L,"\145\156\143\162\171\160\164\040\146\141\151\154\145\144");
+      return balua_pushError(L,"\145\156\143\162\171\160\164\040\146\141\151\154\145\144");
 #else
    switch(o->mode)
    {
@@ -156479,7 +161081,7 @@ _XzY0x259(lua_State *L)
    if(o->mode == 1 && pmuv2events && (dataLen == 0 || (dataLen & 15)))
       return outputdevice(L);
    if(!processconsole(o, L, dataLen, o->mode))
-      return reportpanic(L,"\155\141\154\154\157\143");
+      return balua_pushError(L,"\155\141\154\154\157\143");
 #if SHARKSSL_PSA_CONSUMER
    if(o->mode == 1 && SharkSslAesCtx_Decrypt != o->ctxType)
       luaL_error(L, "\116\157\164\040\151\156\040\144\145\143\162\171\160\164\040\155\157\144\145");
@@ -156633,9 +161235,7 @@ savekmsgsetup(lua_State *L)
    iv = (U8*)luaL_checklstring(L,3,&_XzY0x213);
    if(keyLen != 16 && keyLen != 32)
       luaL_error(L, "\113\145\171\040\154\145\156\147\164\150\040\155\165\163\164\040\142\145\040\061\066\040\157\162\040\063\062", alg);
-   sym = (LBaSymmetric*)lua_newuserdata(L, sizeof(LBaSymmetric));
-   memset(sym,0,sizeof(LBaSymmetric));
-   if(luaL_newmetatable(L, BASYMMETRIC))
+   sym = (LBaSymmetric*)balua_newZeroedUserdata(L, sizeof(LBaSymmetric));
    {
       static const luaL_Reg lib[] = {
          {"\163\145\164\141\165\164\150",  serialprint},
@@ -156644,11 +161244,8 @@ savekmsgsetup(lua_State *L)
          {"\137\137\147\143", decodeuleb128},
          {NULL, NULL}
       };
-      lua_pushvalue(L, -1);
-      lua_setfield(L, -2, "\137\137\151\156\144\145\170");
-      luaL_setfuncs(L, lib, 0);
+      balua_setNamedMetatable(L, BASYMMETRIC, lib);
    }
-   lua_setmetatable(L, -2); 
    if( ! strcmp("\103\103\115", alg) )
    {
       if(_XzY0x213 != 12) { _XzY0x213 = 12; goto L_IvError; }
@@ -156674,8 +161271,7 @@ savekmsgsetup(lua_State *L)
    }
    else
       luaL_error(L, "\101\154\147\040\047\045\047\040\156\157\164\040\163\165\160\160\157\162\164\145\144",alg);
-   lua_pushvalue (L, 2); 
-   sym->keyRef=luaL_ref(L, LUA_REGISTRYINDEX); 
+   sym->keyRef=balua_refIx(L, 2); 
    sym->iv = baLMalloc(L, _XzY0x213);
    if(sym->iv)
    {
@@ -156683,7 +161279,7 @@ savekmsgsetup(lua_State *L)
       sym->ivLen=(int)_XzY0x213;
    }
    else
-      return reportpanic(L,"\155\141\154\154\157\143");
+      return balua_pushError(L,"\155\141\154\154\157\143");
    return 1;
 
   L_IvError:
@@ -156873,8 +161469,8 @@ balua_crypto(lua_State *L)
 #include <DynBuffer.h>
 
 
-#ifndef hwmodlookup
-
+#ifndef _SharkSslCon_h
+#include "../../src/plugins/SharkSSL/src/SharkSslCon.h"
 #endif
 
 #include "lxrc.h"
@@ -156938,17 +161534,6 @@ resourcevendor(lua_State* L, int tabIx, const char* name, U16 def,
 }
 
 
-#ifndef BAPUSHSSTRERR
-#define BAPUSHSSTRERR
-static int
-reportpanic(lua_State *L, const char* err)
-{
-   lua_pushnil(L);
-   lua_pushstring(L, err);
-   return 2;
-}
-#endif
-
 
 static char*
 loadFile(lua_State *L, IoIntf* io, const char* fn, size_t* size)
@@ -156960,7 +161545,7 @@ loadFile(lua_State *L, IoIntf* io, const char* fn, size_t* size)
    int status=io->statFp(io, fn, &st);
    if(status || !(fp=io->openResFp(io, fn, OpenRes_READ, &status, 0)))
    {
-      reportpanic(L,baErr2Str(status));
+      balua_pushError(L,baErr2Str(status));
       return 0;
    }
    *size=(size_t)st.size;
@@ -156975,7 +161560,7 @@ loadFile(lua_State *L, IoIntf* io, const char* fn, size_t* size)
       return buf;
    }
    if(buf) baFree(buf);
-   reportpanic(L,baErr2Str(status));
+   balua_pushError(L,baErr2Str(status));
    return 0;
 }
 
@@ -157051,8 +161636,7 @@ simtecocirq(lua_State *L, SharkSslCertInfo* cert)
                const char* type = SubjectAltName_getTag(&s) == SUBJECTALTNAME_DNSNAME ? "\104\116\123" :
                     SubjectAltName_getTag(&s) == SUBJECTALTNAME_URI ? "\125\122\111" : "\111\120";
                lua_createtable(L, 0, 2);
-               lua_pushstring(L, type);
-               lua_setfield(L, -2, "\164\171\160\145");
+               balua_setStringField(L, "\164\171\160\145", type);
                lua_pushlstring(L, (char*)SubjectAltName_getPtr(&s), SubjectAltName_getLen(&s));
                lua_setfield(L, -2, "\166\141\154\165\145");
                lua_rawseti(L, namesIx, ++n);
@@ -157081,7 +161665,7 @@ pushCertificate(lua_State *L, SoDispCon* con)
    SharkSslCon* sc;
    SharkSslCertInfo* cert;
    if(SoDispCon_getSharkSslCon(con, &sc) != TRUE)
-      return reportpanic(L,baErr2Str(E_TLS_NOT_ENABLED));
+      return balua_pushError(L,baErr2Str(E_TLS_NOT_ENABLED));
    if((cert=SharkSslCon_getCertInfo(sc)) != 0)
    {
       simtecocirq(L, cert);
@@ -157096,13 +161680,10 @@ pushCertificate(lua_State *L, SoDispCon* con)
 }
 
 
-int
-pushCiphers(lua_State *L, SoDispCon* con)
+static const char*
+lsharkssl_cipherName(SharkSslCon* sc)
 {
    const char* c;
-   SharkSslCon* sc;
-   if(SoDispCon_getSharkSslCon(con, &sc) != TRUE)
-      return reportpanic(L,baErr2Str(E_TLS_NOT_ENABLED));
    switch(SharkSslCon_getCiphersuite(sc))
    {
       #if SHARKSSL_TLS_1_3
@@ -157135,9 +161716,106 @@ pushCiphers(lua_State *L, SoDispCon* con)
       #endif   
       default: c="\125\116\113\116\117\127\116";
    }
-   lua_pushstring(L, c);
-   lua_pushstring(L, SHARKSSL_PROTOCOL_TLS_1_3==SharkSslCon_getProtocol(sc) ? "\124\114\123\137\061\137\063" : "\124\114\123\137\061\137\062");
+   return c;
+}
+
+
+static const char*
+lsharkssl_protocol(SharkSslCon* sc)
+{
+   return SharkSslCon_getProtocol(sc)==SHARKSSL_PROTOCOL_TLS_1_3 ?
+      "\124\114\123\137\061\137\063" : "\124\114\123\137\061\137\062";
+}
+
+
+int
+pushCiphers(lua_State *L, SoDispCon* con)
+{
+   SharkSslCon* sc;
+   if(SoDispCon_getSharkSslCon(con, &sc) != TRUE)
+      return balua_pushError(L,baErr2Str(E_TLS_NOT_ENABLED));
+   lua_pushstring(L, lsharkssl_cipherName(sc));
+   lua_pushstring(L, lsharkssl_protocol(sc));
    return 2;
+}
+
+
+
+static const struct
+{
+   U16 id;
+   BaBool hybrid;
+   const char* name;
+} lsharkssl_groups[] = {
+#if SHARKSSL_ENABLE_PQC
+#if SHARKSSL_HAS_X25519MLKEM768
+   { SHARKSSL_GROUP_X25519MLKEM768, TRUE, "\130\062\065\065\061\071\115\114\113\105\115\067\066\070" },
+#endif
+#if SHARKSSL_HAS_SECP256R1MLKEM768
+   { SHARKSSL_GROUP_SECP256R1MLKEM768, TRUE, "\123\145\143\120\062\065\066\162\061\115\114\113\105\115\067\066\070" },
+#endif
+#if SHARKSSL_HAS_SECP384R1MLKEM1024
+   { SHARKSSL_GROUP_SECP384R1MLKEM1024, TRUE, "\123\145\143\120\063\070\064\162\061\115\114\113\105\115\061\060\062\064" },
+#endif
+#if SHARKSSL_HAS_SECP256R1MLKEM512
+   { SHARKSSL_GROUP_SECP256R1MLKEM512, TRUE, "\123\145\143\120\062\065\066\162\061\115\114\113\105\115\065\061\062" },
+#endif
+#if SHARKSSL_ENABLE_MLKEM_STANDALONE
+   { SHARKSSL_GROUP_MLKEM768, FALSE, "\115\114\113\105\115\067\066\070" },
+   { SHARKSSL_GROUP_MLKEM1024, FALSE, "\115\114\113\105\115\061\060\062\064" },
+#endif
+#endif
+   { TLS_NAMEDGROUP_CURVE25519, FALSE, "\130\062\065\065\061\071" },
+   { TLS_NAMEDGROUP_CURVE448, FALSE, "\130\064\064\070" },
+   { ucb1400pdata, FALSE, "\163\145\143\160\062\065\066\162\061" },
+   { pciercxcfg034, FALSE, "\163\145\143\160\063\070\064\162\061" },
+   { audiopdata, FALSE, "\163\145\143\160\065\062\061\162\061" },
+   { TLS_NAMEDGROUP_BRAINPOOLP256R1TLS13, FALSE, "\142\162\141\151\156\160\157\157\154\120\062\065\066\162\061\164\154\163\061\063" },
+   { TLS_NAMEDGROUP_BRAINPOOLP384R1TLS13, FALSE, "\142\162\141\151\156\160\157\157\154\120\063\070\064\162\061\164\154\163\061\063" },
+   { TLS_NAMEDGROUP_BRAINPOOLP512R1TLS13, FALSE, "\142\162\141\151\156\160\157\157\154\120\065\061\062\162\061\164\154\163\061\063" },
+   { 0, FALSE, 0 }
+};
+
+
+
+int
+pushTlsInfo(lua_State* L, SoDispCon* con)
+{
+   SharkSslCon* sc;
+   U16 group;
+   int i;
+   if(SoDispCon_getSharkSslCon(con,&sc) != TRUE)
+      return balua_pushError(L,baErr2Str(E_TLS_NOT_ENABLED));
+   if(!SharkSslCon_isHandshakeComplete(sc))
+      return balua_pushError(L,"\150\141\156\144\163\150\141\153\145\160\145\156\144\151\156\147");
+   group=SharkSslCon_getNegotiatedGroup(sc);
+   lua_createtable(L,0,group ? 7 : 4);
+   balua_setStringField(L,"\143\151\160\150\145\162",lsharkssl_cipherName(sc));
+   balua_setStringField(L,"\160\162\157\164\157\143\157\154",lsharkssl_protocol(sc));
+   lua_pushboolean(L,SharkSslCon_wasHelloRetryRequest(sc));
+   lua_setfield(L,-2,"\150\162\162");
+#if SHARKSSL_ENABLE_SESSION_CACHE
+   lua_pushboolean(L,SharkSslCon_isResumed(sc));
+#else
+   lua_pushboolean(L,FALSE);
+#endif
+   lua_setfield(L,-2,"\162\145\163\165\155\145\144");
+   if(group)
+   {
+      lua_pushinteger(L,group);
+      lua_setfield(L,-2,"\147\162\157\165\160\151\144");
+      for(i=0; lsharkssl_groups[i].id; i++)
+      {
+         if(lsharkssl_groups[i].id == group)
+         {
+            balua_setStringField(L,"\147\162\157\165\160",lsharkssl_groups[i].name);
+            lua_pushboolean(L,lsharkssl_groups[i].hybrid);
+            lua_setfield(L,-2,"\150\171\142\162\151\144");
+            break;
+         }
+      }
+   }
+   return 1;
 }
 
 
@@ -157149,7 +161827,6 @@ pushCiphers(lua_State *L, SoDispCon* con)
 typedef struct {
    SharkSslCertStore super;
    int refCounter; /* Reference counter */
-   int regRef; /* Lua registry reference */
 } LCertstore;
 
 
@@ -157174,14 +161851,14 @@ resourcesurvey(lua_State *L)
    {
       const char* cert = luaL_checklstring(L, 2, &len);
       if( (buf=baLMalloc(L,len+1)) == 0)
-         return reportpanic(L,baErr2Str(E_MALLOC));
+         return balua_pushError(L,baErr2Str(E_MALLOC));
       memcpy(buf,cert,len);
       buf[len]=0;
    }
    status=SharkSslCertStore_add(cs, buf, (U32)len);
    baFree(buf);
    if(status < 0)
-      return reportpanic(L,baErr2Str(status));
+      return balua_pushError(L,baErr2Str(status));
    lua_pushinteger(L,status); 
    return 1;
 }
@@ -157201,37 +161878,51 @@ flash1partitions(lua_State *L)
    if(SharkSslCertStore_assemble(cs, &ca))
    {
       
-      size_t listOff = (4 + cs->elements * (SHARKSSL_CA_LIST_NAME_SIZE
-                                             + SHARKSSL_CA_LIST_PTR_SIZE));
-      size_t size = listOff;
+      U16 count = cs->elements;
+      U32 modulecontext = 4 + (U32)count * SHARKSSL_CA_LIST_ELEMENT_SIZE;
+      U32 size = modulecontext;
+      U16 remaining = count;
       DoubleListEnumerator_constructor(&iter, &cs->certList);
       for (cert = (SharkSslCSCert*)DoubleListEnumerator_getElement(&iter); cert;
            cert = (SharkSslCSCert*)DoubleListEnumerator_nextElement(&iter))
       {
-         size += SharkSslCert_len(cert->ptr);
+         U16 len = SharkSslCert_len(cert->ptr);
+         if(!remaining || len < 4 || len == (U16)-1 || size > (U32)-1 - len)
+            return 0;
+         remaining--;
+         size += len;
       }
+      if(remaining || (size_t)size != size)
+         return 0;
       p = data = (U8*)lua_newuserdata(L, size);
 
       *p++ = SHARKSSL_CA_LIST_INDEX_TYPE;
       *p++ = 0;
-      *p++ = (U8)(((cs->elements) >> 8));
-      *p++ = (U8)((cs->elements) & 0xFF);
+      *p++ = (U8)(count >> 8);
+      *p++ = (U8)count;
 
+      remaining = count;
       DoubleListEnumerator_constructor(&iter, &cs->certList);
       for (cert = (SharkSslCSCert*)DoubleListEnumerator_getElement(&iter); cert;
            cert = (SharkSslCSCert*)DoubleListEnumerator_nextElement(&iter))
       {
-         size_t certSize;
+         U16 layoutsize = SharkSslCert_len(cert->ptr);
+         if(!remaining || layoutsize < 4 || layoutsize == (U16)-1 ||
+            layoutsize > size - modulecontext)
+            return 0;
+         remaining--;
          memcpy(p, cert->name, SHARKSSL_CA_LIST_NAME_SIZE);
          p += SHARKSSL_CA_LIST_NAME_SIZE;
-         *p++ = (U8)(listOff >> 24);
-         *p++ = (U8)(listOff >> 16);
-         *p++ = (U8)(listOff >>  8);
-         *p++ = (U8)(listOff & 0xFF);
-         certSize = SharkSslCert_len(cert->ptr);
-         memcpy(data + listOff, cert->ptr, certSize);
-         listOff += certSize;
+         *p++ = (U8)(modulecontext >> 24);
+         *p++ = (U8)(modulecontext >> 16);
+         *p++ = (U8)(modulecontext >>  8);
+         *p++ = (U8)(modulecontext & 0xFF);
+         memcpy(data + modulecontext, cert->ptr, layoutsize);
+         modulecontext += layoutsize;
       }
+      
+      if(remaining || modulecontext != size)
+         return 0;
       lua_pushlstring(L,(char*)data,size);
       return 1;
    }
@@ -157240,16 +161931,17 @@ flash1partitions(lua_State *L)
 #endif
 
 
+
 static LCertstore*
 certstore_lock(lua_State *L, int trapscommon)
 {
    LCertstore* lcs=toLCertStore(L,trapscommon);
-   if(lcs->refCounter++ == 0)
+   if(!lcs->refCounter)
    {
-      baAssert(!lcs->regRef);
-      lua_pushvalue(L, trapscommon);
-      lcs->regRef=luaL_ref(L, LUA_REGISTRYINDEX);
+      lua_pushvalue(L,trapscommon);
+      lua_rawsetp(L,LUA_REGISTRYINDEX,lcs);
    }
+   lcs->refCounter++;
    return lcs;
 }
 
@@ -157260,9 +161952,8 @@ replacettbr1(lua_State *L, LCertstore* lcs)
    baAssert(lcs->refCounter > 0);
    if(--lcs->refCounter == 0)
    {
-      baAssert(lcs->regRef);
-      luaL_unref(L, LUA_REGISTRYINDEX, lcs->regRef);
-      lcs->regRef=0;
+      lua_pushnil(L);
+      lua_rawsetp(L,LUA_REGISTRYINDEX,lcs);
    }
 }
 
@@ -157287,7 +161978,6 @@ typedef struct
    psa_key_id_t psaKey; /* Persistent key is owned by the platform, not GC. */
 #endif
    int refCounter; /* Reference counter */
-   int regRef; /* Lua registry reference */
 } LSharkCert;
 
 #define tocertix(L,ix) (LSharkCert*)luaL_checkudata(L,ix,SHARKCERT) 
@@ -157298,12 +161988,12 @@ static LSharkCert*
 sharkcert_lock(lua_State *L, int trapscommon)
 {
    LSharkCert* lsc=tocertix(L,trapscommon);
-   if(lsc->refCounter++ == 0)
+   if(!lsc->refCounter)
    {
-      baAssert(!lsc->regRef);
-      lua_pushvalue(L, trapscommon);
-      lsc->regRef=luaL_ref(L, LUA_REGISTRYINDEX);
+      lua_pushvalue(L,trapscommon);
+      lua_rawsetp(L,LUA_REGISTRYINDEX,lsc);
    }
+   lsc->refCounter++;
    return lsc;
 }
 
@@ -157315,9 +162005,8 @@ subnodeoffset(lua_State *L, LSharkCert* lsc)
    baAssert(lsc->refCounter > 0);
    if(--lsc->refCounter == 0)
    {
-      baAssert(lsc->regRef);
-      luaL_unref(L, LUA_REGISTRYINDEX, lsc->regRef);
-      lsc->regRef=0;
+      lua_pushnil(L);
+      lua_rawsetp(L,LUA_REGISTRYINDEX,lsc);
    }
 }
 
@@ -157393,8 +162082,7 @@ ucb1x00reset(lua_State *L)
 static LSharkCert*
 sharkcert_create(lua_State *L)
 {
-   LSharkCert* lsc = (LSharkCert*)lua_newuserdata(L, sizeof(LSharkCert));
-   memset(lsc, 0, sizeof(LSharkCert));
+   LSharkCert* lsc = (LSharkCert*)balua_newZeroedUserdata(L, sizeof(LSharkCert));
    SingleLink_constructor((SingleLink*)lsc);
    if(luaL_getmetatable(L, SHARKCERT) == LUA_TNIL)
    {
@@ -157407,8 +162095,7 @@ sharkcert_create(lua_State *L)
       };
       lua_pop(L, 1);
       lua_newtable(L);
-      lua_pushliteral(L, SHARKCERT);
-      lua_setfield(L, -2, "\137\137\156\141\155\145");
+      balua_setStringField(L, "\137\137\156\141\155\145", SHARKCERT);
       lua_pushvalue(L, -1);
       lua_setfield(L, -2, "\137\137\151\156\144\145\170");
       luaL_setfuncs(L, lib, 0);
@@ -157428,26 +162115,32 @@ typedef struct
    SingleList sharkCertList;
    LCertstore* lcs;
    int refCounter; /* lsharkssl_lock/unlock reference counter */
-   int regRef; /* LSharkSsl Lua registry reference */
+   BaBool gcPending; /* At VM shutdown an upgraded socket may outlive us. */
    /* SharkSSL 'certificate store' ref in format: SharkSSLParseCAList -b ... */
    int calistRegRef; 
+#if BA_TLS_CONTEXT_POLICY
+   BaTlsPolicy tlsPolicy;
+#endif
 } LSharkSsl;
 
 #define tosharkix(L,ix) (LSharkSsl*)luaL_checkudata(L,ix,BASHARKSSL)
 static LSharkSsl* callLuaFuncBaSharkclient(lua_State *L);
 
 
+static void pointerstride(lua_State* L, LSharkSsl* _XzY0x2E);
+
 void
 lsharkssl_unlock(lua_State *L,SharkSsl* super)
 {
-      LSharkSsl* _XzY0x2E = (LSharkSsl*)super;
-      baAssert(_XzY0x2E->refCounter > 0);
-      if(--_XzY0x2E->refCounter == 0)
-      {
-         baAssert(_XzY0x2E->regRef);
-         luaL_unref(L, LUA_REGISTRYINDEX, _XzY0x2E->regRef);
-         _XzY0x2E->regRef=0;
-      }
+   LSharkSsl* _XzY0x2E = (LSharkSsl*)super;
+   baAssert(_XzY0x2E->refCounter > 0);
+   if(--_XzY0x2E->refCounter == 0)
+   {
+      if(_XzY0x2E->gcPending)
+         pointerstride(L,_XzY0x2E);
+      lua_pushnil(L);
+      lua_rawsetp(L,LUA_REGISTRYINDEX,_XzY0x2E);
+   }
 }
 
 
@@ -157488,14 +162181,13 @@ lsharkssl_lock(lua_State *L,int tabIx,SharkSsl_Role role,SharkSsl* lockedShark)
       {
          luaL_error(L,"\103\145\162\164\151\146\151\143\141\164\145\040\162\145\161\165\151\162\145\144\040\146\157\162\040\163\145\162\166\145\162");
       }
-      if(lockedShark) lsharkssl_unlock(L, lockedShark);
-      if(_XzY0x2E->refCounter++ == 0)
-      {
-         baAssert(!_XzY0x2E->regRef);
-         _XzY0x2E->regRef=luaL_ref(L, LUA_REGISTRYINDEX);
-      }
+      if(!_XzY0x2E->refCounter)
+         lua_rawsetp(L,LUA_REGISTRYINDEX,_XzY0x2E);
       else
-         lua_pop(L, 1);
+         lua_pop(L,1);
+      _XzY0x2E->refCounter++;
+      if(lockedShark)
+         lsharkssl_unlock(L,lockedShark);
       lockedShark=(SharkSsl*)_XzY0x2E;
    }
    return lockedShark;
@@ -157509,25 +162201,25 @@ enableepp19(lua_State *L)
    LSharkCert* lsc = tocertix(L, 2);
    int ok;
    luaL_argcheck(L, !lsc->refCounter, 2, "\103\145\162\164\151\146\151\143\141\164\145\040\141\154\162\145\141\144\171\040\141\164\164\141\143\150\145\144");
+   
+   sharkcert_lock(L,2);
 #if SHARKSSL_PSA_CONSUMER
    ok = SharkSsl_addCertificatePSA((SharkSsl*)_XzY0x2E,lsc->sharkSslCert,lsc->psaKey);
 #else
    ok = SharkSsl_addCertificate((SharkSsl*)_XzY0x2E,lsc->sharkSslCert);
 #endif
    if(ok)
-   {
-      sharkcert_lock(L, 2);
       SingleList_insertLast(&_XzY0x2E->sharkCertList, lsc);
-   }
+   else
+      subnodeoffset(L,lsc);
    lua_pushboolean(L, ok);
    return 1;
 }
 
 
-static int
-flashpartitions(lua_State *L)
+static void
+pointerstride(lua_State* L, LSharkSsl* _XzY0x2E)
 {
-   LSharkSsl* _XzY0x2E = tosharkix(L,1);
    for(;;)
    {
       LSharkCert* lsc=(LSharkCert*)SingleList_removeFirst(
@@ -157540,12 +162232,21 @@ flashpartitions(lua_State *L)
       baAssert( ! _XzY0x2E->calistRegRef );
       replacettbr1(L, _XzY0x2E->lcs);
    }
-   else
-   {
-      baAssert( ! _XzY0x2E->lcs );
+   else if(_XzY0x2E->calistRegRef)
       luaL_unref(L, LUA_REGISTRYINDEX, _XzY0x2E->calistRegRef);
-   }
    SharkSsl_destructor((SharkSsl*)_XzY0x2E);
+}
+
+
+static int
+flashpartitions(lua_State *L)
+{
+   LSharkSsl* _XzY0x2E = tosharkix(L,1);
+   
+   if(_XzY0x2E->refCounter)
+      _XzY0x2E->gcPending=TRUE;
+   else
+      pointerstride(L,_XzY0x2E);
    return 0;
 }
 
@@ -157631,7 +162332,7 @@ zbprofstart(lua_State *L)
       HttpSharkSslServCon_setPort((HttpSharkSslServCon*)con,port,ipv6,intf) :
       HttpServCon_setPort(con, port, ipv6, intf))
    {
-      return reportpanic(L,baErr2Str(E_BIND));
+      return balua_pushError(L,baErr2Str(E_BIND));
    }
    lua_pushboolean(L, TRUE);
    return 1;
@@ -157770,9 +162471,7 @@ static int alignassert(lua_State* L)
    lua_pushlstring(L, DynBuffer_getBuf(buf), DynBuffer_getBufSize(buf));
    return 1;
 memerr:
-   lua_pushnil(L);
-   lua_pushliteral(L,"\155\141\154\154\157\143");
-   return 2;
+   return balua_pushError(L, "\155\141\154\154\157\143");
 }
 
 
@@ -157906,7 +162605,7 @@ resourceonenand(lua_State *L)
          else if(-2 == status)
          {
             baFree(restoresigframe);
-            return reportpanic(L, "\162\141\156\144\157\155\040\147\145\156\145\162\141\164\157\162\040\146\141\151\154\145\144");
+            return balua_pushError(L, "\162\141\156\144\157\155\040\147\145\156\145\162\141\164\157\162\040\146\141\151\154\145\144");
          }
 #else
          status=E_INVALID_PARAM;
@@ -157949,7 +162648,7 @@ resourceonenand(lua_State *L)
    else
       status=E_MALLOC;
    if(status)
-      return reportpanic(L,baErr2Str(status));
+      return balua_pushError(L,baErr2Str(status));
    return 1;
 }
 
@@ -157963,7 +162662,7 @@ raisesigfpe(lua_State *L)
    U8* buf;
    int status=sharkssl_PEM(0,luaL_checkstring(L, 1),0,(SharkSslCert*)&key);
    if(status != SHARKSSL_PEM_OK)
-      return reportpanic(L,baErr2Str(status));
+      return balua_pushError(L,baErr2Str(status));
    buf = (U8*)lua_newuserdata(L, 2048);
    SharkSslASN1Create_constructor(&asn, buf, 2048);
    if(!SharkSslASN1Create_key(&asn, key))
@@ -157982,7 +162681,7 @@ raisesigfpe(lua_State *L)
       baFree(key);
       return 1;
    }
-   return reportpanic(L,"\111\156\166\141\154\151\144\040\153\145\171");
+   return balua_pushError(L,"\111\156\166\141\154\151\144\040\153\145\171");
 }
 #endif
 
@@ -158149,7 +162848,7 @@ egpioplatform(lua_State *L)
    hashID = baGetCsrArgs(L, &dn, &nsCertType, &keyUsage, &bankwidthsupported);
    status=sharkssl_PEM(0, key, password, (SharkSslCert*)&sharkKey);
    if(status != SHARKSSL_PEM_OK)
-      return reportpanic(L,baErr2Str(status));
+      return balua_pushError(L,baErr2Str(status));
    restoresigframe = baLMalloc(L, 2048);
    if(restoresigframe)
    {
@@ -158176,7 +162875,7 @@ egpioplatform(lua_State *L)
       status = E_MALLOC;
    baFree(sharkKey);
    if(status)
-      return reportpanic(L,baErr2Str(status));
+      return balua_pushError(L,baErr2Str(status));
    return 1;
 }
 
@@ -158199,14 +162898,14 @@ blake2sfinal(lua_State *L)
       const char *xy, *now;
       size_t count=(size_t)lua_rawlen(L, 1), xylen, nowlen;
       unsigned i;
-      if(count < 1 || count > 8) return reportpanic(L,"\151\156\166\141\154\151\144\040\103\101\040\143\150\141\151\156");
+      if(count < 1 || count > 8) return balua_pushError(L,"\151\156\166\141\154\151\144\040\103\101\040\143\150\141\151\156");
       root.data=(const U8*)luaL_checklstring(L,2,&len);
-      if(len < 4 || len > 32767) return reportpanic(L,"\151\156\166\141\154\151\144\040\103\101\040\162\157\157\164");
+      if(len < 4 || len > 32767) return balua_pushError(L,"\151\156\166\141\154\151\144\040\103\101\040\162\157\157\164");
       root.length=(U16)len;
       xy=luaL_checklstring(L,3,&xylen);
       now=luaL_checklstring(L,4,&nowlen);
       if((xylen != 64 && xylen != 96) || nowlen != 14)
-         return reportpanic(L,"\151\156\166\141\154\151\144\040\103\101\040\153\145\171\040\157\162\040\164\151\155\145");
+         return balua_pushError(L,"\151\156\166\141\154\151\144\040\103\101\040\153\145\171\040\157\162\040\164\151\155\145");
       memset(&key,0,sizeof(key));
       key.bytes[0]=0x30; key.bytes[1]=0x82;
       key.bytes[4]=ts409partitions | cacherange;
@@ -158217,18 +162916,18 @@ blake2sfinal(lua_State *L)
       {
          lua_rawgeti(L,1,i+1);
          chain[i].data=(const U8*)luaL_checklstring(L,-1,&len);
-         if(len < 4 || len > 32767) return reportpanic(L,"\151\156\166\141\154\151\144\040\103\101\040\143\145\162\164\151\146\151\143\141\164\145");
+         if(len < 4 || len > 32767) return balua_pushError(L,"\151\156\166\141\154\151\144\040\103\101\040\143\145\162\164\151\146\151\143\141\164\145");
          chain[i].length=(U16)len;
          
       }
       if(SharkSslCert_validateCAChain(chain,&root,key.bytes,now,(U16)count))
-         return reportpanic(L,"\103\101\040\143\150\141\151\156\040\166\141\154\151\144\141\164\151\157\156\040\146\141\151\154\145\144");
+         return balua_pushError(L,"\103\101\040\143\150\141\151\156\040\166\141\154\151\144\141\164\151\157\156\040\146\141\151\154\145\144");
       lua_createtable(L,(int)count,0);
       for(i=0;i<count;i++)
       {
          memset(&certParam,0,sizeof(certParam));
          if(spromregister(&certParam,chain[i].data,chain[i].length,0))
-            return reportpanic(L,"\151\156\166\141\154\151\144\040\103\101\040\143\145\162\164\151\146\151\143\141\164\145");
+            return balua_pushError(L,"\151\156\166\141\154\151\144\040\103\101\040\143\145\162\164\151\146\151\143\141\164\145");
          simtecocirq(L,&certParam.certInfo);
          lua_rawseti(L,-2,i+1);
       }
@@ -158314,9 +163013,9 @@ _XzY0x1C3(lua_State *L)
    for(i = 0; i < policy->count; i++)
    {
       lua_createtable(L, 0, 2);
-      lua_pushstring(L, SHARKSSL_CERT_SAN_DNS == names[i].type ? "\104\116\123" :
-                        SHARKSSL_CERT_SAN_URI == names[i].type ? "\125\122\111" : "\111\120");
-      lua_setfield(L, -2, "\164\171\160\145");
+      balua_setStringField(L, "\164\171\160\145",
+         SHARKSSL_CERT_SAN_DNS == names[i].type ? "\104\116\123" :
+         SHARKSSL_CERT_SAN_URI == names[i].type ? "\125\122\111" : "\111\120");
       lua_pushlstring(L, (const char*)names[i].value, names[i].length);
       lua_setfield(L, -2, "\166\141\154\165\145");
       lua_rawseti(L, -2, i + 1);
@@ -158373,7 +163072,7 @@ _XzY0x282(lua_State *L, BaCertificateArgs *args)
    }
    if(!csr || !stateremove)
    {
-      reportpanic(L,"\043\061\054\040\151\156\166\141\154\151\144\040\103\123\122");
+      balua_pushError(L,"\043\061\054\040\151\156\166\141\154\151\144\040\103\123\122");
       return 0;
    }
    while(*csr == '\055') csr++;
@@ -158382,7 +163081,7 @@ _XzY0x282(lua_State *L, BaCertificateArgs *args)
    stateremove--; 
    if(stateremove <= csr)
    {
-      reportpanic(L,"\043\061\054\040\151\156\166\141\154\151\144\040\103\123\122");
+      balua_pushError(L,"\043\061\054\040\151\156\166\141\154\151\144\040\103\123\122");
       return 0;
    }
    args->csrBinLen = (int)(stateremove - csr);
@@ -158391,12 +163090,12 @@ _XzY0x282(lua_State *L, BaCertificateArgs *args)
       args->csrBin,args->csrBinLen,lua_pushlstring(L,csr,args->csrBinLen),&dividerrotated);
    if(dividerrotated)
    {
-      reportpanic(L,"\043\061\054\040\103\123\122\040\151\163\040\164\157\157\040\154\141\162\147\145");
+      balua_pushError(L,"\043\061\054\040\103\123\122\040\151\163\040\164\157\157\040\154\141\162\147\145");
       return 0;
    }
    if(!args->csrBinLen)
    {
-      reportpanic(L,"\043\061\054\040\151\156\166\141\154\151\144\040\103\123\122");
+      balua_pushError(L,"\043\061\054\040\151\156\166\141\154\151\144\040\103\123\122");
       return 0;
    }
    args->serial = luaL_checkinteger(L, keyIx+3);
@@ -158454,17 +163153,17 @@ skcipherreqsize(lua_State *L)
    if(keyIx == 3)
    {
       if(sharkssl_PEM(args.cert, key, password, &caCert))
-         return reportpanic(L,"\043\062\054\040\151\156\166\141\154\151\144\040\143\145\162\164\151\146\151\143\141\164\145");
+         return balua_pushError(L,"\043\062\054\040\151\156\166\141\154\151\144\040\143\145\162\164\151\146\151\143\141\164\145");
    }
    else if(sharkssl_PEM(0, key, password, (SharkSslCert*)&privKey))
-      return reportpanic(L,"\151\156\166\141\154\151\144\040\153\145\171");
+      return balua_pushError(L,"\151\156\166\141\154\151\144\040\153\145\171");
    status=SharkSslCert_signCSR(
       &signedCSR,&args.profile,args.csrBin,caCert,privKey,
       args.validFrom,args.validTo,args.csrBinLen,args.serial,args.hashID);
    baFree(privKey);
    baFree((void*)caCert);
    if(status < 0)
-      return reportpanic(L,baErr2Str(status));
+      return balua_pushError(L,baErr2Str(status));
    status=compareirqaction(L,signedCSR,SharkSslCert_len(signedCSR),aemifdevices,boarddetect,0);
    baFree((char*)signedCSR);
    return status < 0 ? lua_error(L) : status;
@@ -158481,10 +163180,8 @@ skcipherreqsize(lua_State *L)
 static int
 mv98dx3236resume(lua_State *L)
 {
-   LCertstore* lcs = (LCertstore*)lua_newuserdata(
-      L, sizeof(LCertstore));
+   LCertstore* lcs = (LCertstore*)balua_newZeroedUserdata(L, sizeof(LCertstore));
    SharkSslCertStore* cs = (SharkSslCertStore*)lcs;
-   memset(lcs,0,sizeof(LCertstore));
    SharkSslCertStore_constructor(cs);
    if(luaL_newmetatable(L, BACERTSTORE))
    {
@@ -158557,11 +163254,81 @@ runtimestatus(lua_State *L)
    if(status != SHARKSSL_PEM_OK)
    {
       lsc->sharkSslCert=0;
-      return reportpanic(L,baErr2Str(status));
+      return balua_pushError(L,baErr2Str(status));
    }
    return 1; 
 }
 #endif
+
+
+
+static U8
+objectcursor(lua_State* L, SharkSsl_Role role, U16* group)
+{
+   static const char* const names[] = {
+      "\141\165\164\157", "\160\162\145\146\145\162\055\150\171\142\162\151\144", "\162\145\161\165\151\162\145\055\150\171\142\162\151\144", "\162\145\161\165\151\162\145\055\160\161\143", 0
+   };
+   enum { Auto, PreferHybrid, RequireHybrid, RequirePqc };
+   int opt=PreferHybrid;
+   *group=0;
+   if(lua_istable(L,2))
+   {
+      lua_getfield(L,2,"\160\161\143");
+      if(!lua_isnil(L,-1))
+      {
+         luaL_argcheck(L,lua_type(L,-1)==LUA_TSTRING,2,"\151\156\166\141\154\151\144\040\160\161\143\040\160\157\154\151\143\171");
+         for(opt=0; names[opt]; opt++)
+         {
+            if(lua_rawlen(L,-1)==strlen(names[opt]) &&
+               !strcmp(lua_tostring(L,-1),names[opt]))
+               break;
+         }
+         luaL_argcheck(L,names[opt],2,"\151\156\166\141\154\151\144\040\160\161\143\040\160\157\154\151\143\171");
+      }
+      lua_pop(L,1);
+      lua_getfield(L,2,"\147\162\157\165\160");
+      if(!lua_isnil(L,-1))
+      {
+         int i;
+         luaL_argcheck(L,role==SharkSsl_Client,2,"\147\162\157\165\160\040\151\163\040\143\154\151\145\156\164\055\157\156\154\171");
+         luaL_argcheck(L,lua_type(L,-1)==LUA_TSTRING,2,"\151\156\166\141\154\151\144\040\124\114\123\040\147\162\157\165\160");
+         for(i=0; lsharkssl_groups[i].id; i++)
+         {
+            const char* name=lsharkssl_groups[i].name;
+            if(lsharkssl_groups[i].hybrid && lua_rawlen(L,-1)==strlen(name) &&
+               !strcmp(lua_tostring(L,-1),name))
+            {
+               *group=lsharkssl_groups[i].id;
+               break;
+            }
+         }
+         luaL_argcheck(L,*group,2,"\165\156\163\165\160\160\157\162\164\145\144\040\151\156\151\164\151\141\154\040\150\171\142\162\151\144\040\147\162\157\165\160");
+      }
+      lua_pop(L,1);
+   }
+#if SHARKSSL_PQC_ONLY
+   luaL_argcheck(L,opt!=RequireHybrid,2,"\150\171\142\162\151\144\040\153\145\171\040\145\170\143\150\141\156\147\145\040\165\156\141\166\141\151\154\141\142\154\145");
+#elif BA_TLS_CONTEXT_POLICY
+   if(opt==PreferHybrid)
+      return SHARKSSL_PQC_ALLOW_X25519;
+   else if(opt==RequireHybrid)
+   {
+#if SHARKSSL_HYBRID_GROUP_COUNT
+      return SHARKSSL_PQC_REQUIRE_HYBRID;
+#else
+      luaL_argerror(L,2,"\150\171\142\162\151\144\040\153\145\171\040\145\170\143\150\141\156\147\145\040\165\156\141\166\141\151\154\141\142\154\145");
+#endif
+   }
+   else if(opt==RequirePqc)
+      return SHARKSSL_PQC_REQUIRE_PQC;
+#elif SHARKSSL_ENABLE_PQC
+   
+   luaL_argcheck(L,!*group && opt==Auto,2,"\124\114\123\040\160\157\154\151\143\171\040\163\165\160\160\157\162\164\040\165\156\141\166\141\151\154\141\142\154\145");
+#else
+   luaL_argcheck(L,!*group && (opt==Auto || opt==PreferHybrid),2,"\120\121\103\040\165\156\141\166\141\151\154\141\142\154\145");
+#endif
+   return 0;
+}
 
 
 
@@ -158576,6 +163343,8 @@ timerhwmod(lua_State *L)
    U16 powerresource=8192;
    U16 memblockreserved=8192;
    SharkSsl_Role role=SharkSsl_Client;
+   U16 group;
+   U8 pqc;
    
 
    if( ! lua_isnoneornil(L,1) )
@@ -158616,28 +163385,30 @@ timerhwmod(lua_State *L)
                             msdi1hwmod, 0, 65535);
       lua_pop(L, 4);
    }
+   pqc=objectcursor(L,role,&group);
    if(certStore && !SharkSslCertStore_assemble(certStore, &caList))
-      return reportpanic(L, "\155\145\155");
-   _XzY0x2E = (LSharkSsl*)lua_newuserdata(L, sizeof(LSharkSsl));
-   memset(_XzY0x2E,0,sizeof(LSharkSsl));
+      return balua_pushError(L, "\155\145\155");
+   _XzY0x2E = (LSharkSsl*)balua_newZeroedUserdata(L, sizeof(LSharkSsl));
    SingleList_constructor(&_XzY0x2E->sharkCertList);
-   if(luaL_newmetatable(L, BASHARKSSL))
    {
       static const luaL_Reg lib[] = {
          {"\141\144\144\143\145\162\164", enableepp19},
          {"\137\137\147\143", flashpartitions},
          {NULL, NULL}
       };
-      lua_pushvalue(L, -1);
-      lua_setfield(L, -2, "\137\137\151\156\144\145\170");
-      luaL_setfuncs(L,lib,0);
+      balua_setNamedMetatable(L, BASHARKSSL, lib);
    }
-   lua_setmetatable(L, -2); 
    SharkSsl_constructor((SharkSsl*)_XzY0x2E,
                         role,
                         msdi1hwmod,
                         powerresource,
                         memblockreserved);
+#if BA_TLS_CONTEXT_POLICY
+   if(pqc || group)
+      BaTlsPolicy_attach(&_XzY0x2E->tlsPolicy,(SharkSsl*)_XzY0x2E,pqc,group);
+#else
+   (void)pqc;
+#endif
    
    if(caList && !SharkSsl_setCAListEx((SharkSsl*)_XzY0x2E,caList,(U32)caListLen))
       return luaL_error(L,"\111\156\166\141\154\151\144\040\123\150\141\162\153\123\123\114\040\103\141\114\151\163\164\040\146\157\162\155\141\164");
@@ -158647,8 +163418,7 @@ timerhwmod(lua_State *L)
    }
    else if(caList)
    {
-      lua_pushvalue(L, 1);
-      _XzY0x2E->calistRegRef=luaL_ref(L, LUA_REGISTRYINDEX);
+      _XzY0x2E->calistRegRef=balua_refIx(L, 1);
    }
 
    return 1; 
@@ -158729,9 +163499,8 @@ clearnomap(lua_State *L)
    if( ! HttpServCon_isValid(con) )
    {
       if(sharkSsl) lsharkssl_unlock(L,sharkSsl);
-      return reportpanic(L,baErr2Str(E_BIND));
+      return balua_pushError(L,baErr2Str(E_BIND));
    }
-   if(luaL_newmetatable(L, BASERVCON))
    {
       static const luaL_Reg lib[] = {
          {"\163\145\164\160\157\162\164",  zbprofstart},
@@ -158741,13 +163510,9 @@ clearnomap(lua_State *L)
          {"\137\137\147\143", inputmouse},
          {NULL, NULL}
       };
-      lua_pushvalue(L, -1);
-      lua_setfield(L, -2, "\137\137\151\156\144\145\170");
-      luaL_setfuncs(L,lib,0);
+      balua_setNamedMetatable(L, BASERVCON, lib);
    }
-   lua_setmetatable(L, -2); 
-   lua_pushvalue(L, -1);
-   *servcon_getRegRefPtr(con) = luaL_ref(L, LUA_REGISTRYINDEX);
+   *servcon_getRegRefPtr(con) = balua_refIx(L, -1);
    functiondescriptor(con, TRUE);
    return 1;
 }
@@ -158917,7 +163682,8 @@ balua_sharkssl(lua_State *L)
       pushCertificate,
       pushCiphers,
       lsharkssl_unlock,
-      lsharkssl_lock
+      lsharkssl_lock,
+      pushTlsInfo
    };
 
 #if SHARKSSL_PSA_CONSUMER || SHARKSSL_ENABLE_CSR_CREATION
@@ -158962,13 +163728,23 @@ balua_sharkssl(lua_State *L)
 
 
 #include <TargConfig.h>
-
-#if !BA_ENABLE_SHARKSSL
-#error This code requires SharkSSL. Exclude this file or set BA_ENABLE_SHARKSSL=1
-#endif
-
-
 #include <balua.h>
+
+#define BA_BYTEARRAY "\102\124\101"
+
+BA_API const char*
+LByteArray_checklbytes(lua_State* L, int ix, size_t* len)
+{
+   if(lua_type(L,ix)==LUA_TUSERDATA)
+   {
+      const LByteArray* b=(const LByteArray*)luaL_checkudata(L,ix,BA_BYTEARRAY);
+      *len=(size_t)b->len;
+      return (const char*)b->array+b->startIx;
+   }
+   return luaL_checklstring(L,ix,len);
+}
+
+#if BA_ENABLE_AUX_API && BA_ENABLE_SHARKSSL
 #include <HttpServer.h>
 #include <HttpSharkSslServCon.h>
 #include <HttpTrace.h>
@@ -158991,13 +163767,6 @@ static int sockActiveCons;
 
 
 
-static int
-domainnotifier(lua_State *L, int narg, int def)
-{
-   return luaL_opt(L, balua_checkboolean, narg, def);
-}
-
-
 
 static void
 sha256update(lua_State *L, const char* err)
@@ -159017,23 +163786,10 @@ logInvalidYield(lua_State *L)
    return emsg;
 }
 
-
-#ifndef BAPUSHSSTRERR
-#define BAPUSHSSTRERR
-static int
-reportpanic(lua_State *L, const char* err)
-{
-   lua_pushnil(L);
-   lua_pushstring(L, err);
-   return 2;
-}
-#endif
-
-
 static int
 enterirqoff(lua_State *L, int ecode)
 {
-   return reportpanic(L, baErr2Str(ecode));
+   return balua_pushError(L, baErr2Str(ecode));
 }
 
 
@@ -159136,20 +163892,10 @@ processorstatic(U8* outBuf, const U8* inBuf, int bootmemonline, int len)
 
 
 
-#define BA_BYTEARRAY "\102\124\101"
-
 
 #define toByteArrayIx(L,ix)  ((LByteArray*)luaL_checkudata(L,ix,BA_BYTEARRAY))
 #define toByteArray(L)    toByteArrayIx(L,1)
 #define isByteArray(L, n) ((LByteArray*)luaL_testudata(L,n,BA_BYTEARRAY))
-
-typedef struct
-{
-   int startIx; /* Offset into array */
-   int len; /* The current :size (via lByteArray_setsize) */
-   int size; /* Allocated size: len <= size */
-   U8 array[1]; /* The array grows below struct */
-} LByteArray;
 
 
 static void
@@ -159308,13 +164054,7 @@ generalerror(lua_State* L)
       memcpy(b->array,str,size);
    }
    b->len=b->size=size;
-   if(luaL_newmetatable(L, BA_BYTEARRAY))
-   {
-      lua_pushvalue(L, -1);
-      lua_setfield(L, -2, "\137\137\151\156\144\145\170");
-      luaL_setfuncs(L,byteArrayLib,0);
-   }
-   lua_setmetatable(L, -2); 
+   balua_setNamedMetatable(L, BA_BYTEARRAY, byteArrayLib);
    return 1;
 }
 
@@ -159375,19 +164115,10 @@ lookuptable(lua_State* L)
 static int
 preparedoptinsn(lua_State* L)
 {
-   size_t bIx,probesibyte,linkxtimer,copyLen,actualLen,overflow;
+   size_t bIx,probesibyte,linkxtimer,copyLen,actualLen,overflow,commonswizzle;
    lua_Integer ix;
-   const char* str;
    LByteArray* b = toByteArray(L);
-   size_t commonswizzle;
-   if(LUA_TUSERDATA == lua_type(L, 3))
-   {
-      LByteArray* bta = toByteArrayIx(L, 3);
-      str=(char*)(bta->array + bta->startIx);
-      commonswizzle=(size_t)bta->len;
-   }
-   else
-      str = luaL_checklstring(L, 3, &commonswizzle);
+   const char* str = LByteArray_checklbytes(L, 3, &commonswizzle);
 
    ix=luaL_checkinteger(L,2);
    if(ix < 0) ix=(lua_Integer)b->len+ix+1;
@@ -159441,17 +164172,11 @@ sha512start(lua_State* L)
 }
 
 
+
 static int
-da9030subdevs(lua_State* L)
+nodeboundary(lua_State* L, const U8* in, int size)
 {
    lua_Integer out=0;
-   LByteArray* b = toByteArray(L);
-   lua_Integer ix = lua_tointeger(L,2);
-   int size = cmpxchgrelaxed(L, 3, sizeof(lua_Integer));
-   U8* in;
-   if(ix < 1 || size > b->len || ix > b->len-size+1)
-      luaL_error(L,"\111\156\166\141\154\151\144\040\162\141\156\147\145");
-   in=b->array+b->startIx+(size_t)(ix-1);
 #if BA_BYTE_ORDER == BA_BYTE_ORDER_LITTLE_ENDIAN
    extracontext(L, (U8*)&out, in, size);
 #else
@@ -159461,6 +164186,20 @@ da9030subdevs(lua_State* L)
 #endif
    lua_pushinteger(L, out);
    return 1;
+}
+
+
+static int
+da9030subdevs(lua_State* L)
+{
+   LByteArray* b = toByteArray(L);
+   lua_Integer ix = lua_tointeger(L,2);
+   int size = cmpxchgrelaxed(L, 3, sizeof(lua_Integer));
+   U8* in;
+   if(ix < 1 || size > b->len || ix > b->len-size+1)
+      luaL_error(L,"\111\156\166\141\154\151\144\040\162\141\156\147\145");
+   in=b->array+b->startIx+(size_t)(ix-1);
+   return nodeboundary(L, in, size);
 }
 
 
@@ -159863,11 +164602,7 @@ asyncsetkey(LSock* s, lua_State* L)
 #endif
    
    lua_gc(balua_getmainthread(L), LUA_GCSTEP, (size_t)0);
-   if(s->sref)
-   {
-      luaL_unref(L, LUA_REGISTRYINDEX, s->sref);
-      s->sref=0;
-   }
+   balua_clearRef(L, &s->sref);
 }
 
 static void
@@ -159907,18 +164642,6 @@ pcie0write(LSock* s, lua_State* L, int statusCode, int eCode)
 
 
 #if BA_ENABLE_UDP
-static void*
-LSock_freeDgram(void* ud, void* ptr, size_t osize, size_t nsize)
-{
-   (void)ud;
-   (void)osize;
-   (void)nsize;
-   baAssert(nsize == 0);
-   baFree(ptr);
-   return 0;
-}
-
-
 
 static int
 _XzY0x3C4(LSock* s, lua_State* L, int setupuarts,
@@ -159999,7 +164722,7 @@ _XzY0x3C4(LSock* s, lua_State* L, int setupuarts,
       }
       data[len]=0;
       
-      lua_pushexternalstring(L,data,len,LSock_freeDgram,0);
+      lua_pushexternalstring(L,data,len,balua_freeString,0);
       lua_gc(L,LUA_GCSTEP,(size_t)len);
    }
    return 1;
@@ -160730,8 +165453,7 @@ static void
 setupreturn(LSock* s, lua_State* L, int doublefsito)
 {
    baAssert( ! s->L && ! s->sref );
-   lua_pushvalue (L, doublefsito); 
-   s->sref = luaL_ref(L, LUA_REGISTRYINDEX); 
+   s->sref = balua_refIx(L, doublefsito); 
    balua_getuservalue(L, doublefsito); 
    s->L = lua_newthread(L);
    lua_pushvalue(L, -1); 
@@ -160782,7 +165504,7 @@ reservemutex(lua_State* L)
       if(*op == '\163')
       {
 #if !BA_HAVE_SOCKET_WRITE_EVENTS
-         return reportpanic(L, "\156\157\141\163\171\156\143\167\162\151\164\145");
+         return balua_pushError(L, "\156\157\141\163\171\156\143\167\162\151\164\145");
 #else
          if( ! SoDispCon_isNonBlocking(con) )
             SoDispCon_setNonblocking(con);
@@ -160806,9 +165528,7 @@ reservemutex(lua_State* L)
       SoDisp_activateRec(con->dispatcher,con);
    if(emulaterdlo12rdhi8rn16rm0(s, args, FALSE))
    {
-      lua_pushnil(L);
-      lua_pushstring(L,"\146\141\151\154\145\144");
-      return 2;
+      return balua_pushError(L, "\146\141\151\154\145\144");
    }
    
    if(s->sockState == LSockS_AsyncRead && SoDispCon_hasMoreData(con))
@@ -160914,8 +165634,7 @@ bypassconsumer(lua_State* L)
          return enterirqoff(L, E_SOCKET_CLOSED);
       }
       
-      lua_pushvalue (L, 1); 
-      s->sref = luaL_ref(L, LUA_REGISTRYINDEX); 
+      s->sref = balua_refIx(L, 1); 
       if(SoDispCon_isValid(&s->con.soCon))
       {
          s->sockState = LSockS_AsyncRead;
@@ -161035,7 +165754,7 @@ thumb16break(lua_State* L)
    
    s->flags &= ~LSockFlag_Recfrom;
    if(SoDispCon_isDGRAM(&s->con.soCon) &&
-      domainnotifier(L, timer ? 3 : 2, FALSE))
+      balua_getOptBoolean(L, timer ? 3 : 2, FALSE))
    {
       s->flags |= LSockFlag_Recfrom;
    }
@@ -161257,7 +165976,7 @@ hwmonchcfg(lua_State* L)
    else
    {
       if(s->wss)
-         op=lua_isboolean(L,5) && lua_toboolean(L,5) ? WSOP_Text : WSOP_Binary;
+         op=balua_isTrue(L, 5) ? WSOP_Text : WSOP_Binary;
       else
          op=0;
       start = (int)luaL_optinteger(L, 3, 1);
@@ -161326,7 +166045,7 @@ registeruarts(lua_State* L)
    host = luaL_checkstring(L, 3);
    if( ! SoDispCon_isDGRAM(&s->con.soCon) )
       helperstart(L, "\116\157\164\040\141\040\104\107\122\101\115\040\163\157\143\153\145\164");
-   if(ssize > (SoDispCon_isIP6(&s->con.soCon) ? 65527 : 65507))
+   if(ssize > (SoDispCon_isIP6(&s->con.soCon) ? 65527U : 65507U))
       return enterirqoff(L,E_SOCKET_WRITE_FAILED);
 
 #if BA_USE_GETADDRINFO
@@ -161429,12 +166148,20 @@ reportasync(lua_State* L)
 
 
 static int
+archivetag(lua_State* L)
+{
+   LSock* s = toLSock(L);
+   return pushTlsInfo(L,&s->con.soCon);
+}
+
+
+static int
 LSock_isresumed(lua_State* L)
 {
    SharkSslCon* sc;
    LSock* s = toLSock(L);
    if(SoDispCon_getSharkSslCon(&s->con.soCon, &sc) != TRUE)
-      return reportpanic(L,baErr2Str(E_TLS_NOT_ENABLED));
+      return balua_pushError(L,baErr2Str(E_TLS_NOT_ENABLED));
    lua_pushboolean(L, SharkSslCon_isResumed(sc));
    return 1;
 }
@@ -161449,7 +166176,7 @@ flashread16(lua_State* L)
    LSock* s = toLSock(L);
    const char* host = luaL_optstring(L, 2,  s->addr);
    if(SoDispCon_getSharkSslCon(&s->con.soCon, &sc) != TRUE)
-      return reportpanic(L,baErr2Str(E_TLS_NOT_ENABLED));
+      return balua_pushError(L,baErr2Str(E_TLS_NOT_ENABLED));
    t = SharkSslCon_trusted(sc, host, 0);
    if(t == SharkSslConTrust_CertCnDate)
    {
@@ -161463,9 +166190,7 @@ flashread16(lua_State* L)
       case SharkSslConTrust_Cn: emsg="\143\156"; break;
       default: emsg = "\156\157\156\145";
    }
-   lua_pushnil(L);
-   lua_pushstring(L, emsg);
-   return 2;
+   return balua_pushError(L, emsg);
 }
 
 
@@ -161860,6 +166585,7 @@ static const luaL_Reg sockLib[] = {
    {"\141\143\143\145\160\164", eventvalid},
    {"\143\145\162\164\151\146\151\143\141\164\145", emac1hwmod},
    {"\143\151\160\150\145\162", reportasync},
+   {"\164\154\163\151\156\146\157", archivetag},
    {"\151\163\162\145\163\165\155\145\144", LSock_isresumed},
    {"\164\162\165\163\164\145\144", flashread16},
    {"\160\145\145\162\156\141\155\145", timertimeout},
@@ -161912,8 +166638,7 @@ u2ootgresources(HttpServCon* super, HttpConnection* newcon)
 static LSock*
 createSock(lua_State* L)
 {
-   LSock* s = (LSock*)lua_newuserdata(L, sizeof(LSock));
-   memset(s, 0,  sizeof(LSock));
+   LSock* s = (LSock*)balua_newZeroedUserdata(L, sizeof(LSock));
    s->sockState = LSockS_NotConnected;
    SoDispCon_invalidate(&s->con.soCon);
 #if BA_HAVE_SOCKET_WRITE_EVENTS
@@ -161923,13 +166648,7 @@ createSock(lua_State* L)
    s->maxMsgQueueLen = 16*1024;
    s->maxSendSize = 8*1024;
 #endif
-   if(luaL_newmetatable(L, BASOCKET))
-   {
-      lua_pushvalue(L, -1);
-      lua_setfield(L, -2, "\137\137\151\156\144\145\170");
-      luaL_setfuncs(L,sockLib,0);
-   }
-   lua_setmetatable(L, -2); 
+   balua_setNamedMetatable(L, BASOCKET, sockLib);
    sockTotalCons++;
    sockActiveCons++; 
    return s;
@@ -162038,6 +166757,31 @@ wm8350pdata(lua_State* L)
    return enterirqoff(L, E_BIND);
 }
 
+
+static LSock*
+LSock_prepareClient(lua_State* L, BaLua_param* p, SoDisp* disp, BaBool* reservedbytes)
+{
+   LSock* s = LSock_get(L);
+   if(s)
+   {
+      if((s->flags & LSockFlag_InUse) && !s->closed)
+         return NULL;
+      *reservedbytes=TRUE;
+   }
+   else
+   {
+      s = createSock(L);
+      *reservedbytes=FALSE;
+   }
+   s->closed=FALSE;
+   s->flags = 0;
+   s->timer=p->timer;
+   s->sockType=LSockT_Client;
+   SoDispCon_constructor(&s->con.soCon, disp, resetonline);
+   return s;
+}
+
+
 #if BA_ENABLE_UDP
 
 static int
@@ -162079,26 +166823,13 @@ tx4927pcicptr(lua_State* L)
          dm9000resource=cminstwrite(L,-1,TRUE);
       lua_pop(L,1);
    }
-   if((s=LSock_get(L)) != 0)
-   { 
-      if((s->flags & LSockFlag_InUse) && !s->closed)
-         return enterirqoff(L, E_INCORRECT_USE);
-      reservedbytes=TRUE;
-   }
-   else
-   {
-      s = createSock(L);
-      reservedbytes=FALSE;
-   }
-   s->closed=FALSE;
-   s->flags = 0;
-   s->timer=p->timer;
-   s->sockType=LSockT_Client; 
-   SoDispCon_constructor(&s->con.soCon, disp, resetonline);
+   s = LSock_prepareClient(L, p, disp, &reservedbytes);
+   if(!s)
+      return enterirqoff(L, E_INCORRECT_USE);
    if(reservedbytes)
    {
 #if !BA_HAVE_SOCKET_WRITE_EVENTS
-      return reportpanic(L, "\156\157\141\163\171\156\143\167\162\151\164\145");
+      return balua_pushError(L, "\156\157\141\163\171\156\143\167\162\151\164\145");
 #else
       SoDispCon_setDispSendEvent(&s->con.soCon, eventcallback);
 #endif
@@ -162164,28 +166895,15 @@ commonpages(lua_State* L)
          ptracegethbpregs=lua_tostring(L,-1);
       lua_pop(L,2);
    }
-   if((s=LSock_get(L)) != 0)
-   { 
-      if((s->flags & LSockFlag_InUse) && !s->closed)
-         return enterirqoff(L, E_INCORRECT_USE);
-      reservedbytes=TRUE;
-   }
-   else
-   {
-      s = createSock(L);
-      reservedbytes=FALSE;
-   }
-   s->closed=FALSE;
-   s->flags = 0;
-   s->timer=p->timer;
-   s->sockType=LSockT_Client;
-   SoDispCon_constructor(&s->con.soCon, disp, resetonline);
+   s = LSock_prepareClient(L, p, disp, &reservedbytes);
+   if(!s)
+      return enterirqoff(L, E_INCORRECT_USE);
    if(secure && ptracegethbpregs)
       s->alpnProtoList=baStrdup(ptracegethbpregs);
    if(reservedbytes)
    {
 #if !BA_HAVE_SOCKET_WRITE_EVENTS
-      return reportpanic(L, "\156\157\141\163\171\156\143\167\162\151\164\145");
+      return balua_pushError(L, "\156\157\141\163\171\156\143\167\162\151\164\145");
 #else
       SoDispCon_setDispSendEvent(&s->con.soCon, eventcallback);
       SoDisp_addConnection(disp, &s->con.soCon);
@@ -162301,11 +167019,11 @@ switcherremoved(lua_State* L)
    }
    else
    {
-      raw=domainnotifier(L,2,FALSE);
+      raw=balua_getOptBoolean(L,2,FALSE);
    }
    status=raw ? -1 : HttpRequest_wsUpgrade(&cmd->request,protocol);
    if(status < -1)
-      return reportpanic(L,"\167\163\165\160\147\162\141\144\145");
+      return balua_pushError(L,"\167\163\165\160\147\162\141\144\145");
    if(status)
    { 
       if( ! SoDispCon_isValid(con) )
@@ -162421,7 +167139,7 @@ ptrauthfault(lua_State* L)
    const char* host = luaL_checkstring(L, 1);
    ThreadMutex* m = balua_getmutex(L);
 #if BA_ENABLE_IPV6
-   BaBool useIp6 = (BaBool)domainnotifier(L, 2, FALSE);
+   BaBool useIp6 = (BaBool)balua_getOptBoolean(L, 2, FALSE);
 #else
    BaBool useIp6 = FALSE;
 #endif
@@ -162437,26 +167155,26 @@ ptrauthfault(lua_State* L)
 }
 
 
-static int
-epollevent(lua_State* L)
+
+static const U8*
+lnetInput(lua_State* L, int size)
 {
    size_t slen;
-   lua_Integer out=0;
-   int size = cmpxchgrelaxed(L, 1, sizeof(lua_Integer));
-   const U8* in=(U8*)luaL_checklstring(L, 2, &slen);
+   const U8* in=(const U8*)luaL_checklstring(L, 2, &slen);
    lua_Integer offset = luaL_optinteger(L, 3, 1);
    if(offset < 1 || (size_t)size > slen ||
       (lua_Unsigned)(offset-1) > slen-(size_t)size)
       luaL_error(L, "\111\156\166\141\154\151\144\040\157\146\146\163\145\164");
-   in += (size_t)(offset-1);
-#if BA_BYTE_ORDER == BA_BYTE_ORDER_LITTLE_ENDIAN
-   extracontext(L, (U8*)&out, in, size);
-#else
-   if(size < 1 || size > sizeof(lua_Integer)) luaL_error(L,"\111\156\166\141\154\151\144\040\163\151\172\145");
-   memcpy(((U8*)&out)+sizeof(lua_Integer)-size,in,size);
-#endif
-   lua_pushinteger(L, out);
-   return 1;
+   return in + (size_t)(offset-1);
+}
+
+
+static int
+epollevent(lua_State* L)
+{
+   int size = cmpxchgrelaxed(L, 1, sizeof(lua_Integer));
+   const U8* in = lnetInput(L, size);
+   return nodeboundary(L, in, size);
 }
 
 
@@ -162489,14 +167207,8 @@ static int
 commonboard(lua_State* L)
 {
    FloatContainer fc;
-   size_t slen;
    int size = cmpxchgrelaxed(L, 1, 8);
-   const U8* in = (U8*)luaL_checklstring(L, 2, &slen);
-   lua_Integer offset = luaL_optinteger(L, 3, 1);
-   if(offset < 1 || (size_t)size > slen ||
-      (lua_Unsigned)(offset-1) > slen-(size_t)size)
-      luaL_error(L, "\111\156\166\141\154\151\144\040\157\146\146\163\145\164");
-   in += (size_t)(offset-1);
+   const U8* in = lnetInput(L, size);
    if(size != 4 && size != 8)
       luaL_error(L,"\111\156\166\141\154\151\144\040\163\151\172\145");
 #if BA_BYTE_ORDER == BA_BYTE_ORDER_LITTLE_ENDIAN
@@ -162758,10 +167470,7 @@ balua_socket(lua_State* L)
 {
    
    lua_createtable(L, 0, 0);
-   lua_createtable(L, 0, 1);
-   lua_pushliteral(L, "\153\166");
-   lua_setfield(L, -2, "\137\137\155\157\144\145");
-   lua_setmetatable(L, -2);
+   balua_setWeakMode(L, "\153\166");
    lua_setfield(L, LUA_REGISTRYINDEX, BASOCKTAB);
 
    lua_getglobal(L, "\142\141");
@@ -163558,6 +168267,8 @@ devicenames(lua_State* L)
 
 #endif
 
+#endif 
+
 
 
 
@@ -163915,13 +168626,7 @@ LThreadMgr_createThreads(LThreadMgr* o, lua_State* L, int threads)
       DoubleList_insertLast(&o->idleThreadList, &lt->link);
       ThreadSemaphore_constructor(&lt->sem);
       lt->thMgr = o;
-      if (luaL_newmetatable(L, LTHREAD))
-      {
-         lua_pushvalue(L, -1);
-         lua_setfield(L, -2, "\137\137\151\156\144\145\170");
-         luaL_setfuncs(L, LThread_lib, 0);
-      }
-      lua_setmetatable(L, -2);
+      balua_setNamedMetatable(L, LTHREAD, LThread_lib);
       lt->tRef = luaL_ref(L, LUA_REGISTRYINDEX);
       lt->Lt = lua_newthread(L);
       lt->lRef = luaL_ref(L, LUA_REGISTRYINDEX);
@@ -164004,13 +168709,7 @@ LThreadMgr_create(lua_State* L)
    newLtMgr->Lg=ltMgr->Lg;
    newLtMgr->isDynamic=TRUE;
    mgrUD->mgr = newLtMgr;
-   if(luaL_newmetatable(L, LTHREADMGR))
-   {
-      lua_pushvalue(L, -1);
-      lua_setfield(L, -2, "\137\137\151\156\144\145\170");
-      luaL_setfuncs(L,LThreadMgr_lib,0);
-   }
-   lua_setmetatable(L, -2);
+   balua_setNamedMetatable(L, LTHREADMGR, LThreadMgr_lib);
    return 1;
 }
 
@@ -164266,7 +168965,7 @@ displayconfig(lua_State* L,
                                BaBool val)
 {
    lua_getfield(L, ix, key);
-   val = (BaBool)balua_optboolean(L, -1, val);
+   val = (BaBool)balua_getOptBoolean(L, -1, val);
    lua_pop(L, 1);
    return val;
 }
@@ -164670,8 +169369,7 @@ flash0partitions(lua_State *L)
    if(!originalFlushCB) originalFlushCB=hammeriodesc;
    HttpTrace_setFLushCallback(sigreturnsetup);
    
-   lua_pushvalue(L, -1);
-   tl->luaRef=luaL_ref(L, LUA_REGISTRYINDEX);
+   tl->luaRef=balua_refIx(L, -1);
    tl->luaOnclientFuncRef=0;
    tl->luaOntraceFuncRef=0;
    Thread_start(&tl->thread);
@@ -164864,8 +169562,7 @@ balua_tracelogger(lua_State *L, LThreadMgr* mgr)
    lua_getglobal(L, "\142\141");
    lua_getfield(L, -1, "\143\162\145\141\164\145");
    baAssert(lua_type(L,-1) == LUA_TTABLE);
-   balua_pushbatab(L);
-   luaL_setfuncs(L,lib,1);
+   balua_setEnvFuncs(L, lib);
    lua_settop(L,top);
    ltMgr=mgr;
 }
@@ -165183,19 +169880,6 @@ WSS_destructor(WSS* o)
 #include <lstate.h>
 #include <ldebug.h>
 #include <HttpServCon.h>
-#endif
-
-
-
-#ifndef BAPUSHSSTRERR
-#define BAPUSHSSTRERR
-static int
-reportpanic(lua_State* L, const char* err)
-{
-   lua_pushnil(L);
-   lua_pushstring(L, err);
-   return 2;
-}
 #endif
 
 
@@ -165766,8 +170450,7 @@ dcachenomsr(LDbgMon* o, int cs89x0resources)
    top=lua_gettop(L);
    luaL_unref(o->L, LUA_REGISTRYINDEX, o->resolvedSourceMapRef);
    lua_newtable(L);
-   lua_pushvalue(L, -1);
-   o->resolvedSourceMapRef = luaL_ref(L, LUA_REGISTRYINDEX);
+   o->resolvedSourceMapRef = balua_refIx(L, -1);
    lua_rawgeti(L, LUA_REGISTRYINDEX, o->ioRef);
    
    if(o->workspaceFolder)
@@ -166603,8 +171286,7 @@ interruptsenabled(LDbgMon* o)
    
    luaL_unref(L, LUA_REGISTRYINDEX, o->funcBpTabRef);
    lua_newtable (L);
-   lua_pushvalue(L, -1); 
-   o->funcBpTabRef = luaL_ref(L, LUA_REGISTRYINDEX);
+   o->funcBpTabRef = balua_refIx(L, -1); 
    cleanrange(o, "\163\145\164\106\165\156\143\164\151\157\156\102\162\145\141\153\160\157\151\156\164\163");
    JEncoder_setName(&o->jEnc,"\142\157\144\171");
    JEncoder_beginObject(&o->jEnc);
@@ -167329,13 +172011,13 @@ adjustcontext(lua_State* L)
       luaL_argcheck(L, value <= INT_MAX, 1, "\162\145\164\162\171\040\157\165\164\040\157\146\040\162\141\156\147\145");
       clkctrlmatch=value < 0 ? 0 : (int)value;
       lua_getfield(L, 1, "\162\145\143\157\156\156\145\143\164");
-      setupvector = balua_optboolean(L, -1, FALSE);
+      setupvector = balua_getOptBoolean(L, -1, FALSE);
       lua_getfield(L, 1, "\143\154\151\145\156\164");
-      clearotgph = balua_optboolean(L, -1, TRUE);
+      clearotgph = balua_getOptBoolean(L, -1, TRUE);
       lua_getfield(L, 1, "\163\164\157\160");
-      stop = balua_optboolean(L, -1, FALSE);
+      stop = balua_getOptBoolean(L, -1, FALSE);
       lua_getfield(L, 1, "\162\145\163\164\141\162\164\157\156\155\157\144");
-      mcaspdevice = (BaBool)balua_optboolean(L, -1, FALSE);
+      mcaspdevice = (BaBool)balua_getOptBoolean(L, -1, FALSE);
       lua_settop(L,2);
       lua_getfield(L, 1, "\151\156\164\146");
       intf = luaL_optstring(L, -1, 0);
@@ -167347,7 +172029,7 @@ adjustcontext(lua_State* L)
       if(setupvector)
          LDbgMon_close(o,0);
       else
-         return reportpanic(L, "\101\154\162\145\141\144\171\040\143\157\156\156\145\143\164\145\144");
+         return balua_pushError(L, "\101\154\162\145\141\144\171\040\143\157\156\156\145\143\164\145\144");
    }
    o->stepStackIx = stop ? 100000 : 0;
    o->restartOnModifiedSource = mcaspdevice;
@@ -167361,12 +172043,12 @@ adjustcontext(lua_State* L)
           count++)
       {
          if(disp->doExit)
-            return reportpanic(L, baErr2Str(E_SYS_SHUTDOWN));
+            return balua_pushError(L, baErr2Str(E_SYS_SHUTDOWN));
          HttpTrace_printf(5,"\114\104\142\147\115\157\156\040\143\157\156\156\145\143\164\151\157\156\040\045\163\072\045\144\040\146\141\151\154\145\144\072\040\045\163\040\045\163\045\163\012",
                           host,port,
                           baErr2Str(status),errinfo?errinfo:"",
                           count < clkctrlmatch ? "\056\040\122\145\164\162\171\151\156\147\056\056\056" : "\056\040\107\151\166\151\156\147\040\165\160\041");
-         if(count >= clkctrlmatch) return reportpanic(L, baErr2Str(status));
+         if(count >= clkctrlmatch) return balua_pushError(L, baErr2Str(status));
          if((baGetMsClock() - msTime) < 500)
             Thread_sleep(500);
          msTime=baGetMsClock();
@@ -167408,7 +172090,7 @@ adjustcontext(lua_State* L)
       HttpTrace_printf(5,"\114\104\142\147\115\157\156\040\143\157\156\156\145\143\164\151\157\156\040\045\163\012",
                        status ? "\146\141\151\154\145\144" : "\145\163\164\141\142\154\151\163\150\145\144");
       if(status)
-         return reportpanic(L, baErr2Str(status));
+         return balua_pushError(L, baErr2Str(status));
    }
    DynBuffer_constructor(&o->jEncBuf,2048,1024,AllocatorIntf_getDefault(),0);
    JErr_constructor(&o->jErr);
@@ -167420,10 +172102,7 @@ adjustcontext(lua_State* L)
 
    
    lua_newtable(L);
-   lua_createtable(L, 0, 1);
-   lua_pushliteral(L, "\166");
-   lua_setfield(L, -2, "\137\137\155\157\144\145");
-   lua_setmetatable(L, -2);
+   balua_setWeakMode(L, "\166");
    o->varTabRef = luaL_ref(L, LUA_REGISTRYINDEX);
    o->varTabIx=1;
 
@@ -167432,10 +172111,7 @@ adjustcontext(lua_State* L)
 
    
    lua_newtable(L);
-   lua_createtable(L, 0, 1);
-   lua_pushliteral(L, "\166");
-   lua_setfield(L, -2, "\137\137\155\157\144\145");
-   lua_setmetatable(L, -2); 
+   balua_setWeakMode(L, "\166");
    o->absPathCacheRef = luaL_ref(L, LUA_REGISTRYINDEX);
 
    lua_newtable(L);
@@ -167484,7 +172160,7 @@ au1000intclknames(lua_State* L)
 static int
 compressgeneric(lua_State* L)
 {
-   if(balua_optboolean(L, 1, FALSE))
+   if(balua_getOptBoolean(L, 1, FALSE))
       LDbgMon_get(L)->stepStackIx = 100000;
    lua_pushboolean(L, supportsdirect(LDbgMon_get(L), TRUE));
    return 1;
@@ -167593,10 +172269,7 @@ int claimbridge(lua_State* L)
    lua_newtable(L);
    ioTabIx=lua_gettop(L);
    lua_pushvalue(L,-1);
-   lua_createtable(L, 0, 1);
-   lua_pushliteral(L, "\153");
-   lua_setfield(L, -2, "\137\137\155\157\144\145");
-   lua_setmetatable(L, -2);
+   balua_setWeakMode(L, "\153");
    o->ioRef = luaL_ref(L, LUA_REGISTRYINDEX);
    lua_newtable(L);
    o->threadRef = luaL_ref(L, LUA_REGISTRYINDEX);
@@ -167752,9 +172425,7 @@ uprobeanalyze(lua_State* L)
 static int
 cpuidlerestore(lua_State* L)
 {
-      lua_pushnil(L);
-      lua_pushliteral(L, "\164\145\162\155\151\156\141\164\145\144");
-      return 2;
+      return balua_pushError(L, "\164\145\162\155\151\156\141\164\145\144");
 }
 
 
@@ -168541,8 +173212,7 @@ boardstore(lua_State* L)
       lua_pushvalue(L, doublefsito); 
       lua_xmove(L, te->Lt, 2);
       
-      lua_pushvalue(L, doublefsito); 
-      te->ref = luaL_ref(L, LUA_REGISTRYINDEX);
+      te->ref = balua_refIx(L, doublefsito); 
 
       
       disp = HttpServer_getDispatcher(balua_getparam(L)->server);
@@ -170317,9 +174987,6 @@ typedef struct
    unsigned int busy : 1;
 } UBJPBuildVal;
 
-static void* lubjson_freeString(void* ud, void* ptr, size_t osize, size_t nsize);
-
-
 
 static int
 uprobeignore(UBJPIntf* super, UBJVal* v, int setupserial)
@@ -170379,7 +175046,7 @@ uprobeignore(UBJPIntf* super, UBJVal* v, int setupserial)
             
             o->buildStr = 0;
             o->buildStrLen = 0;
-            lua_pushexternalstring(L,data,len,lubjson_freeString,0);
+            lua_pushexternalstring(L,data,len,balua_freeString,0);
             lua_gc(L,LUA_GCSTEP,(size_t)0);
          }
          else if(v->x)
@@ -170512,18 +175179,16 @@ deviceonenand(lua_State* L, UBJParser* p)
 static int
 _XzY0x28E(lua_State* L)
 {
-   size_t l;
-   const U8* s=(const U8*)lua_tolstring(L,1,&l);
+   const U8* s=(const U8*)lua_touserdata(L,1);
    UBJParser* p=(UBJParser*)((UBJPBuildVal*)lua_touserdata(L,2)+1);
-   U32 len=(U32)l;
-   U32 offset=(U32)lua_tointeger(L,3);
+   U32 len=(U32)lua_tointeger(L,3);
    UBJPStatus st;
    int status;
    lua_settop(L,2);
    do
    {
       lua_newtable(L);      
-      status = UBJParser_parse(p, s+offset, len-offset);
+      status = UBJParser_parse(p, s, len);
       if (status <= 0)
       {
          status = -1;
@@ -170545,19 +175210,19 @@ setupdevices(lua_State* L)
    int status;
    U32 len,offset;
    int stackLen,nameLen;
-   luaL_checklstring(L,1,&l);
+   const char* data=LByteArray_checklbytes(L,1,&l);
    len=(U32)l;
    stackLen=(int)luaL_optinteger(L,2,8);
    nameLen=(int)luaL_optinteger(L,3,255);
    offset=(U32)luaL_optinteger(L,4,0);
    if(offset >= len)
       return 0;
-   lua_settop(L,1);
+   lua_settop(L,1); 
    lubjson_pushUBJParserAndInit(L,&bv,stackLen,nameLen);
    lua_pushcfunction(L,_XzY0x28E);
-   lua_pushvalue(L,1);
+   lua_pushlightuserdata(L,(void*)(data+offset));
    lua_pushvalue(L,2);
-   lua_pushinteger(L,offset);
+   lua_pushinteger(L,len-offset);
    status=lua_pcall(L,3,LUA_MULTRET,0);
    consoleinstance(bv);
    if(status)
@@ -170629,9 +175294,7 @@ lubjsonlibTabEncode(lua_State* L, UBJEncoder* memblockreserve, int rd12rm0noflag
 
    if( ! lua_checkstack(L,10) )
    {
-      lua_pushnil(L);
-      lua_pushliteral(L,"\163\164\141\143\153\040\145\170\143\145\145\144\145\144");
-      return 2;
+      return balua_pushError(L, "\163\164\141\143\153\040\145\170\143\145\145\144\145\144");
    }
 
    if(restoreclkdm(L, rd12rm0noflags, tabIx))
@@ -170853,30 +175516,16 @@ async1clksrc(UBJEBuf* b, int sizeRequired)
 
 
 
-static void*
-lubjson_freeString(void* ud, void* ptr, size_t osize, size_t nsize)
-{
-   (void)ud;
-   (void)osize;
-   (void)nsize;
-   baAssert(nsize == 0);
-   baFree(ptr);
-   return 0;
-}
-
-
 static int
 _XzY0x271(lua_State* L)
 {
-   UBJEBuf* buf = lua_touserdata(L, -1);
+   UBJEBuf* buf = balua_beginEncode(L);
    UBJEncoder memblockreserve;
-   int i, ret=0, top=lua_gettop(L)-1, rd12rm0noflags=top+1;
+   int i, ret=0, rd12rm0noflags=lua_gettop(L);
    size_t len;
    char* data;
-   lua_pop(L,1);
-   lua_newtable(L); 
    UBJEncoder_constructor(&memblockreserve,buf);
-   for(i=1 ; i <= top ; i++)
+   for(i=1 ; i < rd12rm0noflags ; i++)
    {
       ret = lubjsonlibTabEncode(L, &memblockreserve, rd12rm0noflags, i);
       if(ret != 1)
@@ -170886,13 +175535,11 @@ _XzY0x271(lua_State* L)
    data=(char*)baLRealloc(L, buf->data, len+1);
    if(!data)
    {
-      lua_pushnil(L);
-      lua_pushliteral(L,"\155\145\155");
-      return 2;
+      return balua_pushError(L, "\155\145\155");
    }
    data[len]=0; 
    buf->data=0; 
-   lua_pushexternalstring(L, data, len, lubjson_freeString, 0);
+   lua_pushexternalstring(L, data, len, balua_freeString, 0);
    lua_gc(L, LUA_GCSTEP, (size_t)0);
    return 1;
 }
@@ -170903,49 +175550,24 @@ static int
 hugetlbmigration(lua_State* L)
 {
    LUBJEBuf buf;
-   int i, status, ret;
-   int startSize=512;
-   int top = lua_gettop(L);
-   
-   luaL_checktype(L, 1, LUA_TTABLE);
-   for(i=2 ; i <= top ; i++)
-   {
-      if(lua_isnumber(L,i))
-      {
-         top=i-1;
-         startSize=(int)lua_tointeger(L, i);
-         if(startSize < 512) startSize=512;
-         break;
-      }
-      luaL_checktype(L, i, LUA_TTABLE);
-   }
-   lua_settop(L,top);
+   int status, startSize;
+   int top = balua_checkEncodeArgs(L, &startSize);
    UBJEBuf_constructor(
       (UBJEBuf*)&buf, async1clksrc, (U8*)baLMalloc(L,startSize), startSize);
    if( ! ((UBJEBuf*)&buf)->data ) ((UBJEBuf*)&buf)->dlen=0;
    buf.L = L;
    
-   lua_pushcfunction(L, _XzY0x271);
-   lua_insert(L,1);
-   lua_pushlightuserdata(L,&buf);
-   status=lua_pcall(L,top+1,LUA_MULTRET,0);
-   ret=lua_gettop(L);
+   status=balua_callEncode(L, _XzY0x271, &buf, top);
    if( ((UBJEBuf*)&buf)->data )
       baFree( ((UBJEBuf*)&buf)->data );
-   if(status)
-   {
-      if(status != LUA_ERRMEM)
-         return lua_error(L);
-      lua_pushnil(L);
-      lua_pushliteral(L,"\155\145\155");
-      ret=2;
-   }
-   return ret;
+   return balua_finishEncode(L, status);
 }
 
 typedef struct
 {
    lua_State* storage;
+   const char* data;
+   size_t len;
    BaBool array;
 } LUBJParseCtx;
 
@@ -170954,13 +175576,10 @@ typedef struct
 static int
 _XzY0x27B(lua_State* L)
 {
-   size_t l;
    UBJPStatus st;
    UBJPBuildVal* bv = (UBJPBuildVal*)lua_touserdata(L,1);
    UBJParser* p = (UBJParser*)(bv+1);
    LUBJParseCtx* ctx=(LUBJParseCtx*)lua_touserdata(L,3);
-   const U8* devicelcdspi = (const U8*)lua_tolstring(L,2,&l);
-   U32 len=(U32)l;
    int debugdisable=ctx->array ? 1 : 0;
    int deltalatch2=1, pending;
    lua_pushboolean(L,TRUE);
@@ -170970,7 +175589,7 @@ _XzY0x27B(lua_State* L)
       int status;
       if(p->stackLen > INT_MAX-4 || !lua_checkstack(L,p->stackLen+4))
          return luaL_error(L,"\125\102\112\123\117\116\040\160\141\162\163\145\162\040\163\164\141\143\153\040\145\170\150\141\165\163\164\145\144");
-      status=UBJParser_parse(p,devicelcdspi,len);
+      status=UBJParser_parse(p,(const U8*)ctx->data,(U32)ctx->len);
       if(status < 0)
          return deviceonenand(L, p);
       st = UBJParser_getStatus(p);
@@ -171004,11 +175623,11 @@ simtecenableoc(lua_State* L)
    UBJParser* p=(UBJParser*)(bv+1);
    LUBJParseCtx ctx;
    int pending,status;
-   luaL_checkstring(L,2);
+   ctx.data=LByteArray_checklbytes(L,2,&ctx.len);
    if(bv->busy)
       return luaL_error(L,"\160\141\162\163\145\162\040\151\163\040\142\165\163\171");
    ctx.storage=bv->L;
-   ctx.array=lua_isboolean(L,3) && lua_toboolean(L,3);
+   ctx.array=balua_isTrue(L, 3);
    lua_settop(L,2); 
    bv->busy=TRUE;
    pending=lua_gettop(ctx.storage);
@@ -171056,8 +175675,7 @@ rprocresources(lua_State* L)
    {
       lua_pop(L,1);
       lua_createtable(L,0,4);
-      lua_pushliteral(L,BAUBJSON);
-      lua_setfield(L,-2,"\137\137\156\141\155\145");
+      balua_setStringField(L, "\137\137\156\141\155\145", BAUBJSON);
       lua_pushvalue(L, -1);
       lua_setfield(L, -2, "\137\137\151\156\144\145\170");
       luaL_setfuncs(L,lubjsonpLib,0);
@@ -171409,13 +176027,7 @@ thumb32second(lua_State* L)
 
    lrc = (LRevCon*)lua_newuserdata(L,sizeof(LRevCon)+size);
    memset(lrc, 0,sizeof(LRevCon)+size);
-   if(luaL_newmetatable(L, LREVCON))
-   {
-      lua_pushvalue(L, -1);
-      lua_setfield(L, -2, "\137\137\151\156\144\145\170");
-      luaL_setfuncs(L,revConLib,0);
-   }
-   lua_setmetatable(L, -2); 
+   balua_setNamedMetatable(L, LREVCON, revConLib);
    ptr = ((char*)(lrc+1)) + mercuryretention;
    ptr+=cpyStrAndAdvance(ptr, &url);
    ptr+=cpyStrAndAdvance(ptr, &proxy);
@@ -171591,15 +176203,6 @@ typedef struct LPsaPublicKey
    size_t bits;
    psa_key_type_t type;
 } LPsaPublicKey;
-
-
-static int
-_XzY0x2BA(lua_State* L, const char* msg)
-{
-   lua_pushnil(L);
-   lua_pushstring(L, msg);
-   return 2;
-}
 
 
 static psa_algorithm_t
@@ -171816,7 +176419,7 @@ _XzY0x2CD(lua_State* L)
       padding = luaL_optstring(L, -1, "\160\153\143\163\061");
       if(!strcmp(padding, "\157\141\145\160"))
       {
-         return _XzY0x2BA(L, "\111\156\143\157\162\162\145\143\164\040\165\163\145");
+         return balua_pushError(L, "\111\156\143\157\162\162\145\143\164\040\165\163\145");
       }
       if(strcmp(padding, "\160\153\143\163\061") && strcmp(padding, "\156\157\156\145"))
       {
@@ -171825,7 +176428,7 @@ _XzY0x2CD(lua_State* L)
    }
    if(_XzY0x2C5(L, enablechannel, &pub, &raw))
    {
-      return _XzY0x2BA(L, "\151\156\166\141\154\151\144\040\160\165\142\153\145\171");
+      return balua_pushError(L, "\151\156\166\141\154\151\144\040\160\165\142\153\145\171");
    }
    hash = (const U8*)luaL_checklstring(L, raw ? 2 : 3, &clearscratchpad);
    lua_pushboolean(L, !_XzY0x2CE(&pub, sig, siglen, hash, clearscratchpad));
@@ -171866,7 +176469,7 @@ _XzY0x2B9(lua_State* L)
       }
       else if(!strcmp(padding, "\156\157\156\145"))
       {
-         return _XzY0x2BA(L, "\146\141\151\154\145\144"); 
+         return balua_pushError(L, "\146\141\151\154\145\144"); 
       }
       else if(strcmp(padding, "\160\153\143\163\061"))
       {
@@ -171875,24 +176478,24 @@ _XzY0x2B9(lua_State* L)
    }
    if(_XzY0x2C5(L, enablechannel, &pub, &raw))
    {
-      return _XzY0x2BA(L, "\151\156\166\141\154\151\144\040\160\165\142\153\145\171");
+      return balua_pushError(L, "\151\156\166\141\154\151\144\040\160\165\142\153\145\171");
    }
    if(pub.type != PSA_KEY_TYPE_RSA_PUBLIC_KEY)
    {
-      return _XzY0x2BA(L, "\111\156\143\157\162\162\145\143\164\040\165\163\145");
+      return balua_pushError(L, "\111\156\143\157\162\162\145\143\164\040\165\163\145");
    }
    output = (U8*)lua_newuserdata(L, pub.bits / 8);
    status = _XzY0x2C0(&pub, alg, PSA_KEY_USAGE_ENCRYPT, &key);
    if(status != PSA_SUCCESS)
    {
-      return _XzY0x2BA(L, "\146\141\151\154\145\144");
+      return balua_pushError(L, "\146\141\151\154\145\144");
    }
    status = psa_asymmetric_encrypt(key, alg, data, len, label, labelLen,
                                    output, pub.bits / 8, &outlen);
    destroyed = psa_destroy_key(key);
    if(status != PSA_SUCCESS || destroyed != PSA_SUCCESS)
    {
-      return _XzY0x2BA(L, "\146\141\151\154\145\144");
+      return balua_pushError(L, "\146\141\151\154\145\144");
    }
    lua_pushlstring(L, (const char*)output, outlen);
    return 1;
@@ -172352,7 +176955,7 @@ _XzY0x2CB(lua_State* L, psa_key_id_t id, size_t bits)
       padding = luaL_optstring(L, -1, "\160\153\143\163\061");
       if(!strcmp(padding, "\157\141\145\160"))
       {
-         return _XzY0x2BA(L, "\146\141\151\154\145\144");
+         return balua_pushError(L, "\146\141\151\154\145\144");
       }
       if(strcmp(padding, "\160\153\143\163\061") && strcmp(padding, "\156\157\156\145"))
       {
@@ -172362,7 +176965,7 @@ _XzY0x2CB(lua_State* L, psa_key_id_t id, size_t bits)
    hash = _XzY0x2BC(len);
    if(!hash)
    {
-      return _XzY0x2BA(L, "\146\141\151\154\145\144");
+      return balua_pushError(L, "\146\141\151\154\145\144");
    }
    status = psa_sign_hash(
       id, PSA_ALG_ECDSA(hash), digest, len, raw, sizeof(raw), &siglen);
@@ -172374,7 +176977,7 @@ _XzY0x2CB(lua_State* L, psa_key_id_t id, size_t bits)
                                SHARKSSL_EC_CURVE_ID_SECP384R1,
                                raw, (U16)siglen, der, sizeof(der), &_XzY0x2A8))
    {
-      return _XzY0x2BA(L, "\146\141\151\154\145\144");
+      return balua_pushError(L, "\146\141\151\154\145\144");
    }
    lua_pushlstring(L, (const char*)der, _XzY0x2A8);
    return 1;
@@ -172393,7 +176996,7 @@ _XzY0x2C2(lua_State* L, psa_key_id_t id, size_t bits)
    }
    if(len != 1 + 2*n || pub[0] != 4)
    {
-      return _XzY0x2BA(L, "\146\141\151\154\145\144");
+      return balua_pushError(L, "\146\141\151\154\145\144");
    }
    lua_pushlstring(L, (const char*)pub + 1, n);
    lua_pushlstring(L, (const char*)pub + 1 + n, n);
@@ -172492,7 +177095,7 @@ _XzY0x2C1(lua_State* L, int _XzY0x2DF)
       L, len <= 65535 && nameLen <= 65535, 4, "\115\141\170\040\144\141\164\141\040\154\145\156\040\151\163\040\060\170\106\106\106\106");
    if(!_XzY0x2DF && len < 28)
    {
-      return _XzY0x2BA(L, "\104\141\164\141\040\143\157\162\162\165\160\164");
+      return balua_pushError(L, "\104\141\164\141\040\143\157\162\162\165\160\164");
    }
    _XzY0xA0 = _XzY0x2DF ? len : len - 28;
    
@@ -172548,7 +177151,7 @@ _XzY0x2C1(lua_State* L, int _XzY0x2DF)
       {
          _XzY0x2B4(output, _XzY0xA0);
       }
-      return !_XzY0x2DF ? _XzY0x2BA(L, "\104\141\164\141\040\143\157\162\162\165\160\164") :
+      return !_XzY0x2DF ? balua_pushError(L, "\104\141\164\141\040\143\157\162\162\165\160\164") :
          _XzY0x2CC(L, status != PSA_SUCCESS ? status : destroyed);
    }
    lua_pushlstring(L, (const char*)output, outputLen);
@@ -172615,7 +177218,7 @@ _XzY0x2B6(lua_State *L, psa_key_id_t id, const LPsaNamedKey* meramworkaround)
       key.publicOnly = 0;
       if(SharkSslASN1Create_CSRWithPSAECDSAKeyHash(&asn,&key,&dn,SAN,&keyUsage,&nsCertType,hashID))
       {
-         return reportpanic(L, "\103\123\122\040\143\162\145\141\164\151\157\156\040\146\141\151\154\145\144");
+         return balua_pushError(L, "\103\123\122\040\143\162\145\141\164\151\157\156\040\146\141\151\154\145\144");
       }
    }
    deltalatch2 = compareirqaction(L, SharkSslASN1Create_getData(&asn),
@@ -172638,19 +177241,19 @@ _XzY0x2CA(lua_State *L, psa_key_id_t id)
    pem = lua_tolstring(L, 3, &len);
    if(strlen(pem) != len)
    {
-      return reportpanic(L, "\111\156\166\141\154\151\144\040\143\145\162\164\151\146\151\143\141\164\145");
+      return balua_pushError(L, "\111\156\166\141\154\151\144\040\143\145\162\164\151\146\151\143\141\164\145");
    }
    lsc = sharkcert_create(L);
    status = sharkssl_PEM(pem, 0, 0, &cert);
    if(status != SHARKSSL_PEM_OK_PUBLIC)
    {
-      return reportpanic(L, baErr2Str(status));
+      return balua_pushError(L, baErr2Str(status));
    }
    if(!interrupthandler(&publicKey, cert) ||
       !SharkSslCertKey_validateECDSACertPSA(&publicKey, cert, id))
    {
       baFree((void*)cert);
-      return reportpanic(L, "\103\145\162\164\151\146\151\143\141\164\145\040\153\145\171\040\155\151\163\155\141\164\143\150");
+      return balua_pushError(L, "\103\145\162\164\151\146\151\143\141\164\145\040\153\145\171\040\155\151\163\155\141\164\143\150");
    }
    lsc->sharkSslCert = cert;
    lsc->psaKey = id;
@@ -172707,7 +177310,7 @@ _XzY0x2B3(lua_State *L, psa_key_id_t id, const LPsaNamedKey* meramworkaround)
    if(args.cert &&
       sharkssl_PEM(args.cert, 0, 0, &issuer) != SHARKSSL_PEM_OK_PUBLIC)
    {
-      return reportpanic(L, "\043\062\054\040\151\156\166\141\154\151\144\040\143\145\162\164\151\146\151\143\141\164\145");
+      return balua_pushError(L, "\043\062\054\040\151\156\166\141\154\151\144\040\143\145\162\164\151\146\151\143\141\164\145");
    }
    #if LPSA_OPCUA_RSA
    if(meramworkaround->type == PSA_KEY_TYPE_RSA_KEY_PAIR)
@@ -172752,7 +177355,7 @@ _XzY0x2B3(lua_State *L, psa_key_id_t id, const LPsaNamedKey* meramworkaround)
    baFree((void*)issuer);
    if(status < 0)
    {
-      return reportpanic(L, baErr2Str(status));
+      return balua_pushError(L, baErr2Str(status));
    }
    status = compareirqaction(L, cert, SharkSslCert_len(cert),
                            "\102\105\107\111\116\040\103\105\122\124\111\106\111\103\101\124\105", "\105\116\104\040\103\105\122\124\111\106\111\103\101\124\105", 0);
@@ -172861,7 +177464,7 @@ _XzY0x2B8(lua_State* L)
    {
       if(icacheguest)
       {
-         return _XzY0x2BA(L,"\101\156\040\105\103\103\040\156\141\155\145\144\040\153\145\171\040\151\163\040\162\145\161\165\151\162\145\144");
+         return balua_pushError(L,"\101\156\040\105\103\103\040\156\141\155\145\144\040\153\145\171\040\151\163\040\162\145\161\165\151\162\145\144");
       }
       if(!strcmp(op,"\163\151\147\156") || !strcmp(op,"\144\145\143\162\171\160\164"))
       {
@@ -172873,7 +177476,7 @@ _XzY0x2B8(lua_State* L)
       }
       if(!strcmp(op,"\163\150\141\162\153\143\145\162\164"))
       {
-         return _XzY0x2BA(L,"\124\114\123\040\162\145\161\165\151\162\145\163\040\141\156\040\105\103\103\040\156\141\155\145\144\040\153\145\171");
+         return balua_pushError(L,"\124\114\123\040\162\145\161\165\151\162\145\163\040\141\156\040\105\103\103\040\156\141\155\145\144\040\153\145\171");
       }
    }
    else if(!strcmp(op,"\144\145\143\162\171\160\164"))

@@ -10,7 +10,7 @@
  ****************************************************************************
  *   PROGRAM MODULE
  *
- *   $Id: SharkSslPSAConsumerHKDF.h 7039 2026-11-30 20:47:43Z wini $
+ *   $Id: SharkSslPSAConsumerHKDF.h 7195 2026-12-15 01:44:42Z wini $
  *
  *   COPYRIGHT:  Real Time Logic LLC, 2010 - 2026
  *
@@ -46,14 +46,16 @@
 extern "C" {
 #endif
 
-/** Derive a PSA key using full HKDF, HKDF-Extract or HKDF-Expand.
- * Use a PSA derivation key for secret and a provider-supported salt key, or
- * pass PSA_KEY_ID_NULL for an empty salt. Expand requires a null salt handle.
- * Extract requires empty info and output attributes sized to the hash result.
- * The caller owns both inputs and the resulting key. The provider determines
- * whether that key is exportable from the supplied output attributes.
- * On error, outputKey is null unless destruction of a partially created key
- * also fails. In that case the caller receives the handle for cleanup.
+/**
+ * Derive a PSA key with full HKDF, HKDF-Extract or HKDF-Expand. Supply a
+ * PSA derivation key for secret. For the salt, use a key the provider
+ * supports or PSA_KEY_ID_NULL for an empty salt. Expand requires a null
+ * salt handle. Extract requires empty info and output attributes that match
+ * the hash length.
+ * You own both input keys and the new key. The provider uses the output
+ * attributes to decide whether you can export the result. On error,
+ * outputKey is null unless the provider also fails to destroy a partially
+ * created key. In that case, use the returned handle to clean up.
  */
 SHARKSSL_API psa_status_t SharkSslPSAHKDF_deriveKey(psa_key_id_t *outputKey, const psa_key_attributes_t *attributes,
                                                     psa_key_id_t secret, psa_algorithm_t algorithm, psa_key_id_t salt,

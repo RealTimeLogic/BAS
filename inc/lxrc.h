@@ -10,7 +10,7 @@
  ****************************************************************************
  *   PROGRAM MODULE
  *
- *   $Id: lxrc.h 7038 2026-11-30 20:47:21Z wini $
+ *   $Id: lxrc.h 7198 2026-12-16 14:29:00Z wini $
  *
  *   COPYRIGHT:  Real Time Logic LLC, 2023 - 2026
  *
@@ -276,6 +276,7 @@ int lGetStdSockOptions(lua_State* L, int tabIx, const char** intf,
 void lsharkssl_unlock(lua_State *L,SharkSsl* super);
 SharkSsl* lsharkssl_lock(
    lua_State *L,int tabIx,SharkSsl_Role role,SharkSsl* lockedShark);
+int pushTlsInfo(lua_State* L, SoDispCon* con);
 #endif
 int pushCertificate(lua_State *L, SoDispCon* con);
 int pushCiphers(lua_State *L, SoDispCon* con);

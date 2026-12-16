@@ -10,7 +10,7 @@
  ****************************************************************************
  *   PROGRAM MODULE
  *
- *   $Id: SharkSslAes_ESP32S3.c 7039 2026-11-30 20:47:43Z wini $
+ *   $Id: SharkSslAes_ESP32S3.c 7183 2026-12-14 06:55:27Z gianluca $
  *
  *   COPYRIGHT:  Real Time Logic LLC, 2026
  *
@@ -41,7 +41,7 @@
 #include <stdint.h>
 #include <string.h>
 
-#if !CONFIG_IDF_TARGET_ESP32S3 || !CONFIG_MBEDTLS_HARDWARE_AES || !(SHARKSSL_ESP32S3_HW_AES_CBC || SHARKSSL_ESP32S3_HW_AES_ECB || SHARKSSL_ESP32S3_HW_GCM)
+#if (!CONFIG_IDF_TARGET_ESP32S3) || (!CONFIG_MBEDTLS_HARDWARE_AES) || !(SHARKSSL_ESP32S3_HW_AES_CBC || SHARKSSL_ESP32S3_HW_AES_ECB || SHARKSSL_ESP32S3_HW_GCM)
 #error The ESP32-S3 AES adapter requires ESP-IDF hardware AES
 #endif
 #if CONFIG_APP_BUILD_TYPE_PURE_RAM_APP
@@ -160,8 +160,10 @@ int sharkssl_esp32s3_aes_block(const SharkSslAesCtx *ctx,
 #endif
 
 #if SHARKSSL_ESP32S3_HW_AES_CBC
-/** Use separate DMA-capable buffers so a failed driver call can be
- * recomputed from the unchanged input and IV by the native software path. */
+/**
+ * Use separate DMA-capable buffers so a failed driver call can be
+ * recomputed from the unchanged input and IV by the native software path.
+ */
 int sharkssl_esp32s3_aes_cbc(const SharkSslAesCtx *ctx, U8 iv[16],
                             const U8 *input, U8 *output, U32 len, int decrypt)
 {

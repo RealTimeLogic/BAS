@@ -10,7 +10,7 @@
  ****************************************************************************
  *   PROGRAM MODULE
  *
- *   $Id: SharkSslAes_ESP32P4.c 7039 2026-11-30 20:47:43Z wini $
+ *   $Id: SharkSslAes_ESP32P4.c 7164 2026-12-12 22:14:05Z gianluca $
  *
  *   COPYRIGHT:  Real Time Logic LLC, 2026
  *
@@ -39,7 +39,7 @@
 #include <stdint.h>
 #include <string.h>
 
-#if !CONFIG_IDF_TARGET_ESP32P4 || !CONFIG_MBEDTLS_HARDWARE_AES || !SHARKSSL_ESP32P4_HW_AES
+#if (!CONFIG_IDF_TARGET_ESP32P4) || (!CONFIG_MBEDTLS_HARDWARE_AES) || (!SHARKSSL_ESP32P4_HW_AES)
 #error The ESP32-P4 AES adapter requires native AES and ESP-IDF hardware AES
 #endif
 #if CONFIG_APP_BUILD_TYPE_PURE_RAM_APP

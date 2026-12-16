@@ -10,7 +10,7 @@
  ****************************************************************************
  *   PROGRAM MODULE
  *
- *   $Id: SharkSslPSAFileStorage.h 7039 2026-11-30 20:47:43Z wini $
+ *   $Id: SharkSslPSAFileStorage.h 7195 2026-12-15 01:44:42Z wini $
  *
  *   COPYRIGHT:  Real Time Logic LLC, 2010 - 2026
  *
@@ -51,9 +51,9 @@ extern "C" {
 
 /**
  * Optional encrypted filesystem adapter for Windows and Linux hosts.
- * Initialize with SHARKSSL_PSA_FILE_STORAGE_INIT. The object and its callback
- * table must remain alive while registered. Do not copy an open object.
- * open does not register the table.
+ * Initialize the object with SHARKSSL_PSA_FILE_STORAGE_INIT. Opening the
+ * object does not register the callback table. Keep the object and table
+ * alive for as long as the registration lasts. Do not copy an open object.
  */
 typedef struct SharkSslPSAFileStorage
 {
@@ -62,19 +62,19 @@ typedef struct SharkSslPSAFileStorage
 } SharkSslPSAFileStorage;
 
 /**
- * Open or create a private directory, locking it exclusively until close.
- * directory is UTF-8 on Windows. wrapping_key must contain 32 independently
- * provisioned bytes; retain the same key outside this directory across restarts.
- * The adapter copies and clears its own key on close; it never persists it.
- * Existing directories must belong to the current user and exclude other users.
- * Windows requires a protected owner-only DACL; Linux requires mode 0700.
- * Parent directories must be trusted. Local filesystems are required.
- * AES-256-GCM is required; unsupported targets/configurations return NOT_SUPPORTED.
- * Files are encrypted and authenticated; rollback of an old valid record and
- * physical secure erasure of filesystem copies are outside this adapter.
+ * Open or create a private directory. The adapter holds an exclusive lock
+ * until close. On Windows, supply directory in UTF-8. Provision the 32 bytes for wrapping_key independently. Keep the same key outside this directory across restarts. The adapter keeps a copy in memory, clears it
+ * on close and never stores it on disk.
+ * Use a local filesystem with trusted parent directories. An existing
+ * directory must belong to the current user and exclude all other users.
+ * Windows requires a protected, owner-only DACL. Linux requires mode 0700.
+ * The adapter returns NOT_SUPPORTED if the target or configuration lacks
+ * AES-256-GCM. It encrypts and authenticates files but cannot prevent
+ * rollback to an older valid record or physically erase filesystem copies.
  * Nonces come from BCryptGenRandom/getrandom. Use a dedicated wrapping key and
  * manage its lifetime externally, including the random-IV GCM invocation limit.
- * Inherited contexts are rejected after fork; reopen in a quiescent process.
+ * After fork, the adapter rejects inherited contexts. Reopen the adapter in
+ * a quiescent process.
  * If rollback I/O fails, the instance refuses further storage callbacks.
  * Repair storage and reconcile the affected ID before resuming after reopen.
  */

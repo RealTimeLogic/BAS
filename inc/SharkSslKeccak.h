@@ -10,7 +10,7 @@
  ****************************************************************************
  *   PROGRAM MODULE
  *
- *   $Id: SharkSslKeccak.h 7039 2026-11-30 20:47:43Z wini $
+ *   $Id: SharkSslKeccak.h 7195 2026-12-15 01:44:42Z wini $
  *
  *   COPYRIGHT:  Real Time Logic LLC, 2010 - 2026
  *
@@ -37,31 +37,34 @@
 #define SHARKSSL_KECCAK_H
 
 #include <stddef.h>
-#include <stdint.h>
 #include "TargConfig.h"
 #include "SharkSSL_cfg.h"
 
-/** \file SharkSslKeccak.h
+/**
+ * \file SharkSslKeccak.h
  * \brief Byte-oriented SHA-3 and SHAKE sponge interface.
  * \ingroup SharkSslKeccakApi
- * Available when SHARKSSL_USE_SHAKE, SHARKSSL_USE_MLKEM, or SHARKSSL_USE_MLDSA
- * is enabled. Call init, absorb zero or more times, finalize once, squeeze,
- * then clear. Buffers must not overlap the context. Calls are synchronous;
- * the caller owns the context and serializes access to it.
- * Select the matching rate and suffix. SHA3-256 and SHA3-512 require exactly
- * 32 and 64 output bytes respectively; SHAKE permits further output calls.
+ * Enable SHARKSSL_USE_SHAKE, SHARKSSL_USE_MLKEM or SHARKSSL_USE_MLDSA to
+ * use this interface. Initialize the context, absorb zero or more chunks
+ * and finalize once. Squeeze the output and then clear the context.
+ * You own the context and must serialize access to it. Calls are
+ * synchronous. Keep buffers separate from the context. Choose the rate and
+ * suffix for your algorithm. SHA3-256 requires exactly 32 output bytes and
+ * SHA3-512 requires 64. With SHAKE, you can request more output in later
+ * calls.
  * Only whole-byte messages and output lengths are supported.
  */
 
-/** Caller-owned sponge storage; treat all members as implementation details.
+/**
+ * Caller-owned sponge storage; treat all members as implementation details.
  * \ingroup SharkSslKeccakApi
  */
 typedef struct SharkSslKeccak
 {
-   uint64_t state[25]; /**< Internal permutation lanes; do not modify directly. */
-   uint16_t rate;      /**< Internal rate in bytes. */
-   uint16_t pos;       /**< Internal byte position within the rate. */
-   uint8_t  squeezing; /**< Internal absorb/output phase flag. */
+   U64 state[25]; /**< Internal permutation lanes; do not modify directly. */
+   U16 rate;      /**< Internal rate in bytes. */
+   U16 pos;       /**< Internal byte position within the rate. */
+   U8  squeezing; /**< Internal absorb/output phase flag. */
 } SharkSslKeccak;
 
 #if (SHARKSSL_USE_SHAKE || SHARKSSL_USE_MLKEM || SHARKSSL_USE_MLDSA)
@@ -69,7 +72,8 @@ typedef struct SharkSslKeccak
 extern "C" {
 #endif
 
-/** Rate and domain-separation constants for the supported sponge algorithms.
+/**
+ * Rate and domain-separation constants for the supported sponge algorithms.
  * \ingroup SharkSslKeccakApi
  */
 enum
@@ -87,46 +91,51 @@ enum
  * Initialize or reset a FIPS 202 sponge for the selected algorithm.
  * \ingroup SharkSslKeccakApi
  * Clears any previous state. An unsupported rate leaves the object inactive.
- * \param o SharkSslKeccak *; required writable context; no prior initialization needed.
- * \param rate unsigned; rate in bytes: SHARKSSL_KECCAK_RATE_SHAKE128,
+ * \param o Writable context. You need not initialize it first.
+ * \param rate Rate in bytes. Use SHARKSSL_KECCAK_RATE_SHAKE128,
  * SHARKSSL_KECCAK_RATE_SHAKE256, SHARKSSL_KECCAK_RATE_SHA3_256, or
  * SHARKSSL_KECCAK_RATE_SHA3_512. There is no default.
  * \note This function returns no status.
  */
 void SharkSslKeccak_init(SharkSslKeccak *o, unsigned rate);
-/** Append message bytes before finalization.
+/**
+ * Append message bytes before finalization.
  * \ingroup SharkSslKeccakApi
  * Calls on an inactive or finalized context do nothing.
- * \param o SharkSslKeccak *; required initialized context.
- * \param data const uint8_t *; borrowed input, not overlapping o; NULL only if len is 0.
- * \param len size_t; input length in bytes; 0 is allowed.
+ * \param o Required initialized context.
+ * \param data Borrowed input buffer. It must not overlap o. Pass NULL only
+ * if len is 0.
+ * \param len Input length in bytes, which can be zero.
  * \note This function returns no status.
  */
-void SharkSslKeccak_absorb(SharkSslKeccak *o, const uint8_t *data, size_t len);
-/** Apply padding and switch from message input to output.
+void SharkSslKeccak_absorb(SharkSslKeccak *o, const U8 *data, size_t len);
+/**
+ * Apply padding and switch from message input to output.
  * \ingroup SharkSslKeccakApi
  * Repeated finalization, an inactive context, or an unsupported suffix does nothing.
- * \param o SharkSslKeccak *; required initialized context.
- * \param suffix uint8_t; SHARKSSL_KECCAK_SUFFIX_SHA3 for SHA-3, or
+ * \param o Required initialized context.
+ * \param suffix SHARKSSL_KECCAK_SUFFIX_SHA3 for SHA-3, or
  * SHARKSSL_KECCAK_SUFFIX_SHAKE for SHAKE. Must match the selected algorithm.
  * \note This function returns no status.
  */
-void SharkSslKeccak_finalize(SharkSslKeccak *o, uint8_t suffix);
-/** Read output bytes, continuing where the preceding call stopped.
+void SharkSslKeccak_finalize(SharkSslKeccak *o, U8 suffix);
+/**
+ * Read output bytes, continuing where the preceding call stopped.
  * \ingroup SharkSslKeccakApi
  * Before finalization or on an inactive context, this leaves out untouched.
  * The caller limits total SHA-3 output to its fixed digest size.
- * \param o SharkSslKeccak *; required initialized and finalized context.
- * \param out uint8_t *; caller-owned writable buffer of at least len bytes,
+ * \param o Required initialized and finalized context.
+ * \param out Caller-owned writable buffer of at least len bytes,
  * not overlapping o; NULL only if len is 0.
- * \param len size_t; requested output length in bytes; 0 is allowed.
+ * \param len Requested output length in bytes. Zero is allowed.
  * \note This function returns no status.
  */
-void SharkSslKeccak_squeeze(SharkSslKeccak *o, uint8_t *out, size_t len);
-/** Erase the complete context and leave it inactive.
+void SharkSslKeccak_squeeze(SharkSslKeccak *o, U8 *out, size_t len);
+/**
+ * Erase the complete context and leave it inactive.
  * \ingroup SharkSslKeccakApi
  * May be called at any phase, including on an already cleared context.
- * \param o SharkSslKeccak *; required writable context.
+ * \param o Required writable context.
  * \note This function returns no status.
  */
 void SharkSslKeccak_clear(SharkSslKeccak *o);

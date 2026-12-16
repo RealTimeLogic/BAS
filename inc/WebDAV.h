@@ -10,7 +10,7 @@
  ****************************************************************************
  *   PROGRAM MODULE
  *
- *   $Id: WebDAV.h 7038 2026-11-30 20:47:21Z wini $
+ *   $Id: WebDAV.h 7199 2026-12-16 14:43:09Z wini $
  *
  *   COPYRIGHT:  Real Time Logic LLC, 2006-2008
  *
@@ -87,13 +87,10 @@ dynamic object per active lock. The maxNumberOfLocks constructor
 argument controls how many concurrent locks the server allows. For
 example, this can be set to 2-4 for a standard embedded system.
 
-The WebDAV plugin creates a subdirectory ".DAV" if a client sends a "set
-<a href="http://greenbytes.de/tech/webdav/rfc2518.html#rfc.iref.8">
-dead property</a> request".
-This sub directory contains XML files for storing the dead
-properties. The .DAV directory is only created if the client creates
-dead properties. The .DAV directory will be marked as hidden for
-file systems supporting hidden files.
+When a client sets a <a href="https://www.rfc-editor.org/rfc/rfc4918.html#section-3">dead property</a>
+for the first time, the WebDAV plugin creates a .DAV subdirectory.
+The plugin stores the properties in XML files there and hides the
+subdirectory on file systems that support hidden files.
 
 \sa HttpResMgr
 */

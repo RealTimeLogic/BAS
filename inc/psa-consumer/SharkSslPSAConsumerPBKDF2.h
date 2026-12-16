@@ -10,7 +10,7 @@
  ****************************************************************************
  *   PROGRAM MODULE
  *
- *   $Id: SharkSslPSAConsumerPBKDF2.h 7039 2026-11-30 20:47:43Z wini $
+ *   $Id: SharkSslPSAConsumerPBKDF2.h 7195 2026-12-15 01:44:42Z wini $
  *
  *   COPYRIGHT:  Real Time Logic LLC, 2010 - 2026
  *
@@ -48,8 +48,9 @@ extern "C" {
 
 /**
  * Derive bytes with PSA PBKDF2-HMAC or PBKDF2-AES-CMAC-PRF-128.
- * The caller owns output and supplies its exact size in outputLen.
- * Returns zero on success; clears output and returns -1 on failure.
+ * Supply your own output buffer and its exact size in outputLen. On
+ * success, the function returns zero. On failure, it clears output and
+ * returns -1.
  */
 SHARKSSL_API int SharkSslPSAPBKDF2_derive(U8 *output, const U8 *password, const U8 *salt,
                                           psa_algorithm_t alg, U32 passwordLen,

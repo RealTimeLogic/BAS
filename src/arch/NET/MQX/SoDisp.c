@@ -10,9 +10,9 @@
  ****************************************************************************
  *   PROGRAM MODULE
  *
- *   $Id: SoDisp.c 7038 2026-11-30 20:47:21Z wini $
+ *   $Id: SoDisp.c 7202 2026-12-16 19:37:27Z wini $
  *
- *   COPYRIGHT:  Real Time Logic LLC, 2004
+ *   COPYRIGHT:  Real Time Logic LLC, 2004 - 2026
  *
  *   This software is copyrighted by and is the sole property of Real
  *   Time Logic LLC.  All rights, title, ownership, or other interests in
@@ -154,7 +154,7 @@ SoDisp_constructor(SoDisp* o, ThreadMutex* mutex)
    o->sockList = baMalloc(sizeof(SocketHandle*) * o->sockListLen);
    if( ! o->sockList )
       baFatalE(FE_MALLOC, sizeof(SocketHandle*) * o->sockListLen);
-   o->pollDelay = 1000;
+   o->pollDelay = BA_SODISP_POLL_DELAY;
    o->doExit = FALSE;
 }
 
@@ -290,15 +290,15 @@ SoDisp_run(SoDisp* o, S32 timeout)
 
       if(selStat == 0)
       { /* timeout */
-         if(o->pollDelay != 1000 && timeout == 0)
+         if(o->pollDelay != BA_SODISP_POLL_DELAY && timeout == 0)
          {
             o->pollDelay = o->pollDelay + o->pollDelay/15;
-            if(o->pollDelay > 1000)
-               o->pollDelay = 1000;
+            if(o->pollDelay > BA_SODISP_POLL_DELAY)
+               o->pollDelay = BA_SODISP_POLL_DELAY;
             continue;
          }
          if(o->pollDelay == 0)
-            o->pollDelay=1000;
+            o->pollDelay=BA_SODISP_POLL_DELAY;
       }
 
       /*Check socket and execute if data.*/

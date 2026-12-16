@@ -10,7 +10,7 @@
  ****************************************************************************
  *   PROGRAM MODULE
  *
- *   $Id: SharkSslX25519_ARM64_Adapter.c 7039 2026-11-30 20:47:43Z wini $
+ *   $Id: SharkSslX25519_ARM64_Adapter.c 7183 2026-12-14 06:55:27Z gianluca $
  *
  *   COPYRIGHT:  Real Time Logic LLC, 2026
  *
@@ -43,7 +43,7 @@
 #if !defined(__GNUC__) || !defined(__aarch64__) || !defined(__LP64__) || defined(__AARCH64EB__) || (BA_BYTE_ORDER != BA_BYTE_ORDER_LITTLE_ENDIAN)
 #error This X25519 adapter requires GCC or Clang for little-endian AArch64 LP64
 #endif
-#if !SHARKSSL_USE_ECC || !SHARKSSL_ECC_USE_CURVE25519 || !SHARKSSL_X25519_DEDICATED
+#if (!SHARKSSL_USE_ECC) || (!SHARKSSL_ECC_USE_CURVE25519) || (!SHARKSSL_X25519_DEDICATED)
 #error This X25519 adapter requires dedicated Curve25519 with ECC enabled
 #endif
 #if SHARKSSL_X25519_ASM
@@ -52,7 +52,8 @@
 
 extern void sharkssl_x25519_arm64(U8 out[32], const U8 scalar[32], const U8 u[32]);
 
-/* ASIMD is part of the AArch64 Linux baseline this port targets.
+/**
+ * ASIMD is part of the AArch64 Linux baseline this port targets.
  * Preserve the C ladder's full 256-bit scalar and short-input word placement.
  * Read both inputs before writing result so either input may alias result.
  * Clamping and zero-secret rejection remain in the existing public API.

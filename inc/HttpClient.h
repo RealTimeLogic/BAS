@@ -10,7 +10,7 @@
  ****************************************************************************
  *   PROGRAM MODULE
  *
- *   $Id: HttpClient.h 7038 2026-11-30 20:47:21Z wini $
+ *   $Id: HttpClient.h 7199 2026-12-16 14:43:09Z wini $
  *
  *   COPYRIGHT:  Real Time Logic LLC, 2009-2026
  *
@@ -221,8 +221,9 @@ typedef struct HttpClient
 
       /** Classify a URL scheme; this does not validate the complete URL.
         @param url Required NUL-terminated URL string.
-        @return 1 for http://, 2 for https://, 3 for ws://, 4 for wss://,
-        or E_INVALID_URL for an unrecognized prefix. Prefix matching is case-sensitive.
+        @return 1 for @c http, 2 for @c https, 3 for @c ws, 4 for @c wss,
+        or E_INVALID_URL for an unrecognized prefix. Each scheme must
+        be followed by @c :// and is case-sensitive.
        */
       static int isURL(const char* url);
 
@@ -254,7 +255,9 @@ typedef struct HttpClient
         URL-encoded. Terminate the array with a NULL key; each other value must
         be a non-NULL NUL-terminated string.
         @param headers Optional custom header array with the same terminator.
-        Supply valid HTTP names/values without embedded CR or LF.
+        Names must be nonempty HTTP tokens. Values may be empty and must
+        contain no ASCII controls except horizontal tab. An invalid field
+        returns E_INVALID_PARAM before opening a connection or sending data.
         @param size Body length in bytes for POST, PUT, PATCH, or DELETE. Zero
         selects chunked encoding. GET and HEAD ignore this argument.
         All argument strings/arrays need remain valid only during this call.

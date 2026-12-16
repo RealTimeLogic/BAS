@@ -10,7 +10,7 @@
  ****************************************************************************
  *   PROGRAM MODULE
  *
- *   $Id: SharkSslASN1.h 7105 2026-12-06 07:48:19Z gianluca $
+ *   $Id: SharkSslASN1.h 7195 2026-12-15 01:44:42Z wini $
  *
  *   COPYRIGHT:  Real Time Logic LLC, 2018 - 2026
  *
@@ -35,9 +35,10 @@
 #ifndef _SharkSslASN1_h
 #define _SharkSslASN1_h
 
-/*! \file SharkSslASN1.h 
-     \brief ASN.1 macros
-*/
+/**
+ * \file SharkSslASN1.h
+ * \brief ASN.1 macros
+ */
 
 
 #include "SharkSslEx.h"
@@ -46,11 +47,12 @@
 extern "C" {
 #endif
 
-/** ASN.1-DER API
- *  http://luca.ntop.org/Teaching/Appunti/asn1.html
- *  for X.509 
- *  https://www.cs.auckland.ac.nz/~pgut001/pubs/x509guide.txt
- *  http://www.itu.int/ITU-T/studygroups/com10/languages/X.690_1297.pdf
+/**
+ * ASN.1 tags for DER encoding. See the [ASN.1
+ * introduction](http://luca.ntop.org/Teaching/Appunti/asn1.html), the
+ * [X.509 guide](https://www.cs.auckland.ac.nz/~pgut001/pubs/x509guide.txt)
+ * and [ITU-T
+ * X.690](http://www.itu.int/ITU-T/studygroups/com10/languages/X.690_1297.pdf).
  */
 #define SHARKSSL_ASN1_BOOLEAN                         0x01
 #define SHARKSSL_ASN1_INTEGER                         0x02
@@ -74,6 +76,26 @@ extern "C" {
 #define SHARKSSL_ASN1_ALGO_ID_MLDSA65                 0xB0
 #define SHARKSSL_ASN1_ALGO_ID_MLDSA44                 0xC0
 #define SHARKSSL_ASN1_ALGO_ID_MLDSA87                 0xD0
+/* Composite signatures use the full ID to distinguish profiles sharing a pre-hash. */
+#define SHARKSSL_ASN1_ALGO_ID_MLDSA44_RSA2048_PSS     0xE8
+#define SHARKSSL_ASN1_ALGO_ID_MLDSA44_RSA2048_PKCS15  0xE9
+#define SHARKSSL_ASN1_ALGO_ID_MLDSA65_RSA3072_PSS     0xEA
+#define SHARKSSL_ASN1_ALGO_ID_MLDSA65_RSA3072_PKCS15  0xEB
+#define SHARKSSL_ASN1_ALGO_ID_MLDSA65_RSA4096_PSS     0xEC
+#define SHARKSSL_ASN1_ALGO_ID_MLDSA65_RSA4096_PKCS15  0xED
+#define SHARKSSL_ASN1_ALGO_ID_MLDSA87_RSA3072_PSS     0xEE
+#define SHARKSSL_ASN1_ALGO_ID_MLDSA87_RSA4096_PSS     0xEF
+#define SHARKSSL_ASN1_ALGO_ID_MLDSA44_P256            0xF4
+#define SHARKSSL_ASN1_ALGO_ID_MLDSA65_P256            0xF6
+#define SHARKSSL_ASN1_ALGO_ID_MLDSA65_P384            0xF7
+#define SHARKSSL_ASN1_ALGO_ID_MLDSA87_P384            0xF8
+#define SHARKSSL_ASN1_ALGO_ID_MLDSA65_BP256           0xF9
+#define SHARKSSL_ASN1_ALGO_ID_MLDSA87_BP384           0xFA
+#define SHARKSSL_ASN1_ALGO_ID_MLDSA87_P521            0xFB
+#define SHARKSSL_ASN1_ALGO_ID_MLDSA44_ED25519         0xFC
+#define SHARKSSL_ASN1_ALGO_ID_MLDSA65_ED25519         0xFD
+#define SHARKSSL_ASN1_ALGO_ID_MLDSA87_ED448           0xFE
+#define SHARKSSL_ASN1_IS_MLDSA_COMPOSITE(id)          ((id) >= SHARKSSL_ASN1_ALGO_ID_MLDSA44_RSA2048_PSS)
 #define SHARKSSL_ASN1_MIN_INTEGER_TLV_LEN             3
 
 /**
@@ -229,6 +251,58 @@ extern const U8 sharkssl_oid_mgf1[9];
 extern const U8 sharkssl_oid_ed25519[3];
 extern const U8 sharkssl_oid_ed448[3];
 #endif
+#if (SHARKSSL_HAS_MLDSA_RSA2048_CERT && SHARKSSL_ENABLE_RSASSA_PSS)
+extern const U8 sharkssl_oid_mldsa44Rsa2048PssSha256[8];
+#endif
+#if (SHARKSSL_HAS_MLDSA_RSA2048_CERT && SHARKSSL_ENABLE_RSA_PKCS1)
+extern const U8 sharkssl_oid_mldsa44Rsa2048Pkcs15Sha256[8];
+#endif
+#if (SHARKSSL_HAS_MLDSA_RSA3072_CERT && SHARKSSL_ENABLE_RSASSA_PSS)
+extern const U8 sharkssl_oid_mldsa65Rsa3072PssSha512[8];
+#endif
+#if (SHARKSSL_HAS_MLDSA_RSA3072_CERT && SHARKSSL_ENABLE_RSA_PKCS1)
+extern const U8 sharkssl_oid_mldsa65Rsa3072Pkcs15Sha512[8];
+#endif
+#if (SHARKSSL_HAS_MLDSA_RSA4096_CERT && SHARKSSL_ENABLE_RSASSA_PSS)
+extern const U8 sharkssl_oid_mldsa65Rsa4096PssSha512[8];
+#endif
+#if (SHARKSSL_HAS_MLDSA_RSA4096_CERT && SHARKSSL_ENABLE_RSA_PKCS1)
+extern const U8 sharkssl_oid_mldsa65Rsa4096Pkcs15Sha512[8];
+#endif
+#if (SHARKSSL_HAS_MLDSA_RSA3072_CERT && SHARKSSL_ENABLE_RSASSA_PSS)
+extern const U8 sharkssl_oid_mldsa87Rsa3072PssSha512[8];
+#endif
+#if (SHARKSSL_HAS_MLDSA_RSA4096_CERT && SHARKSSL_ENABLE_RSASSA_PSS)
+extern const U8 sharkssl_oid_mldsa87Rsa4096PssSha512[8];
+#endif
+#if SHARKSSL_HAS_MLDSA_P256_CERT
+extern const U8 sharkssl_oid_mldsa44EcdsaP256Sha256[8];
+#if SHARKSSL_USE_SHA_512
+extern const U8 sharkssl_oid_mldsa65EcdsaP256Sha512[8];
+#endif
+#endif
+#if SHARKSSL_HAS_MLDSA_P384_CERT
+extern const U8 sharkssl_oid_mldsa65EcdsaP384Sha512[8];
+extern const U8 sharkssl_oid_mldsa87EcdsaP384Sha512[8];
+#endif
+#if SHARKSSL_HAS_MLDSA_BP256_CERT
+extern const U8 sharkssl_oid_mldsa65EcdsaBp256Sha512[8];
+#endif
+#if SHARKSSL_HAS_MLDSA_BP384_CERT
+extern const U8 sharkssl_oid_mldsa87EcdsaBp384Sha512[8];
+#endif
+#if SHARKSSL_HAS_MLDSA_P521_CERT
+extern const U8 sharkssl_oid_mldsa87EcdsaP521Sha512[8];
+#endif
+#if SHARKSSL_HAS_MLDSA_ED25519_CERT
+extern const U8 sharkssl_oid_mldsa44Ed25519Sha512[8];
+#endif
+#if SHARKSSL_HAS_MLDSA_ED25519_CERT
+extern const U8 sharkssl_oid_mldsa65Ed25519Sha512[8];
+#endif
+#if SHARKSSL_HAS_MLDSA_ED448_CERT
+extern const U8 sharkssl_oid_mldsa87Ed448Shake256[8];
+#endif
 
 
 #define sharkssl_oid_ex(type)  (const U8*)sharkssl_oid_ ## type, (sizeof(sharkssl_oid_ ## type)/sizeof(sharkssl_oid_ ## type[0]))
@@ -334,9 +408,10 @@ SHARKSSL_API int sharkssl_PEM_getSeqVersion(SharkSslParseASN1 *parseKey, U32 len
 SHARKSSL_API U8 SharkSslParseASN1_getAlgoID(const SharkSslParseASN1 *o);
 SHARKSSL_API U8 SharkSslParseASN1_getCurveID(const SharkSslParseASN1 *o);
 
-/* heterogeneous usage of _getAlgoID to detect ecPublicKey OID in EC
+/**
+ * heterogeneous usage of _getAlgoID to detect ecPublicKey OID in EC
  * public certs
-*/
+ */
 #define ALGO_OID_EC_PUBLIC_KEY             SHARKSSL_OID_EC_PUBLIC_KEY
 
 #define SHARKSSL_EC_CURVE_ID_UNKNOWN    0

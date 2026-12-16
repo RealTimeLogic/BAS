@@ -10,7 +10,7 @@
  ****************************************************************************
  *   PROGRAM MODULE
  *
- *   $Id: SharkSslPSAConsumerECDSA.h 7039 2026-11-30 20:47:43Z wini $
+ *   $Id: SharkSslPSAConsumerECDSA.h 7195 2026-12-15 01:44:42Z wini $
  *
  *   COPYRIGHT:  Real Time Logic LLC, 2010 - 2026
  *
@@ -39,7 +39,7 @@
 #include "SharkSSL.h"
 #include "SharkSslPSAConsumerCurves.h"
 
-#if !SHARKSSL_PSA_CONSUMER
+#if (!SHARKSSL_PSA_CONSUMER)
 #error SharkSslPSAConsumerECDSA.h requires SHARKSSL_PSA_CONSUMER
 #endif
 
@@ -48,10 +48,10 @@ extern "C" {
 #endif
 
 /**
- * A PSA key referenced by this context
- * Initialize once, then destroy before reusing it
- * Signatures are fixed-width raw r||s
- * Private signing keys can verify directly or through a temporary public PSA handle
+ * This context refers to a PSA key. Initialize it once and destroy it
+ * before reuse. Signatures use the raw, fixed-width r
+ * s format. For a private signing key, verification can use the key
+ * directly or a temporary public PSA handle.
  */
 typedef struct SharkSslPSAEcdsaKey
 {
@@ -70,9 +70,10 @@ SHARKSSL_API int SharkSslPSAEcdsaKey_importPrivate(SharkSslPSAEcdsaKey *o, U16 c
 SHARKSSL_API int SharkSslPSAEcdsaKey_importPublic(SharkSslPSAEcdsaKey *o, U16 curveID,
                                                   psa_algorithm_t hashAlg, int deterministic,
                                                   const U8 *publicKey, U16 publicKeyLen);
-/** Bind an existing PSA key pair or public key on curveID for the selected ECDSA algorithm.
+/**
+ * Bind an existing PSA key pair or public key on curveID for the selected ECDSA algorithm.
  * Use a concrete hashAlg. The provider enforces the policy of the supplied handle.
- * The caller keeps the handle valid until this context is destroyed and owns the key.
+ * You own the key. Keep the handle valid until you destroy this context.
  */
 SHARKSSL_API int SharkSslPSAEcdsaKey_bind(SharkSslPSAEcdsaKey *o, U16 curveID,
                                           psa_algorithm_t hashAlg, int deterministic, psa_key_id_t handle);

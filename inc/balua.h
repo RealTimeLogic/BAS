@@ -10,7 +10,7 @@
  ****************************************************************************
  *   PROGRAM MODULE
  *
- *   $Id: balua.h 7038 2026-11-30 20:47:21Z wini $
+ *   $Id: balua.h 7198 2026-12-16 14:29:00Z wini $
  *
  *   COPYRIGHT:  Real Time Logic LLC, 2008 - 2026
  *
@@ -111,13 +111,20 @@ extern "C" {
  */
 #define balua_create(p) _balua_create(p, BALUA_VERSION)
 
+/* Push the metatable for a BAS type ID and return its Lua type.
+   Use inside a BAS closure to access its environment directly. */
 #define baluaENV_getmetatable(L,mtId) lua_rawgeti(L, BA_ENV_IX, mtId)
 #define baluaENV_checkudata(L,ud,mtid) _baluaENV_isudtype(L,ud,mtid,TRUE)
 #define baluaENV_isudtype(L,ud,mtid) _baluaENV_isudtype(L,ud,mtid,FALSE)
 #define balua_pushbatab(L) lua_getfield(L,LUA_REGISTRYINDEX,BA_TABLE)
 /* Similar to luaL_newlibtable, but sets batab as upvalue */
+#ifdef BA_LIB
+#define balua_newlib(L,l) \
+  (luaL_newlibtable(L,l), balua_setEnvFuncs(L,l))
+#else
 #define balua_newlib(L,l) \
   (luaL_newlibtable(L,l), balua_pushbatab(L), luaL_setfuncs(L,l,1))
+#endif
 #define baluaENV_getmutex(L) baluaENV_getparam(L)->mutex
 /** Get the SoDisp mutex associated with the Lua VM.
     @param L Required BAS Lua state.
@@ -284,8 +291,29 @@ BA_API int balua_usertracker_create(
  */
 BA_API lua_State* balua_getmainthread(lua_State* L);
 BA_API int balua_typeerror(lua_State *L, int narg, const char *tname);
+/* Read a strict Boolean, evaluating def only for nil or a missing argument.
+   Use when computing the default has a cost or side effects. */
 #define balua_optboolean(L,narg,def) luaL_opt(L, balua_checkboolean, narg, def)
 BA_API int balua_checkboolean(lua_State *L, int narg);
+
+/** A Lua ByteArray and its current view into the backing allocation. */
+typedef struct LByteArray
+{
+   int startIx;  /**< Zero-based offset of the view in array. */
+   int len;      /**< Number of bytes in the view. */
+   int size;     /**< Capacity of the backing array in bytes. */
+   U8 array[1];  /**< Inline storage for the allocation. */
+} LByteArray;
+
+/** Borrow the current ByteArray view or a string accepted by luaL_checklstring.
+    @param L Lua state holding the argument.
+    @param ix Stack index of the argument. Keep it on the stack while using the bytes.
+    @param len Receives the byte count. This pointer is required.
+    @return Pointer to the bytes. Use the byte count for ByteArray views, which
+    may contain NUL bytes or end without a NUL terminator.
+ */
+BA_API const char* LByteArray_checklbytes(lua_State* L, int ix, size_t* len);
+
 BA_API int baluaENV_newmetatable(lua_State *L, int mtid, int inheritmtid);
 BA_API void baluaENV_register(
    lua_State *L, int mtid, int inheritmtid, const luaL_Reg* lib);
@@ -446,6 +474,69 @@ BA_API const char* balua_checkStringField(lua_State *L, int ix, const char *k);
 BA_API lua_Integer balua_checkIntField(lua_State *L, int ix, const char *k);
 
 
+/* Internal BAS binding helpers. The caller retains the dispatcher mutex. */
+
+/* Push one Lua-owned userdata with size bytes of zeroed storage.
+   The caller initializes the object and attaches its metatable. */
+BAI_FUNC void* balua_newZeroedUserdata(lua_State* L, size_t size);
+
+/* Add functions to the table on top with BA_TABLE as their only
+   upvalue. No net stack change. */
+BAI_FUNC void balua_setEnvFuncs(lua_State* L, const luaL_Reg* methods);
+
+/* Set the top userdata's metatable from the BAS environment upvalue.
+   The type must already be registered. No net stack change. */
+BAI_FUNC void baluaENV_setmetatable(lua_State* L, int mtid);
+
+/* Attach a named metatable to the userdata on top. No net stack change. */
+BAI_FUNC void balua_setNamedMetatable(
+   lua_State* L, const char* name, const luaL_Reg* methods);
+
+/* Release only storage transferred to Lua from the BAS allocator. */
+BAI_FUNC void* balua_freeString(
+   void* ud, void* ptr, size_t osize, size_t nsize);
+
+/* As balua_optboolean, with an already evaluated default. Stack unchanged. */
+BAI_FUNC int balua_getOptBoolean(lua_State* L, int ix, int defVal);
+
+/* Set a field on the table at the top. NULL pushes nil. Stack unchanged. */
+BAI_FUNC void balua_setStringField(
+   lua_State* L, const char* key, const char* value);
+
+/* Give the table on top a new weak metatable. Stack unchanged. */
+BAI_FUNC void balua_setWeakMode(lua_State* L, const char* mode);
+
+/* Strong registry reference to a copy of ix. The stack is unchanged.
+   Its owner must release the reference with luaL_unref. */
+BAI_FUNC int balua_refIx(lua_State* L, int ix);
+
+/* Push nil and a NUL-terminated message. Return the Lua result count. */
+BAI_FUNC int balua_pushError(lua_State* L, const char* msg);
+
+/* JSON and UBJSON encoders accept tables followed by an optional size in
+   bytes. Keep just the tables on the stack and return their count. */
+BAI_FUNC int balua_checkEncodeArgs(lua_State* L, int* startSize);
+
+/* Call encode with the count input tables and a borrowed buffer pointer.
+   Leaves results or the error on the stack. Owner must clean up on return. */
+BAI_FUNC int balua_callEncode(
+   lua_State* L, lua_CFunction encode, void* buf, int count);
+
+/* Inside the protected encoder, replace its last argument (a buffer
+   borrowed from the calling C frame) with a fresh recursion table. */
+BAI_FUNC void* balua_beginEncode(lua_State* L);
+
+/* After native cleanup, count all results, return nil and "mem" on an
+   allocation failure, or rethrow the original Lua error. */
+BAI_FUNC int balua_finishEncode(lua_State* L, int status);
+
+/* Match only the Lua boolean true. No coercion or stack change. */
+BAI_FUNC int balua_isTrue(lua_State* L, int ix);
+
+/* Release an optional registry reference and reset its slot to zero.
+   Zero means that the slot is already empty. Stack unchanged. */
+BAI_FUNC void balua_clearRef(lua_State* L, int* ref);
+
 /* Internally used by the xrc code */
 BAI_FUNC void balua_setEncodedField(
    lua_State *L, int idx, const U8 k[], size_t kz);
@@ -460,6 +551,7 @@ typedef struct
    void (*unlockSharkSSL)(lua_State *L,struct SharkSsl* super);
    struct SharkSsl* (*lockSharkSSL)(
       lua_State *L,int tabIx,SharkSsl_Role role,SharkSsl* lockedShark);
+   int (*pushTlsInfo)(lua_State *L, SoDispCon* con);
 } LSharkSSLFuncs;
  /* Auto set if using xrc/lua/lsharkssl.c */
 extern const LSharkSSLFuncs* lSharkSSLFuncs;

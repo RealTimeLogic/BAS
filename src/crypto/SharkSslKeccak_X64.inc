@@ -10,7 +10,7 @@
 ;#***************************************************************************
 ;#   PROGRAM MODULE
 ;#
-;#   $Id: SharkSslKeccak_X64.inc 6902 2026-11-23 18:16:30Z gianluca $
+;#   $Id: SharkSslKeccak_X64.inc 7179 2026-12-13 20:19:07Z gianluca $
 ;#
 ;#   COPYRIGHT:  Real Time Logic LLC, 2026
 ;#
@@ -35,19 +35,54 @@
 ;#
 ;#
 
-;# Keccak-f[1600], FIPS 202 sections 3.2 and 3.3. One shared round
-;# schedule for System V and Windows x64. RDI/RSI alternate between the
-;# caller's 25 lanes and a 200-byte scratch bank. RDX walks the 24 iotas.
-;# At every round boundary lanes (1,0), (2,0), (3,1), (2,2), (2,3),
-;# (0,4) are complemented. Theta, rho and pi carry those fixed complements
-;# to chi. The five row formulas below include both the incoming and the
-;# desired outgoing complements. Each row needs only one inverted register.
-;# All displacements, rotation counts and register choices are public.
-    KCOMPLEMENT
+;# Keccak-f[1600], FIPS 202 sections 3.2 and 3.3. Assemble twice.
+;# The BMI1/BMI2 path uses ANDN for chi and RORX for the rotations.
+;# The baseline path complements lanes 1, 2, 8, 12, 17 and 20.
+;# RDI/RSI alternate between the state and a 200-byte scratch bank.
+IF K_BMI
     lea rax, [rdx+192]
     mov QWORD PTR [rsp+200], rax
 
+;# KCPU is 0 before the probe, 1 for BMI1/BMI2 and -1 for baseline.
+;# CPUID leaf 7, subleaf 0, EBX bits 3 and 8 select BMI1 and BMI2.
+    mov eax, DWORD PTR [KCPU]
+    test eax, eax
+    jg keccakBmi
+    js keccakBase
+    mov r8, rdx
+    xor eax, eax
+    cpuid
+    cmp eax, 7
+    jb keccakNoBmi
+    mov eax, 7
+    xor ecx, ecx
+    cpuid
+    and ebx, 264
+    cmp ebx, 264
+    jne keccakNoBmi
+    mov eax, 1
+    jmp keccakSave
+keccakNoBmi:
+    mov eax, -1
+keccakSave:
+    mov rdx, r8
+    mov DWORD PTR [KCPU], eax
+    test eax, eax
+    js keccakBase
+keccakBmi:
+
+;# The last output row stays in registers for the next theta.
+    mov rax, QWORD PTR [rdi+160]
+    mov rbx, QWORD PTR [rdi+168]
+    mov rcx, QWORD PTR [rdi+176]
+    mov rbp, QWORD PTR [rdi+184]
+    mov r13, QWORD PTR [rdi+192]
+keccakBmiRound:
+ELSE
+keccakBase:
+    KCOMPLEMENT
 keccakRound:
+ENDIF
     KPAR rax, 0
     KPAR rbx, 8
     KPAR rcx, 16
@@ -70,6 +105,9 @@ keccakRound:
     KLANE rcx,  96, r10, 43
     KLANE rbp, 144, r11, 21
     KLANE r13, 192, r12, 14
+IF K_BMI
+    KBMIROW 0
+ELSE
     mov r15, rcx
     not r15
     KCHI   0, rax, rbx, or, rcx
@@ -77,6 +115,7 @@ keccakRound:
     KCHI  16, rcx, rbp, and, r13
     KCHI  24, rbp, r13, or, rax
     KCHI  32, r13, rax, and, rbx
+ENDIF
 
 ;# Row 1.
     KLANE rax,  24, r11, 28
@@ -84,6 +123,9 @@ keccakRound:
     KLANE rcx,  80, r8 ,  3
     KLANE rbp, 128, r9 , 45
     KLANE r13, 176, r10, 61
+IF K_BMI
+    KBMIROW 40
+ELSE
     mov r15, r13
     not r15
     KCHI  40, rax, rbx, or, rcx
@@ -91,6 +133,7 @@ keccakRound:
     KCHI  56, rcx, rbp, or, r15
     KCHI  64, rbp, r13, or, rax
     KCHI  72, r13, rax, and, rbx
+ENDIF
 
 ;# Row 2.
     KLANE rax,   8, r9 ,  1
@@ -98,6 +141,9 @@ keccakRound:
     KLANE rcx, 104, r11, 25
     KLANE rbp, 152, r12,  8
     KLANE r13, 160, r8 , 18
+IF K_BMI
+    KBMIROW 80
+ELSE
     mov r15, rbp
     not r15
     KCHI  80, rax, rbx, or, rcx
@@ -105,6 +151,7 @@ keccakRound:
     KCHI  96, rcx, r15, and, r13
     KCHI 104, r15, r13, or, rax
     KCHI 112, r13, rax, and, rbx
+ENDIF
 
 ;# Row 3.
     KLANE rax,  32, r12, 27
@@ -112,6 +159,9 @@ keccakRound:
     KLANE rcx,  88, r9 , 10
     KLANE rbp, 136, r10, 15
     KLANE r13, 184, r11, 56
+IF K_BMI
+    KBMIROW 120
+ELSE
     mov r15, rbp
     not r15
     KCHI 120, rax, rbx, and, rcx
@@ -119,6 +169,7 @@ keccakRound:
     KCHI 136, rcx, r15, or, r13
     KCHI 144, r15, r13, and, rax
     KCHI 152, r13, rax, or, rbx
+ENDIF
 
 ;# Row 4.
     KLANE rax,  16, r10, 62
@@ -126,6 +177,23 @@ keccakRound:
     KLANE rcx, 112, r12, 39
     KLANE rbp, 120, r8 , 41
     KLANE r13, 168, r9 ,  2
+IF K_BMI
+    andn r8, rbx, rcx
+    andn r9, rcx, rbp
+    andn r10, rbp, r13
+    andn r11, r13, rax
+    andn r12, rax, rbx
+    xor rax, r8
+    mov QWORD PTR [rsi+160], rax
+    xor rbx, r9
+    mov QWORD PTR [rsi+168], rbx
+    xor rcx, r10
+    mov QWORD PTR [rsi+176], rcx
+    xor rbp, r11
+    mov QWORD PTR [rsi+184], rbp
+    xor r13, r12
+    mov QWORD PTR [rsi+192], r13
+ELSE
     mov r15, rbx
     not r15
     KCHI 160, rax, r15, and, rcx
@@ -133,14 +201,20 @@ keccakRound:
     KCHI 176, rcx, rbp, and, r13
     KCHI 184, rbp, r13, or, rax
     KCHI 192, r13, rax, and, rbx
+ENDIF
 
     mov r14, rsi
     mov rsi, rdi
     mov rdi, r14
     add rdx, 8
     cmp rdx, QWORD PTR [rsp+200]
+IF K_BMI
+    jne keccakBmiRound
+    jmp keccakDone
+ELSE
     jne keccakRound
     KCOMPLEMENT
+keccakDone:
 
 ;# The even round count leaves the result in the caller's state. Erase
 ;# all 200 bytes of scratch before restoring the caller's registers.
@@ -164,3 +238,4 @@ keccakRound:
     xor r9d, r9d
     xor r10d, r10d
     xor r11d, r11d
+ENDIF

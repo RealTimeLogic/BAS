@@ -10,9 +10,9 @@
  ****************************************************************************
  *   PROGRAM MODULE
  *
- *   $Id: HttpAsynchResp.h 7038 2026-11-30 20:47:21Z wini $
+ *   $Id: HttpAsynchResp.h 7191 2026-12-14 21:27:21Z wini $
  *
- *   COPYRIGHT:  Real Time Logic LLC, 2004-2022
+ *   COPYRIGHT:  Real Time Logic LLC, 2004-2026
  *
  *   This software is copyrighted by and is the sole property of Real
  *   Time Logic LLC.  All rights, title, ownership, or other interests in
@@ -205,7 +205,8 @@ typedef struct HttpAsynchResp
  * codes produce its fallback text rather than a valid numeric status line.
  * @param[in] protocol Borrowed NUL-terminated HTTP version for this call,
  * normally "1.1" (also selected by NULL); do not include "HTTP/" or line breaks.
- * @return Zero on success; -200 missing buffer, -100 status already selected,
+ * @return Zero on success, E_INVALID_PARAM for forbidden control characters
+ * in protocol, -200 missing buffer, -100 status already selected,
  * -11 formatting/output failure. Partial headers may already have been sent.
  * Set status before any header or body output. The default is 200. */
 
@@ -214,8 +215,10 @@ typedef struct HttpAsynchResp
       /** Append a response header before starting the body.
  * @param[in] name Required NUL-terminated HTTP field name, used during this call.
  * @param[in] value Required NUL-terminated field value, used during this call.
- * Neither string may contain CR or LF. Validation is the caller's responsibility.
- * @return Zero on success; -110 after headers have ended, -2 output failure,
+ * Names must be nonempty HTTP tokens. Values may be empty and must contain
+ * no ASCII controls except horizontal tab.
+ * @return Zero on success, E_INVALID_PARAM for an invalid name or value,
+ * -110 after headers have ended, -2 output failure,
  * or a negative setStatus error when emitting the default 200 status.
  * Repeated calls append fields rather than replacing earlier fields. Leave
  * Content-Length, Transfer-Encoding and Connection framing to this response API. */

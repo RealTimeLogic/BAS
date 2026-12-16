@@ -10,7 +10,7 @@
  ****************************************************************************
  *   PROGRAM MODULE
  *
- *   $Id: SharkSslPSAConsumerRSA.h 7039 2026-11-30 20:47:43Z wini $
+ *   $Id: SharkSslPSAConsumerRSA.h 7195 2026-12-15 01:44:42Z wini $
  *
  *   COPYRIGHT:  Real Time Logic LLC, 2010 - 2026
  *
@@ -47,14 +47,15 @@ extern "C" {
 #endif
 
 /**
- * An RSA key owned by the external PSA provider. Algorithm is either
+ * The external PSA provider owns this RSA key. Select
  * PSA_ALG_RSA_PKCS1V15_CRYPT, PSA_ALG_RSA_OAEP(hash),
- * PSA_ALG_RSA_PKCS1V15_SIGN(hash), or PSA_ALG_RSA_PSS(hash) with standard
- * salt length
- * Private keys may be non-exportable; the public key can always be exported
- * A signing key can verify with its private handle when the provider supports it
- * Otherwise, verification uses a temporary public handle
- * Initialize once, then call destructor before reusing this context
+ * PSA_ALG_RSA_PKCS1V15_SIGN(hash) or PSA_ALG_RSA_PSS(hash) with the
+ * standard salt length.
+ * You can always export the public key. The private key may prohibit
+ * export. If the provider supports verification with a private signing
+ * handle, the adapter uses it directly. Otherwise it uses a temporary
+ * public handle. Initialize the context once and call the destructor before
+ * reuse.
  */
 typedef struct SharkSslPSARSAKey
 {
@@ -73,8 +74,9 @@ SHARKSSL_API int SharkSslPSARSAKey_importPrivate(SharkSslPSARSAKey *o, const U8 
                                                  U16 privateDerLen);
 SHARKSSL_API int SharkSslPSARSAKey_importPublic(SharkSslPSARSAKey *o, const U8 *publicDer,
                                                 psa_algorithm_t alg, U16 publicDerLen);
-/** Bind a caller-owned RSA key for alg. The provider enforces its key policy.
- * The caller keeps the handle valid until the context is destroyed.
+/**
+ * Bind a caller-owned RSA key for alg. The provider enforces its key policy.
+ * Keep the handle valid until you destroy the context.
  * Private-key export through this context is disabled for borrowed handles.
  */
 SHARKSSL_API int SharkSslPSARSAKey_bind(SharkSslPSARSAKey *o, psa_algorithm_t alg, psa_key_id_t handle);

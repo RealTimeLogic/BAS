@@ -10,7 +10,7 @@
  ****************************************************************************
  *   PROGRAM MODULE
  *
- *   $Id: SoDisp.c 7038 2026-11-30 20:47:21Z wini $
+ *   $Id: SoDisp.c 7202 2026-12-16 19:37:27Z wini $
  *
  *   COPYRIGHT:  Real Time Logic LLC, 2026
  *
@@ -54,6 +54,7 @@
 #endif
 
 #include <HttpServer.h>
+#include <SoDispWakeup.ch>
 #include <HttpTrace.h>
 #include <stddef.h>
 #include <stdlib.h>
@@ -250,7 +251,7 @@ SoDisp_constructor(SoDisp* o, ThreadMutex* mutex)
    memset(o, 0, sizeof(SoDisp));
    o->mutex=mutex;
    DoubleList_constructor(&o->conList);
-   o->defaultPollDelay=o->pollDelay=1000;
+   o->defaultPollDelay=o->pollDelay=BA_SODISP_POLL_DELAY;
 }
 
 
@@ -314,6 +315,7 @@ SoDisp_activateRec(SoDisp* o, SoDispCon* con)
    if( ! SoDispCon_sendEvActive(con) )
       DoubleList_insertLast(&o->conList, &con->dispatcherLink);
    SoDispCon_setRecEvActive(con);
+   SoDisp_wake(o);
 }
 
 
@@ -337,6 +339,7 @@ SoDisp_activateSend(SoDisp* o, SoDispCon* con)
    if( ! SoDispCon_recEvActive(con) )
       DoubleList_insertLast(&o->conList, &con->dispatcherLink);
    SoDispCon_setSendEvActive(con);
+   SoDisp_wake(o);
 }
 
 
@@ -376,14 +379,17 @@ SoDisp_growPollSet(SoDisp* o)
       goto L_failed;
    capacity = o->pollCapacity ? o->pollCapacity * 2 : 32;
    if((size_t)capacity > (size_t)-1 / sizeof(SoDispPollCon) ||
-      (size_t)capacity > (size_t)-1 / sizeof(struct pollfd) ||
-      (nfds_t)capacity != (size_t)capacity)
+      (size_t)capacity + BA_SODISP_WAKE_FD > (size_t)-1 / sizeof(struct pollfd) ||
+      (nfds_t)(capacity + BA_SODISP_WAKE_FD) !=
+         (size_t)capacity + BA_SODISP_WAKE_FD)
       goto L_failed;
    size=(size_t)capacity * sizeof(SoDispPollCon);
    cons=(SoDispPollCon*)baMalloc(size);
    if( ! cons )
       goto L_failed;
-   fds=(struct pollfd*)baMalloc((size_t)capacity * sizeof(struct pollfd));
+   /* Keep the wake slot outside the application snapshot and pollIndex. */
+   fds=(struct pollfd*)baMalloc(
+      ((size_t)capacity + BA_SODISP_WAKE_FD) * sizeof(struct pollfd));
    if( ! fds )
    {
       baFree(cons);
@@ -424,6 +430,10 @@ void
 SoDisp_run(SoDisp* o, S32 timeout)
 {
    int descriptors;
+#if BA_SODISP_WAKE_FD
+   SoDispWakeup wake;
+   SoDispWakeup_open(&wake, timeout);
+#endif
    SoDisp_mutexSet(o);
    o->doExit=FALSE;
    do
@@ -431,6 +441,10 @@ SoDisp_run(SoDisp* o, S32 timeout)
       DoubleListEnumerator iter;
       DoubleLink* l;
       int i;
+#if BA_SODISP_WAKE_FD
+      struct pollfd idle;
+      struct pollfd* control = 0;
+#endif
       int delay = timeout < 0 ? o->pollDelay : timeout;
       DoubleListEnumerator_constructor(&iter, &o->conList);
       for(l=DoubleListEnumerator_getElement(&iter); l;
@@ -454,9 +468,29 @@ SoDisp_run(SoDisp* o, S32 timeout)
             delay=0; /* Report invalidated sockets even under continuous I/O. */
       }
 
+#if BA_SODISP_WAKE_FD
+      if(wake.rd != BA_SODISP_INVALID && delay)
+      {
+         control = o->pollCount ? o->pollSet + o->pollCount : &idle;
+         control->fd = wake.rd;
+         control->events = POLLIN;
+         control->revents = 0;
+         o->timeoutO = &wake;
+      }
+#endif
       SoDisp_mutexRelease(o);
+#if BA_SODISP_WAKE_FD
+      descriptors=SoDisp_pollWait(o->pollCount ? o->pollSet : control,
+                                  (nfds_t)o->pollCount + (control != 0), delay);
+#else
       descriptors=SoDisp_pollWait(o->pollSet, (nfds_t)o->pollCount, delay);
+#endif
       SoDisp_mutexSet(o);
+#if BA_SODISP_WAKE_FD
+      o->timeoutO = 0;
+      if(descriptors > 0 && control && control->revents)
+         SoDispWakeup_drain(&wake);
+#endif
       if(descriptors >= 0)
       {
          for(i=0; i < o->pollCount && !o->doExit; i++)
@@ -512,4 +546,7 @@ SoDisp_run(SoDisp* o, S32 timeout)
 L_exit:
    SoDisp_clearPollSet(o);
    SoDisp_mutexRelease(o);
+#if BA_SODISP_WAKE_FD
+   SoDispWakeup_close(&wake);
+#endif
 }

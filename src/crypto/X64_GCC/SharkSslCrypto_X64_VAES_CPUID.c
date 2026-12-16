@@ -10,7 +10,7 @@
  ****************************************************************************
  *   PROGRAM MODULE
  *
- *   $Id: SharkSslCrypto_X64_VAES_CPUID.c 7039 2026-11-30 20:47:43Z wini $
+ *   $Id: SharkSslCrypto_X64_VAES_CPUID.c 7183 2026-12-14 06:55:27Z gianluca $
  *
  *   COPYRIGHT:  Real Time Logic LLC, 2026
  *
@@ -33,7 +33,8 @@
  ****************************************************************************
  */
 
-/* Linux x86-64 CPU/OS probe for the VAES kernel.
+/**
+ * Linux x86-64 CPU/OS probe for the VAES kernel.
  * Compile for the baseline ISA, without -march=native or -mavx2.
  */
 #include <cpuid.h>
@@ -52,7 +53,7 @@ int sharkssl_x86_64_vaes_available(void)
 {
    unsigned b,c,lo,hi;
    /* SSSE3, PCLMULQDQ and AES-NI for the kernel tails; OSXSAVE and AVX */
-   const unsigned mask1=(1U<<1)|(1U<<9)|(1U<<25)|(1U<<27)|(1U<<28);
+   const unsigned mask1=(1<<1)|(1<<9)|(1<<25)|(1<<27)|(1<<28);
    if (!sharkssl_x64_vaes_leaf(1,&b,&c) || (c & mask1) != mask1)
       return 0;
    /* XMM and YMM state for the 256-bit kernel */
@@ -60,6 +61,6 @@ int sharkssl_x86_64_vaes_available(void)
    if ((lo & 6) != 6)
       return 0;
    /* AVX2, then VAES and VPCLMULQDQ */
-   return sharkssl_x64_vaes_leaf(7,&b,&c) && (b & (1U<<5)) &&
-      (c & (1U<<9)) && (c & (1U<<10));
+   return sharkssl_x64_vaes_leaf(7,&b,&c) && (b & (1<<5)) &&
+      (c & (1<<9)) && (c & (1<<10));
 }

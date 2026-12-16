@@ -10,7 +10,7 @@
  ****************************************************************************
  *   PROGRAM MODULE
  *
- *   $Id: SharkSslPSAConsumerEdDSA.h 7039 2026-11-30 20:47:43Z wini $
+ *   $Id: SharkSslPSAConsumerEdDSA.h 7195 2026-12-15 01:44:42Z wini $
  *
  *   COPYRIGHT:  Real Time Logic LLC, 2010 - 2026
  *
@@ -38,7 +38,7 @@
 
 #include "SharkSSL.h"
 
-#if !SHARKSSL_PSA_CONSUMER
+#if (!SHARKSSL_PSA_CONSUMER)
 #error SharkSslPSAConsumerEdDSA.h requires SHARKSSL_PSA_CONSUMER
 #endif
 
@@ -47,9 +47,10 @@ extern "C" {
 #endif
 
 /**
- * A PSA Ed25519 or Ed448 key. PureEdDSA signs the message;
- * HashEdDSA uses SHA-512 for Ed25519ph and SHAKE256-512 for Ed448ph.
- * Signatures are the RFC 8032 raw R||S encoding.
+ * A PSA Ed25519 or Ed448 key. PureEdDSA signs the message directly.
+ * HashEdDSA uses SHA-512 for Ed25519ph and SHAKE256-512 for Ed448ph. Both
+ * use the raw R
+ * S signature format from RFC 8032.
  */
 typedef struct SharkSslPSAEdDSAKey
 {
@@ -65,9 +66,11 @@ SHARKSSL_API int SharkSslPSAEdDSAKey_importPrivate(SharkSslPSAEdDSAKey *o, const
                                                    U16 seedLen, U16 bits, int prehash);
 SHARKSSL_API int SharkSslPSAEdDSAKey_importPublic(SharkSslPSAEdDSAKey *o, const U8 *publicKey,
                                                   U16 publicKeyLen, U16 bits, int prehash);
-/** Bind a caller-owned Ed25519 or Ed448 key for PureEdDSA or the selected prehash variant.
+/**
+ * Bind a caller-owned Ed25519 or Ed448 key for PureEdDSA or the selected prehash variant.
  * The provider enforces the policy of the supplied handle.
- * Keep the handle valid until the context is destroyed. The caller destroys the key.
+ * You own the key. Keep the handle valid until you destroy the context,
+ * then destroy the key.
  */
 SHARKSSL_API int SharkSslPSAEdDSAKey_bind(SharkSslPSAEdDSAKey *o, psa_key_id_t handle, int prehash);
 SHARKSSL_API int SharkSslPSAEdDSAKey_exportPublic(const SharkSslPSAEdDSAKey *o, U8 *publicKey,

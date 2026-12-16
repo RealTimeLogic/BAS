@@ -10,7 +10,7 @@
  ****************************************************************************
  *   PROGRAM MODULE
  *
- *   $Id: SharkSslP256_X64.S 6847 2026-11-16 21:57:55Z wini $
+ *   $Id: SharkSslP256_X64.S 7182 2026-12-14 06:53:10Z gianluca $
  *
  *   COPYRIGHT:  Real Time Logic LLC, 2026
  *
@@ -44,14 +44,14 @@
  * Raw operands/results: eight native U32 words, most significant first,
  * canonical in [0,p). The full inputs are loaded before output stores:
  * r == a, r == b and a == b work. All schedules/addresses are fixed.
- * Multiply uses BMI2 MULX; the caller must probe BMI2 before entering.
+ * Multiply uses BMI2 MULX and RORX. The caller must probe BMI2 first.
  * Add/sub only use baseline x64 instructions. No vector state is used.
  *
  * Product uses four U64 limbs. Reduction treats it as 16 radix-2^32
- * digits, folds x^8 = x^7 - x^6 - x^3 + 1, then normalizes signed U64
- * coefficients. Their bounds, in multiples of (2^32-1), are
+ * digits. For b=2^32, fold b^8 = b^7 - b^6 - b^3 + 1. The signed
+ * coefficients, including the low half, have bounds in units of b-1
  * [-4,3], [-4,3], [-3,3], [-3,6], [-2,6], [-2,6], [-2,7], [-4,5].
- * Carry after normalization is in [-4,5]: -4R <= F < 6R for
+ * The folded value F satisfies -4R <= F < 6R for
  * R=2^256 and Q=R-p. Since 13Q<R, adding 6p gives R<F+6p<12R.
  * Its high limb c is in [1,11]. Fold L+cQ once; the nonnegative
  * result is below R+11Q<2p. One extended subtraction of p, including
@@ -62,6 +62,104 @@
  */
 .intel_syntax noprefix
 .text
+
+/**
+ * After the first product row, add odd then even columns. Each pass
+ * adds non-overlapping MULX pairs with a single carry chain.
+ */
+.macro P256_ROW disp, w0, w1, w2, w3, w4
+   rorx rdx, QWORD PTR [rcx + \disp], 32
+   mulx rdi, rax, rbp
+   add \w1, rax
+   adc \w2, rdi
+   mulx \w4, rax, r15
+   adc \w3, rax
+   adc \w4, 0
+   mulx rdi, rax, rbx
+   add \w0, rax
+   adc \w1, rdi
+   mulx rdi, rax, rsi
+   adc \w2, rax
+   adc \w3, rdi
+   adc \w4, 0
+.endm
+
+/**
+ * RORX preserves the comparison of the public operand pointers.
+ * R8..R15 hold the full product, low limb first.
+ */
+.macro P256_PRODUCT
+   mov QWORD PTR [rsp], rdi
+   cmp rsi, rcx
+   rorx rbx, QWORD PTR [rsi + 24], 32
+   rorx rbp, QWORD PTR [rsi + 16], 32
+   rorx r15, QWORD PTR [rsi], 32
+   rorx rsi, QWORD PTR [rsi + 8], 32
+   je .Lp256_square\@
+
+   rorx rdx, QWORD PTR [rcx + 24], 32
+   mulx r9, r8, rbx
+   mulx r10, rax, rbp
+   add r9, rax
+   mulx r11, rax, rsi
+   adc r10, rax
+   mulx r12, rax, r15
+   adc r11, rax
+   adc r12, 0
+
+   P256_ROW 16, r9, r10, r11, r12, r13
+   P256_ROW 8, r10, r11, r12, r13, r14
+   P256_ROW 0, r11, r12, r13, r14, r15
+   jmp .Lp256_product_done\@
+
+.Lp256_square\@:
+/* Double the six cross-products before adding the diagonal squares. */
+   mov rdx, rbx
+   mulx r10, r9, rbp
+   mulx r11, rax, rsi
+   add r10, rax
+   mulx r12, rax, r15
+   adc r11, rax
+   adc r12, 0
+   mov rdx, rbp
+   mulx rcx, rax, rsi
+   mulx r13, rdi, r15
+   add r11, rax
+   adc r12, rcx
+   adc r13, 0
+   add r12, rdi
+   adc r13, 0
+   mov rdx, rsi
+   mulx r14, rax, r15
+   add r13, rax
+   adc r14, 0
+
+   add r9, r9
+   adc r10, r10
+   adc r11, r11
+   adc r12, r12
+   adc r13, r13
+   adc r14, r14
+   mov ecx, 0
+   adc rcx, 0
+   mov rdx, rbx
+   mulx rax, r8, rdx
+   add r9, rax
+   mov rdx, rbp
+   mulx rdi, rax, rdx
+   adc r10, rax
+   adc r11, rdi
+   mov rdx, rsi
+   mulx rdi, rax, rdx
+   adc r12, rax
+   adc r13, rdi
+   mov rdx, r15
+   mulx r15, rax, rdx
+   adc r14, rax
+   adc r15, rcx
+.Lp256_product_done\@:
+   mov rdi, QWORD PTR [rsp]
+.endm
 
 .p2align 4
 .globl sharkssl_p256_mulmod64
@@ -93,313 +191,106 @@ sharkssl_p256_mulmod64:
    push r15
    .cfi_def_cfa_offset 72
    .cfi_offset r15, -72
-   sub rsp, 104
-   .cfi_def_cfa_offset 176
+   sub rsp, 40
+   .cfi_def_cfa_offset 112
    mov rcx, rdx
-   mov rbx, QWORD PTR [rsi + 24]
-   ror rbx, 32
-   mov rdx, QWORD PTR [rcx + 24]
-   ror rdx, 32
-   mov QWORD PTR [rsp + 64], rdx
-   mov rbp, QWORD PTR [rsi + 16]
-   ror rbp, 32
-   mov rdx, QWORD PTR [rcx + 16]
-   ror rdx, 32
-   mov QWORD PTR [rsp + 72], rdx
-   mov r13, QWORD PTR [rsi + 8]
-   ror r13, 32
-   mov rdx, QWORD PTR [rcx + 8]
-   ror rdx, 32
-   mov QWORD PTR [rsp + 80], rdx
-   mov r14, QWORD PTR [rsi + 0]
-   ror r14, 32
-   mov rdx, QWORD PTR [rcx + 0]
-   ror rdx, 32
-   mov QWORD PTR [rsp + 88], rdx
-// Operand A stays in registers; compare the public pointers after all rotates.
-   cmp rsi, rcx
-   je field_p256_square_product
-/* Four full product rows; each incoming partial has four live words. */
-   mov rdx, rbx
-   mulx r9, r8, QWORD PTR [rsp + 64]
-   mulx r11, r10, QWORD PTR [rsp + 72]
-   add r9, r10
-   mulx r12, r10, QWORD PTR [rsp + 80]
-   adc r11, r10
-   mulx r15, r10, QWORD PTR [rsp + 88]
-   adc r12, r10
-   adc r15, 0
+   P256_PRODUCT
+
    mov QWORD PTR [rsp + 0], r8
    mov QWORD PTR [rsp + 8], r9
-   mov QWORD PTR [rsp + 16], r11
-   mov QWORD PTR [rsp + 24], r12
-   mov QWORD PTR [rsp + 32], r15
-   mov rdx, rbp
-   mulx r9, r8, QWORD PTR [rsp + 64]
-   mulx r11, r10, QWORD PTR [rsp + 72]
-   add r9, r10
-   mulx r12, r10, QWORD PTR [rsp + 80]
-   adc r11, r10
-   mulx r15, r10, QWORD PTR [rsp + 88]
-   adc r12, r10
-   adc r15, 0
-   add r8, QWORD PTR [rsp + 8]
-   adc r9, QWORD PTR [rsp + 16]
-   adc r11, QWORD PTR [rsp + 24]
-   adc r12, QWORD PTR [rsp + 32]
-   adc r15, 0
-   mov QWORD PTR [rsp + 8], r8
-   mov QWORD PTR [rsp + 16], r9
+   mov QWORD PTR [rsp + 16], r10
    mov QWORD PTR [rsp + 24], r11
-   mov QWORD PTR [rsp + 32], r12
-   mov QWORD PTR [rsp + 40], r15
+   mov r8d, r12d
+   mov r9, r12
+   shr r9, 32
+   mov r10d, r13d
+   mov r11, r13
+   shr r11, 32
+   mov r12d, r14d
+   mov r13, r14
+   shr r13, 32
+   mov r14d, r15d
+   shr r15, 32
+
+/**
+ * R8..R15 hold the high digits h0..h7, low digit first. Let
+ * A=h0+h1, B=h2+h3, C=h4+h5, D=h6+h7, E=h1+h2, F=h3+h4, G=h5+h6.
+ * Folding b^8 = b^7 - b^6 - b^3 + 1 gives the following digits.
+ *    d0 = A-F-G       d1 = E-C-D       d2 = B-h5-D    d3 = F-D-d0
+ *    d4 = C-d1-h7     d5 = G-d2        d6 = G+2D-A    d7 = h0+3h7-B-C
+ */
+   lea rax, [r11 + r12]
+   lea rbx, [r13 + r14]
+   lea rcx, [r12 + r13]
+   lea rdx, [r14 + r15]
+   lea rsi, [r10 + r11]
+   lea rbp, [r9 + r10]
+   add r9, r8
+
+   lea r8, [r8 + r15*2]
+   add r8, r15
+   sub r8, rsi
+   sub r8, rcx
+   mov r10, rsi
+   sub r10, r13
+   sub r10, rdx
+   mov r13, rbx
+   sub r13, r10
+   mov rsi, rbp
+   sub rsi, rcx
+   sub rsi, rdx
+   mov r12, rcx
+   sub r12, rsi
+   sub r12, r15
+   lea r14, [rbx + rdx*2]
+   sub r14, r9
+   sub r9, rax
+   sub r9, rbx
+   sub rax, rdx
+   sub rax, r9
+
+/* Add 6p as 6*(b-1) per digit and 6*(b^3+b^6-b^7). */
+/* The even digits are in R9, R10, R12, R14, the odd ones in RSI, RAX, R13, R8. */
+   mov r11, 0x5fffffffa
+   add r9, r11
+   add rsi, r11
+   add r10, r11
+   lea rax, [rax + r11 + 6]
+   add r12, r11
+   add r13, r11
+   lea r14, [r14 + r11 + 6]
+   lea r8, [r8 + r11 - 6]
+
+/* Each digit is nonnegative and below 13*b. Add the upper halves */
+/* of the odd digits to the next even digits before packing. */
+   mov rbx, rsi
+   shr rsi, 32
+   add r10, rsi
+   shl rbx, 32
+   mov rcx, rax
+   shr rax, 32
+   add r12, rax
+   shl rcx, 32
    mov rdx, r13
-   mulx r9, r8, QWORD PTR [rsp + 64]
-   mulx r11, r10, QWORD PTR [rsp + 72]
-   add r9, r10
-   mulx r12, r10, QWORD PTR [rsp + 80]
-   adc r11, r10
-   mulx r15, r10, QWORD PTR [rsp + 88]
-   adc r12, r10
-   adc r15, 0
-   add r8, QWORD PTR [rsp + 16]
-   adc r9, QWORD PTR [rsp + 24]
-   adc r11, QWORD PTR [rsp + 32]
-   adc r12, QWORD PTR [rsp + 40]
-   adc r15, 0
-   mov QWORD PTR [rsp + 16], r8
-   mov QWORD PTR [rsp + 24], r9
-   mov QWORD PTR [rsp + 32], r11
-   mov QWORD PTR [rsp + 40], r12
-   mov QWORD PTR [rsp + 48], r15
-   mov rdx, r14
-   mulx r9, r8, QWORD PTR [rsp + 64]
-   mulx r11, r10, QWORD PTR [rsp + 72]
-   add r9, r10
-   mulx r12, r10, QWORD PTR [rsp + 80]
-   adc r11, r10
-   mulx r15, r10, QWORD PTR [rsp + 88]
-   adc r12, r10
-   adc r15, 0
-   add r8, QWORD PTR [rsp + 24]
-   adc r9, QWORD PTR [rsp + 32]
-   adc r11, QWORD PTR [rsp + 40]
-   adc r12, QWORD PTR [rsp + 48]
-   adc r15, 0
-   mov QWORD PTR [rsp + 24], r8
-   mov QWORD PTR [rsp + 32], r9
-   mov QWORD PTR [rsp + 40], r11
-   mov QWORD PTR [rsp + 48], r12
-   mov QWORD PTR [rsp + 56], r15
-   jmp field_p256_reduce
-field_p256_square_product:
-/* Accumulate the six off-diagonal products once, double the full
- * multiword result, then add the four diagonal squares. */
-   mov rdx, rbx
-   mulx r9, r8, QWORD PTR [rsp + 72]
-   mov QWORD PTR [rsp + 8], r8
-   mov r8, r9
-   xor r9d, r9d
-   mov rdx, rbx
-   mulx r12, r11, QWORD PTR [rsp + 80]
-   add r8, r11
-   adc r9, r12
-   mov QWORD PTR [rsp + 16], r8
-   mov r8, r9
-   xor r9d, r9d
-   xor r10d, r10d
-   mov rdx, rbx
-   mulx r12, r11, QWORD PTR [rsp + 88]
-   add r8, r11
-   adc r9, r12
-   mov rdx, rbp
-   mulx r12, r11, QWORD PTR [rsp + 80]
-   add r8, r11
-   adc r9, r12
-   adc r10, 0
-   mov QWORD PTR [rsp + 24], r8
-   mov r8, r9
-   mov r9, r10
-   mov rdx, rbp
-   mulx r12, r11, QWORD PTR [rsp + 88]
-   add r8, r11
-   adc r9, r12
-   mov QWORD PTR [rsp + 32], r8
-   mov r8, r9
-   xor r9d, r9d
-   mov rdx, r13
-   mulx r12, r11, QWORD PTR [rsp + 88]
-   add r8, r11
-   adc r9, r12
-   mov QWORD PTR [rsp + 40], r8
-   mov r8, r9
-   xor r9d, r9d
-   mov QWORD PTR [rsp + 48], r8
-   mov r8, QWORD PTR [rsp + 8]
-   add r8, r8
-   mov QWORD PTR [rsp + 8], r8
-   mov r8, QWORD PTR [rsp + 16]
-   adc r8, r8
-   mov QWORD PTR [rsp + 16], r8
-   mov r8, QWORD PTR [rsp + 24]
-   adc r8, r8
-   mov QWORD PTR [rsp + 24], r8
-   mov r8, QWORD PTR [rsp + 32]
-   adc r8, r8
-   mov QWORD PTR [rsp + 32], r8
-   mov r8, QWORD PTR [rsp + 40]
-   adc r8, r8
-   mov QWORD PTR [rsp + 40], r8
-   mov r8, QWORD PTR [rsp + 48]
-   adc r8, r8
-   mov QWORD PTR [rsp + 48], r8
-   mov eax, 0
-   adc rax, 0
-   mov QWORD PTR [rsp + 56], rax
-   mov rdx, rbx
-   mulx r12, r11, QWORD PTR [rsp + 64]
-   add r12, QWORD PTR [rsp + 8]
-   mov QWORD PTR [rsp + 0], r11
-   mov QWORD PTR [rsp + 8], r12
-   mov rdx, rbp
-   mulx r12, r11, QWORD PTR [rsp + 72]
-   adc r11, QWORD PTR [rsp + 16]
-   adc r12, QWORD PTR [rsp + 24]
-   mov QWORD PTR [rsp + 16], r11
-   mov QWORD PTR [rsp + 24], r12
-   mov rdx, r13
-   mulx r12, r11, QWORD PTR [rsp + 80]
-   adc r11, QWORD PTR [rsp + 32]
-   adc r12, QWORD PTR [rsp + 40]
-   mov QWORD PTR [rsp + 32], r11
-   mov QWORD PTR [rsp + 40], r12
-   mov rdx, r14
-   mulx r12, r11, QWORD PTR [rsp + 88]
-   adc r11, QWORD PTR [rsp + 48]
-   adc r12, QWORD PTR [rsp + 56]
-   mov QWORD PTR [rsp + 48], r11
-   mov QWORD PTR [rsp + 56], r12
-field_p256_reduce:
-   mov r8d, DWORD PTR [rsp + 0]
-   mov r9d, DWORD PTR [rsp + 4]
-   mov r10d, DWORD PTR [rsp + 8]
-   mov r11d, DWORD PTR [rsp + 12]
-   mov r12d, DWORD PTR [rsp + 16]
-   mov r13d, DWORD PTR [rsp + 20]
-   mov r14d, DWORD PTR [rsp + 24]
-   mov r15d, DWORD PTR [rsp + 28]
-   mov eax, DWORD PTR [rsp + 32]
-   add r8, rax
-   sub r11, rax
-   sub r14, rax
-   add r15, rax
-   mov eax, DWORD PTR [rsp + 36]
-   add r8, rax
-   add r9, rax
-   sub r11, rax
-   sub r12, rax
-   sub r14, rax
-   mov eax, DWORD PTR [rsp + 40]
-   add r9, rax
-   add r10, rax
-   sub r12, rax
-   sub r13, rax
-   sub r15, rax
-   mov eax, DWORD PTR [rsp + 44]
-   sub r8, rax
-   add r10, rax
-   add r11, rax
-   add r11, rax
-   sub r13, rax
-   sub r15, rax
-   mov eax, DWORD PTR [rsp + 48]
-   sub r8, rax
-   sub r9, rax
-   add r11, rax
-   add r11, rax
-   add r12, rax
-   add r12, rax
-   sub r15, rax
-   mov eax, DWORD PTR [rsp + 52]
-   sub r8, rax
-   sub r9, rax
-   sub r10, rax
-   add r11, rax
-   add r12, rax
-   add r12, rax
-   add r13, rax
-   add r13, rax
-   add r14, rax
-   sub r15, rax
-   mov eax, DWORD PTR [rsp + 56]
-   sub r8, rax
-   sub r9, rax
-   sub r10, rax
-   add r12, rax
-   add r13, rax
-   add r13, rax
-   add r14, rax
-   add r14, rax
-   add r14, rax
-   mov eax, DWORD PTR [rsp + 60]
-   sub r9, rax
-   sub r10, rax
-   sub r11, rax
-   add r13, rax
-   add r14, rax
-   add r14, rax
-   add r15, rax
-   add r15, rax
-   add r15, rax
+   shr r13, 32
+   add r14, r13
+   shl rdx, 32
    mov rax, r8
-   sar rax, 32
-   mov r8d, r8d
-   add r9, rax
-   mov rax, r9
-   sar rax, 32
-   mov r9d, r9d
-   add r10, rax
-   mov rax, r10
-   sar rax, 32
-   mov r10d, r10d
-   add r11, rax
-   mov rax, r11
-   sar rax, 32
-   mov r11d, r11d
-   add r12, rax
-   mov rax, r12
-   sar rax, 32
-   mov r12d, r12d
-   add r13, rax
-   mov rax, r13
-   sar rax, 32
-   mov r13d, r13d
-   add r14, rax
-   mov rax, r14
-   sar rax, 32
-   mov r14d, r14d
-   add r15, rax
-   mov rax, r15
-   sar rax, 32
-   mov r15d, r15d
-/* Pack the signed-normalized digits. Add 6p to make the high
- * limb positive, fold it once, and include the carry in the final
- * conditional subtraction. The bounds above avoid a second fold. */
-   shl r9, 32
-   or r8, r9
-   shl r11, 32
-   or r10, r11
-   shl r13, 32
-   or r12, r13
-   shl r15, 32
-   or r14, r15
-   mov rbx, 0x5ffffffff
-   mov rcx, 0xfffffffa00000006
-   add r8, -6
-   adc r10, rbx
-   adc r12, 0
-   adc r14, rcx
-   adc rax, 5
+   shr rax, 32
+   shl r8, 32
+   add r9, rbx
+   adc r10, rcx
+   adc r12, rdx
+   adc r14, r8
+   adc rax, 0
+   mov r8, r9
+   add r8, QWORD PTR [rsp + 0]
+   adc r10, QWORD PTR [rsp + 8]
+   adc r12, QWORD PTR [rsp + 16]
+   adc r14, QWORD PTR [rsp + 24]
+   adc rax, 0
+
+/* Fold the high limb of F + 6p once. */
    mov rbx, rax
    shl rbx, 32
    mov rcx, rbx
@@ -440,14 +331,6 @@ field_p256_reduce:
    mov QWORD PTR [rsp + 8], rax
    mov QWORD PTR [rsp + 16], rax
    mov QWORD PTR [rsp + 24], rax
-   mov QWORD PTR [rsp + 32], rax
-   mov QWORD PTR [rsp + 40], rax
-   mov QWORD PTR [rsp + 48], rax
-   mov QWORD PTR [rsp + 56], rax
-   mov QWORD PTR [rsp + 64], rax
-   mov QWORD PTR [rsp + 72], rax
-   mov QWORD PTR [rsp + 80], rax
-   mov QWORD PTR [rsp + 88], rax
    xor ecx, ecx
    xor edx, edx
    xor ebp, ebp
@@ -459,7 +342,7 @@ field_p256_reduce:
    xor r13d, r13d
    xor r14d, r14d
    xor r15d, r15d
-   add rsp, 104
+   add rsp, 40
    .cfi_def_cfa_offset 72
    pop r15
    .cfi_restore r15
@@ -718,25 +601,28 @@ sharkssl_p256_halfmod64:
    .cfi_endproc
 .size sharkssl_p256_halfmod64, .-sharkssl_p256_halfmod64
 
-/* P-256 Montgomery product for canonical a,b < p: r = a*b/R mod p,
- * R = 2^256. This is a separate domain from sharkssl_p256_mulmod64.
- * The public input-pointer equality selects squaring; no value-dependent
- * branch or address is used. Output may alias either input. All operands
- * are eight native U32 words, most significant first, aligned to four bytes.
- * 
- * With B=2^64 and b=2^32, p has limbs [B-1,b-1,0,B-b+1]. Therefore
- * -p^-1 mod B = 1. Four rounds choose the current low limb m and add
- * m*(p+1)/B to the remaining words: (p+1)/B = b + (B-b+1)*B^2.
- * Form u=m*(b-1); m*(B-b+1)=m*B-u. Then u+m=m*b supplies the low
- * two words. Carry propagates through the ninth word on every round.
- * For T=a*b<p^2, (T+q*p)/R<2p with 0<=q<R. One extended subtraction
- * of p and CMOV canonicalizes the result, including the ninth-word carry.
- * 
- * The full product/square schedule is the normal-domain kernel's schedule.
- * Its fixed 96-byte scratch is erased and nonvolatile registers restored;
- * the 176-byte frame includes the return address. BMI2 is the only added
- * instruction requirement relative to baseline x64, as for the normal kernel.
+/**
+ * Montgomery multiplication, R = 2^256 and B = 2^64. Write a*b = L + H*R.
+ * For each low limb m, replace L by (L + m*p)/B. Since m < B, p < R
+ * and L < R, the new L still fits in four limbs. Add H only once.
+ *
+ * The low limb of p is -1 modulo B, so the discarded word is zero.
+ * (p+1)/B = 2^32 + (B-2^32+1)*B^2. Two shifts and one MULX give
+ * the four limbs to add. The result before subtraction is below 2p
+ * since a*b < p^2 and the combined multiplier of p is below R.
  */
+.macro P256_MONT_STEP w0, w1, w2, w3
+   mov rdx, \w0
+   shr \w0, 32
+   mulx rax, rcx, rbx
+   shl rdx, 32
+   add \w1, rdx
+   adc \w2, \w0
+   adc \w3, rcx
+   mov \w0, rax
+   adc \w0, 0
+.endm
+
 .p2align 4
 .globl sharkssl_p256_montmul64
 .hidden sharkssl_p256_montmul64
@@ -767,317 +653,47 @@ sharkssl_p256_montmul64:
    push r15
    .cfi_def_cfa_offset 72
    .cfi_offset r15, -72
-   sub rsp, 104
-   .cfi_def_cfa_offset 176
+   sub rsp, 8
+   .cfi_def_cfa_offset 80
    mov rcx, rdx
-   mov rbx, QWORD PTR [rsi + 24]
-   ror rbx, 32
-   mov rdx, QWORD PTR [rcx + 24]
-   ror rdx, 32
-   mov QWORD PTR [rsp + 64], rdx
-   mov rbp, QWORD PTR [rsi + 16]
-   ror rbp, 32
-   mov rdx, QWORD PTR [rcx + 16]
-   ror rdx, 32
-   mov QWORD PTR [rsp + 72], rdx
-   mov r13, QWORD PTR [rsi + 8]
-   ror r13, 32
-   mov rdx, QWORD PTR [rcx + 8]
-   ror rdx, 32
-   mov QWORD PTR [rsp + 80], rdx
-   mov r14, QWORD PTR [rsi + 0]
-   ror r14, 32
-   mov rdx, QWORD PTR [rcx + 0]
-   ror rdx, 32
-   mov QWORD PTR [rsp + 88], rdx
-// Operand A stays in registers; compare the public pointers after all rotates.
-   cmp rsi, rcx
-   je field_p256_mont_square_product
-/* Four full product rows; each incoming partial has four live words. */
-   mov rdx, rbx
-   mulx r9, r8, QWORD PTR [rsp + 64]
-   mulx r11, r10, QWORD PTR [rsp + 72]
-   add r9, r10
-   mulx r12, r10, QWORD PTR [rsp + 80]
-   adc r11, r10
-   mulx r15, r10, QWORD PTR [rsp + 88]
-   adc r12, r10
-   adc r15, 0
-   mov QWORD PTR [rsp + 0], r8
-   mov QWORD PTR [rsp + 8], r9
-   mov QWORD PTR [rsp + 16], r11
-   mov QWORD PTR [rsp + 24], r12
-   mov QWORD PTR [rsp + 32], r15
-   mov rdx, rbp
-   mulx r9, r8, QWORD PTR [rsp + 64]
-   mulx r11, r10, QWORD PTR [rsp + 72]
-   add r9, r10
-   mulx r12, r10, QWORD PTR [rsp + 80]
-   adc r11, r10
-   mulx r15, r10, QWORD PTR [rsp + 88]
-   adc r12, r10
-   adc r15, 0
-   add r8, QWORD PTR [rsp + 8]
-   adc r9, QWORD PTR [rsp + 16]
-   adc r11, QWORD PTR [rsp + 24]
-   adc r12, QWORD PTR [rsp + 32]
-   adc r15, 0
-   mov QWORD PTR [rsp + 8], r8
-   mov QWORD PTR [rsp + 16], r9
-   mov QWORD PTR [rsp + 24], r11
-   mov QWORD PTR [rsp + 32], r12
-   mov QWORD PTR [rsp + 40], r15
-   mov rdx, r13
-   mulx r9, r8, QWORD PTR [rsp + 64]
-   mulx r11, r10, QWORD PTR [rsp + 72]
-   add r9, r10
-   mulx r12, r10, QWORD PTR [rsp + 80]
-   adc r11, r10
-   mulx r15, r10, QWORD PTR [rsp + 88]
-   adc r12, r10
-   adc r15, 0
-   add r8, QWORD PTR [rsp + 16]
-   adc r9, QWORD PTR [rsp + 24]
-   adc r11, QWORD PTR [rsp + 32]
-   adc r12, QWORD PTR [rsp + 40]
-   adc r15, 0
-   mov QWORD PTR [rsp + 16], r8
-   mov QWORD PTR [rsp + 24], r9
-   mov QWORD PTR [rsp + 32], r11
-   mov QWORD PTR [rsp + 40], r12
-   mov QWORD PTR [rsp + 48], r15
-   mov rdx, r14
-   mulx r9, r8, QWORD PTR [rsp + 64]
-   mulx r11, r10, QWORD PTR [rsp + 72]
-   add r9, r10
-   mulx r12, r10, QWORD PTR [rsp + 80]
-   adc r11, r10
-   mulx r15, r10, QWORD PTR [rsp + 88]
-   adc r12, r10
-   adc r15, 0
-   add r8, QWORD PTR [rsp + 24]
-   adc r9, QWORD PTR [rsp + 32]
-   adc r11, QWORD PTR [rsp + 40]
-   adc r12, QWORD PTR [rsp + 48]
-   adc r15, 0
-   mov QWORD PTR [rsp + 24], r8
-   mov QWORD PTR [rsp + 32], r9
-   mov QWORD PTR [rsp + 40], r11
-   mov QWORD PTR [rsp + 48], r12
-   mov QWORD PTR [rsp + 56], r15
-   jmp field_p256_mont_reduce
-field_p256_mont_square_product:
-/* Accumulate the six off-diagonal products once, double the full
- * multiword result, then add the four diagonal squares. */
-   mov rdx, rbx
-   mulx r9, r8, QWORD PTR [rsp + 72]
-   mov QWORD PTR [rsp + 8], r8
-   mov r8, r9
-   xor r9d, r9d
-   mov rdx, rbx
-   mulx r12, r11, QWORD PTR [rsp + 80]
-   add r8, r11
-   adc r9, r12
-   mov QWORD PTR [rsp + 16], r8
-   mov r8, r9
-   xor r9d, r9d
-   xor r10d, r10d
-   mov rdx, rbx
-   mulx r12, r11, QWORD PTR [rsp + 88]
-   add r8, r11
-   adc r9, r12
-   mov rdx, rbp
-   mulx r12, r11, QWORD PTR [rsp + 80]
-   add r8, r11
-   adc r9, r12
-   adc r10, 0
-   mov QWORD PTR [rsp + 24], r8
-   mov r8, r9
-   mov r9, r10
-   mov rdx, rbp
-   mulx r12, r11, QWORD PTR [rsp + 88]
-   add r8, r11
-   adc r9, r12
-   mov QWORD PTR [rsp + 32], r8
-   mov r8, r9
-   xor r9d, r9d
-   mov rdx, r13
-   mulx r12, r11, QWORD PTR [rsp + 88]
-   add r8, r11
-   adc r9, r12
-   mov QWORD PTR [rsp + 40], r8
-   mov r8, r9
-   xor r9d, r9d
-   mov QWORD PTR [rsp + 48], r8
-   mov r8, QWORD PTR [rsp + 8]
-   add r8, r8
-   mov QWORD PTR [rsp + 8], r8
-   mov r8, QWORD PTR [rsp + 16]
-   adc r8, r8
-   mov QWORD PTR [rsp + 16], r8
-   mov r8, QWORD PTR [rsp + 24]
-   adc r8, r8
-   mov QWORD PTR [rsp + 24], r8
-   mov r8, QWORD PTR [rsp + 32]
-   adc r8, r8
-   mov QWORD PTR [rsp + 32], r8
-   mov r8, QWORD PTR [rsp + 40]
-   adc r8, r8
-   mov QWORD PTR [rsp + 40], r8
-   mov r8, QWORD PTR [rsp + 48]
-   adc r8, r8
-   mov QWORD PTR [rsp + 48], r8
-   mov eax, 0
-   adc rax, 0
-   mov QWORD PTR [rsp + 56], rax
-   mov rdx, rbx
-   mulx r12, r11, QWORD PTR [rsp + 64]
-   add r12, QWORD PTR [rsp + 8]
-   mov QWORD PTR [rsp + 0], r11
-   mov QWORD PTR [rsp + 8], r12
-   mov rdx, rbp
-   mulx r12, r11, QWORD PTR [rsp + 72]
-   adc r11, QWORD PTR [rsp + 16]
-   adc r12, QWORD PTR [rsp + 24]
-   mov QWORD PTR [rsp + 16], r11
-   mov QWORD PTR [rsp + 24], r12
-   mov rdx, r13
-   mulx r12, r11, QWORD PTR [rsp + 80]
-   adc r11, QWORD PTR [rsp + 32]
-   adc r12, QWORD PTR [rsp + 40]
-   mov QWORD PTR [rsp + 32], r11
-   mov QWORD PTR [rsp + 40], r12
-   mov rdx, r14
-   mulx r12, r11, QWORD PTR [rsp + 88]
-   adc r11, QWORD PTR [rsp + 48]
-   adc r12, QWORD PTR [rsp + 56]
-   mov QWORD PTR [rsp + 48], r11
-   mov QWORD PTR [rsp + 56], r12
-field_p256_mont_reduce:
-   mov r8, QWORD PTR [rsp + 0]
-   mov r9, QWORD PTR [rsp + 8]
-   mov r10, QWORD PTR [rsp + 16]
-   mov r11, QWORD PTR [rsp + 24]
-   mov r12, QWORD PTR [rsp + 32]
-   mov r13, QWORD PTR [rsp + 40]
-   mov r14, QWORD PTR [rsp + 48]
-   mov r15, QWORD PTR [rsp + 56]
-   xor ebp, ebp
-   mov rax, r8
-   mov rcx, r8
-   shl rax, 32
-   shr rcx, 32
-   sub rax, r8
-   sbb rcx, 0
-   mov rdx, rax
-   neg rdx
-   mov rsi, r8
-   sbb rsi, rcx
-   add rax, r8
-   adc rcx, 0
-   add r9, rax
-   adc r10, rcx
-   adc r11, rdx
-   adc r12, rsi
-   adc r13, 0
-   adc r14, 0
-   adc r15, 0
-   adc rbp, 0
-   mov rax, r9
-   mov rcx, r9
-   shl rax, 32
-   shr rcx, 32
-   sub rax, r9
-   sbb rcx, 0
-   mov rdx, rax
-   neg rdx
-   mov rsi, r9
-   sbb rsi, rcx
-   add rax, r9
-   adc rcx, 0
-   add r10, rax
-   adc r11, rcx
-   adc r12, rdx
-   adc r13, rsi
-   adc r14, 0
-   adc r15, 0
-   adc rbp, 0
-   mov rax, r10
-   mov rcx, r10
-   shl rax, 32
-   shr rcx, 32
-   sub rax, r10
-   sbb rcx, 0
-   mov rdx, rax
-   neg rdx
-   mov rsi, r10
-   sbb rsi, rcx
-   add rax, r10
-   adc rcx, 0
-   add r11, rax
-   adc r12, rcx
-   adc r13, rdx
-   adc r14, rsi
-   adc r15, 0
-   adc rbp, 0
-   mov rax, r11
-   mov rcx, r11
-   shl rax, 32
-   shr rcx, 32
-   sub rax, r11
-   sbb rcx, 0
-   mov rdx, rax
-   neg rdx
-   mov rsi, r11
-   sbb rsi, rcx
-   add rax, r11
-   adc rcx, 0
-   add r12, rax
-   adc r13, rcx
-   adc r14, rdx
-   adc r15, rsi
-   adc rbp, 0
-   mov r8, r12
-   mov r10, r13
-   mov r12, r14
-   mov r14, r15
-   mov rsi, rbp
-   mov rax, r8
-   mov rcx, r10
-   mov rdx, r12
-   mov rbp, r14
-   mov ebx, 0xffffffff
-   sub rax, -1
-   sbb rcx, rbx
-   sbb rdx, 0
+   P256_PRODUCT
+
    mov rbx, 0xffffffff00000001
+   P256_MONT_STEP r8, r9, r10, r11
+   P256_MONT_STEP r9, r10, r11, r8
+   P256_MONT_STEP r10, r11, r8, r9
+   P256_MONT_STEP r11, r8, r9, r10
+
+   xor esi, esi
+   add r8, r12
+   adc r9, r13
+   adc r10, r14
+   adc r11, r15
+   adc rsi, 0
+   mov rax, r8
+   mov rcx, r9
+   mov rdx, r10
+   mov rbp, r11
+   mov r12d, 0xffffffff
+   sub rax, -1
+   sbb rcx, r12
+   sbb rdx, 0
    sbb rbp, rbx
    sbb rsi, 0
    cmovnc r8, rax
-   cmovnc r10, rcx
-   cmovnc r12, rdx
-   cmovnc r14, rbp
+   cmovnc r9, rcx
+   cmovnc r10, rdx
+   cmovnc r11, rbp
    ror r8, 32
    mov QWORD PTR [rdi + 24], r8
+   ror r9, 32
+   mov QWORD PTR [rdi + 16], r9
    ror r10, 32
-   mov QWORD PTR [rdi + 16], r10
-   ror r12, 32
-   mov QWORD PTR [rdi + 8], r12
-   ror r14, 32
-   mov QWORD PTR [rdi + 0], r14
+   mov QWORD PTR [rdi + 8], r10
+   ror r11, 32
+   mov QWORD PTR [rdi], r11
    xor eax, eax
-   mov QWORD PTR [rsp + 0], rax
-   mov QWORD PTR [rsp + 8], rax
-   mov QWORD PTR [rsp + 16], rax
-   mov QWORD PTR [rsp + 24], rax
-   mov QWORD PTR [rsp + 32], rax
-   mov QWORD PTR [rsp + 40], rax
-   mov QWORD PTR [rsp + 48], rax
-   mov QWORD PTR [rsp + 56], rax
-   mov QWORD PTR [rsp + 64], rax
-   mov QWORD PTR [rsp + 72], rax
-   mov QWORD PTR [rsp + 80], rax
-   mov QWORD PTR [rsp + 88], rax
+   mov QWORD PTR [rsp], rax
    xor ecx, ecx
    xor edx, edx
    xor ebp, ebp
@@ -1089,7 +705,7 @@ field_p256_mont_reduce:
    xor r13d, r13d
    xor r14d, r14d
    xor r15d, r15d
-   add rsp, 104
+   add rsp, 8
    .cfi_def_cfa_offset 72
    pop r15
    .cfi_restore r15

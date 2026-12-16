@@ -10,7 +10,7 @@
  ****************************************************************************
  *   PROGRAM MODULE
  *
- *   $Id: SharkSslPSAConsumerECDH.h 7039 2026-11-30 20:47:43Z wini $
+ *   $Id: SharkSslPSAConsumerECDH.h 7195 2026-12-15 01:44:42Z wini $
  *
  *   COPYRIGHT:  Real Time Logic LLC, 2010 - 2026
  *
@@ -39,7 +39,7 @@
 #include "SharkSSL.h"
 #include "SharkSslPSAConsumerCurves.h"
 
-#if !SHARKSSL_PSA_CONSUMER
+#if (!SHARKSSL_PSA_CONSUMER)
 #error SharkSslPSAConsumerECDH.h requires SHARKSSL_PSA_CONSUMER
 #endif
 
@@ -47,8 +47,10 @@
 extern "C" {
 #endif
 
-/** Standalone ECDH private key stored in the external PSA provider.
-    Initialize once, then call destructor before reusing this context. */
+/**
+ * The external PSA provider stores the private key for standalone ECDH.
+ * Initialize this context once. Call the destructor before you reuse it.
+ */
 typedef struct SharkSslPSAEcdhKey
 {
    psa_key_id_t handle;
@@ -63,9 +65,11 @@ SHARKSSL_API int SharkSslPSAEcdhKey_generate(SharkSslPSAEcdhKey *o, U16 curveID)
 SHARKSSL_API int SharkSslPSAEcdhKey_import(SharkSslPSAEcdhKey *o, U16 curveID,
                                            const U8 *privateKey, U16 privateKeyLen);
 
-/** Bind a caller-owned PSA key pair on curveID with PSA_KEY_USAGE_DERIVE.
+/**
+ * Bind a caller-owned PSA key pair on curveID with PSA_KEY_USAGE_DERIVE.
  * The provider enforces the algorithm policy during key agreement.
- * Keep the handle valid until the context is destroyed. The caller destroys the key.
+ * You own the key. Keep the handle valid until you destroy the context,
+ * then destroy the key.
  */
 SHARKSSL_API int SharkSslPSAEcdhKey_bind(SharkSslPSAEcdhKey *o, U16 curveID, psa_key_id_t handle);
 

@@ -10,7 +10,7 @@
  ****************************************************************************
  *   PROGRAM MODULE
  *
- *   $Id: SoDisp.c 7038 2026-11-30 20:47:21Z wini $
+ *   $Id: SoDisp.c 7202 2026-12-16 19:37:27Z wini $
  *
  *   COPYRIGHT:  Real Time Logic LLC, 2008 - 2026
  *
@@ -56,6 +56,7 @@ fs.epoll.max_user_instances = 8192
 #endif
 
 #include <HttpServer.h>
+#include <SoDispWakeup.ch>
 #include <HttpTrace.h>
 #include <stddef.h>
 #include <stdlib.h>
@@ -293,8 +294,12 @@ SoDisp_changeConState(SoDisp* o,SoDispCon* con, int ctlType)
       TRPR(("epoll_ctl failed on %d:  %s\n",
             SoDispCon_getId(con),strerror(errno)));
       SoDispCon_closeCon(con);
+      /* A failed registration cannot wake the kernel wait. */
       if( ! DoubleList_isInList(&o->termList, &con->dispatcherLink) )
+      {
          DoubleList_insertLast(&o->termList, &con->dispatcherLink);
+         SoDisp_wake(o);
+      }
    }
 }
 
@@ -308,7 +313,7 @@ SoDisp_constructor(SoDisp* o, ThreadMutex* mutex)
    o->maxevents = 1024;
    o->epfd = epoll_create(o->maxevents); /* arg ignored by epoll_create */
    o->mutex = mutex;
-   o->defaultPollDelay = o->pollDelay = 1000;
+   o->defaultPollDelay = o->pollDelay = BA_SODISP_POLL_DELAY;
    o->doExit = FALSE;
    o->nextId=1;
    o->events = (struct epoll_event*)baMalloc(
@@ -361,7 +366,10 @@ SoDisp_activateRec(SoDisp* o, SoDispCon* con)
       SoDisp_changeConState(o,con,ctlType);
    }
    else if( ! DoubleList_isInList(&o->termList, &con->dispatcherLink) )
+   {
       DoubleList_insertLast(&o->termList, &con->dispatcherLink);
+      SoDisp_wake(o);
+   }
 }
 
 
@@ -394,7 +402,10 @@ SoDisp_activateSend(SoDisp* o, SoDispCon* con)
       SoDisp_changeConState(o,con,ctlType);
    }
    else if( ! DoubleList_isInList(&o->termList, &con->dispatcherLink) )
+   {
       DoubleList_insertLast(&o->termList, &con->dispatcherLink);
+      SoDisp_wake(o);
+   }
 }
 
 
@@ -433,6 +444,19 @@ SoDisp_run(SoDisp* o, S32 timeout)
 {
    int n;
    int modTimeout;
+#if BA_SODISP_WAKE_FD
+   SoDispWakeup wake;
+   SoDispWakeup_open(&wake, timeout);
+   if(wake.rd != BA_SODISP_INVALID)
+   {
+      /* Data zero is reserved. Every live connection has a generation. */
+      struct epoll_event ev;
+      memset(&ev, 0, sizeof(ev));
+      ev.events = EPOLLIN;
+      if(epoll_ctl(o->epfd, EPOLL_CTL_ADD, wake.rd, &ev) < 0)
+         SoDispWakeup_close(&wake);
+   }
+#endif
    SoDisp_mutexSet(o);
    o->doExit = FALSE;
    if(timeout < 0) timeout=-1;
@@ -442,9 +466,18 @@ SoDisp_run(SoDisp* o, S32 timeout)
          modTimeout=timeout;
       else
          modTimeout=o->pollDelay;
+#if BA_SODISP_WAKE_FD
+      if(!DoubleList_isEmpty(&o->termList))
+         modTimeout = 0;
+      else if(wake.rd != BA_SODISP_INVALID)
+         o->timeoutO = &wake;
+#endif
       SoDisp_mutexRelease(o);
       n = epoll_wait(o->epfd,o->events,o->maxevents,modTimeout);
       SoDisp_mutexSet(o);
+#if BA_SODISP_WAKE_FD
+      o->timeoutO = 0;
+#endif
       if(n > 0)
       {
          struct epoll_event* ev=o->events;
@@ -454,6 +487,13 @@ SoDisp_run(SoDisp* o, S32 timeout)
             SoDispConBucket* cb;
             SoDispCon* con;
             U16 offs;
+#if BA_SODISP_WAKE_FD
+            if(ev->data.u32 == 0)
+            {
+               SoDispWakeup_drain(&wake);
+               continue;
+            }
+#endif
             offs = (U16)ev->data.u32;
             cb=&(*o->bucket[offs >> 8])[offs & 0xFF];
             con=cb->con;
@@ -525,7 +565,12 @@ SoDisp_run(SoDisp* o, S32 timeout)
             }
          }
       }
+#if BA_SODISP_WAKE_FD
+      /* Continuous I/O must not starve terminal callbacks. */
+      if(n >= 0)
+#else
       else if(n == 0)
+#endif
       {
          while( ! DoubleList_isEmpty(&o->termList) )
          {
@@ -540,7 +585,11 @@ SoDisp_run(SoDisp* o, S32 timeout)
                SoDispCon_dispRecEvent(con);
             }
          }
+#if BA_SODISP_WAKE_FD
+         if(n == 0 && o->pollDelay != o->defaultPollDelay)
+#else
          if(o->pollDelay != o->defaultPollDelay)
+#endif
          {
             if(o->pollDelay == 0)
                o->pollDelay=o->defaultPollDelay;
@@ -558,4 +607,7 @@ SoDisp_run(SoDisp* o, S32 timeout)
       }
    } while( (timeout < 0 || n > 0) && ! o->doExit );
    SoDisp_mutexRelease(o);
+#if BA_SODISP_WAKE_FD
+   SoDispWakeup_close(&wake);
+#endif
 }

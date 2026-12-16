@@ -10,7 +10,7 @@
  ****************************************************************************
  *   PROGRAM MODULE
  *
- *   $Id: SharkSslCryptoASM.h 7039 2026-11-30 20:47:43Z wini $
+ *   $Id: SharkSslCryptoASM.h 7183 2026-12-14 06:55:27Z gianluca $
  *
  *   COPYRIGHT:  Real Time Logic LLC, 2026
  *
@@ -33,7 +33,7 @@
  ****************************************************************************
  */
 
-/*
+/**
  *   Private interface for runtime-dispatched x86 cipher backends.
  *   Uses the same license as SharkSslCrypto.c. Not an application API.
  */
@@ -78,7 +78,7 @@ static U8 name(void) \
 }
 
 #if SHARKSSL_OPTIMIZED_CHACHA_ASM || SHARKSSL_OPTIMIZED_POLY1305_ASM
-#if !SHARKSSL_X64_ASM_PLATFORM
+#if (!SHARKSSL_X64_ASM_PLATFORM)
 int sharkssl_x86_avx2_available(void);
 SHARKSSL_ASM_AVAILABILITY(sharkssl_x86_avx2Available, sharkssl_x86_avx2_available())
 #else
@@ -88,7 +88,7 @@ SHARKSSL_ASM_AVAILABILITY(sharkssl_x86_avx2Available, sharkssl_x86_64_avx2_avail
 #endif
 
 #if SHARKSSL_OPTIMIZED_GCM_ASM && SHARKSSL_OPTIMIZED_GHASH_ASM
-#if !SHARKSSL_X64_ASM_PLATFORM
+#if (!SHARKSSL_X64_ASM_PLATFORM)
 int sharkssl_x86_gcm_available(void);
 SHARKSSL_ASM_AVAILABILITY(sharkssl_gcm_asmAvailable, sharkssl_x86_gcm_available())
 #else

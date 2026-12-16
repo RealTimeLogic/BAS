@@ -10,7 +10,7 @@
  ****************************************************************************
  *   PROGRAM MODULE
  *
- *   $Id: SharkSslX25519_RISCV.c 7039 2026-11-30 20:47:43Z wini $
+ *   $Id: SharkSslX25519_RISCV.c 7164 2026-12-12 22:14:05Z gianluca $
  *
  *   COPYRIGHT:  Real Time Logic LLC, 2014 - 2026
  *
@@ -115,7 +115,7 @@ void SharkSslX25519_ladder8x32Asm(fe25519 *x1, fe25519 *x2, fe25519 *z2, fe25519
 
    for (i = 255; i >= 0; --i)
    {
-      U32 kt = (scalarWords[(unsigned)(255 - i) >> 5] >> (31u - ((unsigned)(255 - i) & 31))) & 1;
+      U32 kt = (scalarWords[(unsigned)(255 - i) >> 5] >> (31 - ((unsigned)(255 - i) & 31))) & 1;
       swap ^= kt;
       fe_cswap(x2, x3, (U32)0 - swap);
       fe_cswap(z2, z3, (U32)0 - swap);

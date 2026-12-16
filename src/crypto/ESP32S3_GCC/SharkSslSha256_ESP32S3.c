@@ -10,7 +10,7 @@
  ****************************************************************************
  *   PROGRAM MODULE
  *
- *   $Id: SharkSslSha256_ESP32S3.c 7039 2026-11-30 20:47:43Z wini $
+ *   $Id: SharkSslSha256_ESP32S3.c 7183 2026-12-14 06:55:27Z gianluca $
  *
  *   COPYRIGHT:  Real Time Logic LLC, 2026
  *
@@ -40,7 +40,7 @@
 #include <stdint.h>
 #include <string.h>
 
-#if !CONFIG_IDF_TARGET_ESP32S3 || !CONFIG_MBEDTLS_HARDWARE_SHA || !SOC_SHA_SUPPORT_SHA256 || !SOC_SHA_SUPPORT_RESUME || !SHARKSSL_ESP32S3_HW_SHA256
+#if (!CONFIG_IDF_TARGET_ESP32S3) || (!CONFIG_MBEDTLS_HARDWARE_SHA) || (!SOC_SHA_SUPPORT_SHA256) || (!SOC_SHA_SUPPORT_RESUME) || (!SHARKSSL_ESP32S3_HW_SHA256)
 #error The ESP32-S3 SHA-256 adapter requires ESP-IDF hardware SHA with resumable state
 #endif
 #if (BA_BYTE_ORDER != BA_BYTE_ORDER_LITTLE_ENDIAN)
@@ -52,8 +52,10 @@ void SharkSslSha256Ctx_process_ESP32S3(SharkSslSha256Ctx *o, const U8 data[SHARK
    SharkSslSha256Ctx_processBlocks_ESP32S3(o, data, 1);
 }
 
-/** Restore the numeric SHA state, process complete blocks under one lock,
- * then save it so native context cloning and HMAC remain valid. */
+/**
+ * Restore the numeric SHA state, process complete blocks under one lock,
+ * then save it so native context cloning and HMAC remain valid.
+ */
 void SharkSslSha256Ctx_processBlocks_ESP32S3(SharkSslSha256Ctx *o, const U8 *data, U32 blocks)
 {
    U32 state[SHARKSSL_SHA256_HASH_LEN / sizeof(U32)];

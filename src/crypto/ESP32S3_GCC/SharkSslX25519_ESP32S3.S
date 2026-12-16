@@ -10,7 +10,7 @@
  ****************************************************************************
  *   PROGRAM MODULE
  *
- *   $Id: SharkSslX25519_ESP32S3.S 7018 2026-11-29 16:00:54Z gianluca $
+ *   $Id: SharkSslX25519_ESP32S3.S 7164 2026-12-12 22:14:05Z gianluca $
  *
  *   COPYRIGHT:  Real Time Logic LLC, 2014 - 2026
  *
@@ -41,7 +41,7 @@
 #include "../../../inc/SharkSSL_cfg.h"
 #if SHARKSSL_X25519_ASM
 #include <xtensa/config/core-isa.h>
-#if !XCHAL_HAVE_MUL32_HIGH || XCHAL_HAVE_BE
+#if (!XCHAL_HAVE_MUL32_HIGH) || XCHAL_HAVE_BE
 #error This backend requires little-endian Xtensa with MUL32_HIGH
 #endif
     .macro ENTER_FUNC

@@ -10,7 +10,7 @@
  ****************************************************************************
  *   PROGRAM MODULE
  *
- *   $Id: SingleList.h 7038 2026-11-30 20:47:21Z wini $
+ *   $Id: SingleList.h 7199 2026-12-16 14:43:09Z wini $
  *
  *   COPYRIGHT:  Real Time Logic LLC, 2002 - 2026
  *
@@ -33,40 +33,39 @@
  ****************************************************************************
  */
 
-/*
-        CONTENTS
-        --------
-
-        1  Description
-        2  History of developmentDoubleLink
-        3  Macros
-        4  Include files
-        5  types Constants Variables
-        6  Function prototypes
+/**
+ * CONTENTS
+ *
+ * 1  Description
+ * 2  History of developmentDoubleLink
+ * 3  Macros
+ * 4  Include files
+ * 5  types Constants Variables
+ * 6  Function prototypes
  */
 
 #ifndef _SingleList_h
 #define _SingleList_h
 
-/*
+/**
  ****************************************************************************
  * 1  DESCRIPTION.
  ****************************************************************************
  *
  */
 
-/*
+/**
  ****************************************************************************
  *
  */
 
-/*
+/**
  ****************************************************************************
  * 3  MACROS.
  ****************************************************************************
  */
 
-/*
+/**
  ****************************************************************************
  * 4  INCLUDE FILES.
  ****************************************************************************
@@ -74,7 +73,7 @@
 #include <TargConfig.h>
 
 
-/*
+/**
  ****************************************************************************
  * 5  TYPES CONSTANTS VARIABLES
  ****************************************************************************
@@ -84,10 +83,11 @@
 struct SingleList; 
 struct SingleListEnumerator;
 
-/*===========================================================================
+/**
+ * ===========================================================================
  *
  *  Class:  SingleLink
- *---------------------------------------------------------------------------
+ *
  *  Description:
  *  Contains the link chain for the next element in the SingleList. Subclass
  *  o link for data stored in the SingleList.
@@ -115,10 +115,11 @@ inline SingleLink::SingleLink() {SingleLink_constructor(this);}
 inline SingleLink* SingleLink::getNext() {return SingleLink_getNext(this);}
 #endif
 
-/*===========================================================================
+/**
+ * ===========================================================================
  *
  *  Class:  SingleList
- *---------------------------------------------------------------------------
+ *
  *  Description:
  *   Contains nodes of type SingleLink.
  */
@@ -173,10 +174,11 @@ inline SingleLink*
 SingleList::removeFirst() { return SingleList_removeFirst(this); }
 #endif
 
-/*===========================================================================
+/**
+ * ===========================================================================
  *
  *  Class:  SingleListEnumerator
- *---------------------------------------------------------------------------
+ *
  *  Description:
  * Usage:
  *   SingleListEnumerator e(list);
@@ -188,7 +190,7 @@ SingleList::removeFirst() { return SingleList_removeFirst(this); }
  *   {
  *      if(link bla bla)
  *         //Deletes current element and returns next element
- *         link = e.deleteElement(); 
+ *         link = e.deleteElement();
  *      else
  *         link = e.nextElement();
  *   }

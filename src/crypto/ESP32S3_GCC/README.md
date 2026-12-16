@@ -12,7 +12,7 @@
  ***************************************************************************
    PROGRAM MODULE
 
-   $Id: README.md 7052 2026-12-02 00:25:01Z gianluca $
+   $Id: README.md 7195 2026-12-15 01:44:42Z wini $
 
    COPYRIGHT:  Real Time Logic LLC, 2026
 
@@ -36,9 +36,12 @@
  ***************************************************************************
 -->
 
-Use this backend to select ESP32-S3 hardware hashing and AES, plus Xtensa
-assembly for BigInt, elliptic curves and post-quantum cryptography (PQC).
-Your application uses the normal SharkSSL APIs.
+On the ESP32-S3, SharkSSL can use hardware for hashing and AES. Xtensa
+assembly routines cover BigInt, elliptic curves and post-quantum
+cryptography (PQC). Both options use the standard SharkSSL API.
+
+See \ref shark_basics_crypto for encryption, hashes, key exchange and
+signatures. For the arithmetic and build terms in the tables, see \ref shark_accel_terms.
 
 ## Requirements
 
