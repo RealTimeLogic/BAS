@@ -10,7 +10,7 @@
  ****************************************************************************
  *   PROGRAM MODULE
  *
- *   $Id: SharkSslNistField32.inc 7200 2026-12-16 17:55:12Z gianluca $
+ *   $Id: SharkSslNistField32.inc 7204 2026-12-16 21:42:04Z gianluca $
  *
  *   COPYRIGHT:  Real Time Logic LLC, 2014 - 2026
  *
@@ -39,16 +39,211 @@
 
 /* All field arrays contain native words, most significant first. */
 #if !defined(__MIPSEB__)
-#if SHARKSSL_ECC_P256_CORTEX_C
-#include "../SharkSslMulCT.h"
-#if defined(__clang__)
+#if SHARKSSL_ECC_P256_CORTEX_C && defined(__clang__)
 #define NIST32_UNROLL _Pragma("clang loop unroll(full)")
-#elif defined(__GNUC__) && (__GNUC__ >= 8)
+#elif SHARKSSL_ECC_P256_CORTEX_C && defined(__GNUC__) && (__GNUC__ >= 8)
 #define NIST32_UNROLL _Pragma("GCC unroll 8")
 #else
 #define NIST32_UNROLL
 #endif
 
+#if SHARKSSL_ECC_P256_CORTEX_C
+#include "../SharkSslMulCT.h"
+/**
+ * Keep each eight-word carry chain straight-line, also when optimizing
+ * for size. The variable-width fields below use the same loop bodies.
+ */
+#define NIST32_AT(i, k, body) { const unsigned i = (k); body }
+#define NIST32_DESCEND(n, i, body) do { \
+   (void)(n); \
+   NIST32_AT(i, 8, body) NIST32_AT(i, 7, body) \
+   NIST32_AT(i, 6, body) NIST32_AT(i, 5, body) \
+   NIST32_AT(i, 4, body) NIST32_AT(i, 3, body) \
+   NIST32_AT(i, 2, body) NIST32_AT(i, 1, body) \
+} while (0)
+
+#if SHARKSSL_CT_MUL32_SPLIT16
+/**
+ * Multiply two adjacent radix 2^16 rows. The low row's current
+ * output is consumed by the high row before storing it in t.
+ * Both accumulators fit in a word: (2^16-1)^2 + 2*(2^16-1).
+ * Only the public row and operand alias determine first. For a
+ * square, u*v is the last cross term inside the current word.
+ */
+#if defined(__ICCARM__)
+#pragma inline=never
+#endif
+static void nist16_pair(U16 *t, const U16 *b, U32 x, unsigned first)
+{
+   U32 u = (U16)x;
+   U32 v = x >> 16;
+   U32 c = 0, d = 0;
+   if (first)
+   {
+      c = u * v + t[first - 1];
+      t[first - 1] = (U16)c;
+      c >>= 16;
+   }
+   #define NIST16_STEP(k) do { \
+      U32 z = b[k]; \
+      c += u * z + t[k]; \
+      d += (U16)c; \
+      t[k] = (U16)d; \
+      c >>= 16; \
+      d = (d >> 16) + v * z; \
+   } while (0)
+   switch (first >> 1)
+   {
+      case 0: NIST16_STEP(0); NIST16_STEP(1); /* fall through */
+      case 1: NIST16_STEP(2); NIST16_STEP(3); /* fall through */
+      case 2: NIST16_STEP(4); NIST16_STEP(5); /* fall through */
+      case 3: NIST16_STEP(6); NIST16_STEP(7); /* fall through */
+      case 4: NIST16_STEP(8); NIST16_STEP(9); /* fall through */
+      case 5: NIST16_STEP(10); NIST16_STEP(11); /* fall through */
+      case 6: NIST16_STEP(12); NIST16_STEP(13); /* fall through */
+      case 7: NIST16_STEP(14); NIST16_STEP(15);
+   }
+   #undef NIST16_STEP
+   d += c;
+   t[16] = (U16)d;
+   t[17] = (U16)(d >> 16);
+}
+
+
+/* Convert between the word value and two increasing radix-2^16 limbs. */
+static inline U32 nist16_word(U32 x)
+{
+   #if defined(BA_BYTE_ORDER) && (BA_BYTE_ORDER == BA_BYTE_ORDER_BIG_ENDIAN)
+   return (x << 16) | (x >> 16);
+   #else
+   return x;
+   #endif
+}
+
+
+#if defined(__ICCARM__)
+#pragma optimize=high speed
+#endif
+static void nist16_product(U32 *t, const U32 *a, const U32 *b)
+{
+   union
+   {
+      U16 limb[32];
+      U32 word[16];
+   } partial;
+   union
+   {
+      U16 limb[16];
+      U32 word[8];
+   } factor;
+   unsigned i;
+
+   NIST32_DESCEND(8, k,
+   {
+      factor.word[k - 1] = nist16_word(b[8 - k]);
+      partial.word[k - 1] = 0;
+   });
+   for (i = 0; i < 8; ++i)
+   {
+      nist16_pair(partial.limb + 2 * i, factor.limb, a[7 - i], (a == b) ? 2 * i + 2 : 0);
+   }
+   if (a == b)
+   {
+      U32 c = 0;
+      for (i = 0; i < 16; ++i)
+      {
+         U32 d = (U32)factor.limb[i] * factor.limb[i];
+         U64 v = 2 * (U64)nist16_word(partial.word[i]) + d + c;
+         t[15 - i] = (U32)v;
+         c = (U32)(v >> 32);
+      }
+   }
+   else
+   {
+      NIST32_DESCEND(8, k,
+      {
+         t[16 - k] = nist16_word(partial.word[k - 1]);
+         t[8 - k] = nist16_word(partial.word[k + 7]);
+      });
+   }
+   NIST32_DESCEND(8, k,
+   {
+      ((volatile U32*)partial.word)[k - 1] = 0;
+      ((volatile U32*)partial.word)[k + 7] = 0;
+      ((volatile U32*)factor.word)[k - 1] = 0;
+   });
+}
+#else
+#if defined(__ICCARM__)
+#pragma inline=forced
+#endif
+static inline U32 nist32_row(U32 *t, const U32 *b, U32 x, unsigned first)
+{
+   U32 carry = 0;
+   t += first;
+   b += first;
+   #define NIST32_STEP(j) do { \
+      U64 v = (U64)t[j] + carry + (U64)x * b[j]; \
+      t[j] = (U32)v; \
+      carry = (U32)(v >> 32); \
+   } while (0)
+   switch (first)
+   {
+      case 0: NIST32_STEP(7); /* fall through */
+      case 1: NIST32_STEP(6); /* fall through */
+      case 2: NIST32_STEP(5); /* fall through */
+      case 3: NIST32_STEP(4); /* fall through */
+      case 4: NIST32_STEP(3); /* fall through */
+      case 5: NIST32_STEP(2); /* fall through */
+      case 6: NIST32_STEP(1); /* fall through */
+      case 7: NIST32_STEP(0);
+   }
+   #undef NIST32_STEP
+   return carry;
+}
+#endif
+#endif
+#ifndef NIST32_DESCEND
+#define NIST32_DESCEND(n, i, body) do { \
+   unsigned i; \
+   NIST32_UNROLL \
+   for (i = (n); i > 0; --i) body \
+} while (0)
+#endif
+#if (SHARKSSL_ECC_P256_CORTEX_C && (!SHARKSSL_CT_MUL32_SPLIT16)) || \
+    ((!SHARKSSL_ECC_P256_CORTEX_C) && (!defined(ESP_PLATFORM) || !defined(CONFIG_IDF_TARGET_ESP32S3) || (!CONFIG_IDF_TARGET_ESP32S3)))
+/**
+ * For a square, form each off-diagonal product once. Row i consumes
+ * the previous row's carry and introduces one initially zero column.
+ * Double the triangle and add the diagonal squares in a single pass.
+ */
+static void nist32_square(U32 *t, const U32 *a, unsigned n)
+{
+   U64 carry = 0;
+   unsigned i;
+   t[0] = t[2 * n - 1] = 0;
+   for (i = n - 1; i > 0; --i)
+   {
+      t[2 * i] = 0;
+      #if SHARKSSL_ECC_P256_CORTEX_C
+      t[2 * i - 1] = nist32_row(t + i, a, a[i - 1], i);
+      #else
+      t[2 * i - 1] = sharkssl_muladd_words(t + n + i, a + n, n - i, a[i - 1]);
+      #endif
+   }
+   NIST32_DESCEND(n, k,
+   {
+      U64 diagonal = (U64)a[k - 1] * a[k - 1];
+      carry += 2 * (U64)t[2 * k - 1] + (U32)diagonal;
+      t[2 * k - 1] = (U32)carry;
+      carry = (carry >> 32) + 2 * (U64)t[2 * k - 2] + (U32)(diagonal >> 32);
+      t[2 * k - 2] = (U32)carry;
+      carry >>= 32;
+   });
+}
+#endif
+
+#if SHARKSSL_ECC_P256_CORTEX_C
 /**
  * Base 2^32 schoolbook product, most significant word first. The sum
  * of a product, a previous word and a carry fits exactly in U64.
@@ -56,169 +251,105 @@
  */
 static void nist32_product(U32 *t, const U32 *a, const U32 *b, unsigned n)
 {
-   unsigned i, j;
    (void)n;
    #if SHARKSSL_CT_MUL32_SPLIT16
-   U16 partial[32], factor[16];
-
-   NIST32_UNROLL
-   for (j = 0; j < 8; j++)
-   {
-      factor[2 * j] = (U16)b[7 - j];
-      factor[2 * j + 1] = (U16)(b[7 - j] >> 16);
-      partial[2 * j] = partial[2 * j + 1] = 0;
-   }
-   for (i = 0; i < 16; i++)
-   {
-      U32 x = (U16)(a[7 - (i >> 1)] >> (16 * (i & 1)));
-      U32 c = 0;
-      NIST32_UNROLL
-      for (j = 0; j < 16; j++)
-      {
-         c += x * factor[j] + partial[i + j];
-         partial[i + j] = (U16)c;
-         c >>= 16;
-      }
-      partial[i + 16] = (U16)c;
-   }
-   for (i = 0; i < 16; i++)
-   {
-      t[15 - i] = (U32)partial[2 * i] | ((U32)partial[2 * i + 1] << 16);
-   }
-   sharkssl_clear(partial, sizeof(partial));
-   sharkssl_clear(factor, sizeof(factor));
+   nist16_product(t, a, b);
    #else
-   NIST32_UNROLL
-   for (j = 0; j < 8; j++)
+   unsigned i, j;
+   if (a == b)
+   {
+      nist32_square(t, a, 8);
+      return;
+   }
+   /* Only the first row needs zeroing. Each row emits one new carry. */
+   for (j = 8; j < 16; ++j)
    {
       t[j] = 0;
    }
    for (i = 8; i > 0; --i)
    {
-      U32 x = a[i - 1];
-      U64 c = 0;
-      NIST32_UNROLL
-      for (j = 8; j > 0; --j)
-      {
-         U32 y = b[j - 1];
-         c += (U64)x * y;
-         c += t[j - 1];
-         if (j == 8)
-         {
-            t[i + 7] = (U32)c;
-         }
-         else
-         {
-            t[j] = (U32)c;
-         }
-         c >>= 32;
-      }
-      t[0] = (U32)c;
+      t[i - 1] = nist32_row(t + i, b, a[i - 1], 0);
    }
    #endif
 }
 #else
-#define NIST32_UNROLL
 #if !defined(ESP_PLATFORM) || !defined(CONFIG_IDF_TARGET_ESP32S3) || (!CONFIG_IDF_TARGET_ESP32S3)
-/**
- * For a square, form each off-diagonal product once. Row i consumes
- * the previous row's carry and introduces one initially zero column.
- * Double the triangle and add the diagonal squares in a single pass.
- */
 static void nist32_product(U32 *t, const U32 *a, const U32 *b, unsigned n)
 {
-   U64 carry = 0;
-   unsigned i;
-   if (a != b)
+   if (a == b)
+   {
+      nist32_square(t, a, n);
+   }
+   else
    {
       sharkssl_field_product32(t, a, b, n);
-      return;
-   }
-   t[0] = t[2 * n - 1] = 0;
-   for (i = n - 1; i > 0; --i)
-   {
-      t[2 * i] = 0;
-      t[2 * i - 1] = sharkssl_muladd_words(t + n + i, a + n, n - i, a[i - 1]);
-   }
-   for (i = n; i > 0; --i)
-   {
-      U64 diagonal = (U64)a[i - 1] * a[i - 1];
-      carry += 2 * (U64)t[2 * i - 1] + (U32)diagonal;
-      t[2 * i - 1] = (U32)carry;
-      carry = (carry >> 32) + 2 * (U64)t[2 * i - 2] + (U32)(diagonal >> 32);
-      t[2 * i - 2] = (U32)carry;
-      carry >>= 32;
    }
 }
 #endif
 #endif
 
 
+#if (!SHARKSSL_ECC_P256_CORTEX_C)
 static void nist32_canonical(U32 *r, const U32 *p, unsigned n, U32 high)
 {
    U32 difference[12], mask;
    U64 borrow = 0;
-   unsigned i;
-   NIST32_UNROLL
-   for (i = n; i > 0; --i)
+   NIST32_DESCEND(n, i,
    {
       U64 v = (U64)r[i - 1] - p[i - 1] - borrow;
       difference[i - 1] = (U32)v;
       borrow = v >> 63;
-   }
+   });
    mask = (U32)borrow - 1 - high;
    /* With an extra word the low part is below p, so borrow is one. */
-   NIST32_UNROLL
-   for (i = 0; i < n; ++i)
+   NIST32_DESCEND(n, i,
    {
-      r[i] ^= (r[i] ^ difference[i]) & mask;
-   }
+      r[i - 1] ^= (r[i - 1] ^ difference[i - 1]) & mask;
+   });
+}
+#endif
+
+
+/* Add the modulus under an all-ones mask and return the carry for halving. */
+#if defined(__ICCARM__) && SHARKSSL_ECC_P256_CORTEX_C
+#pragma inline=forced
+#endif
+static inline U32 nist32_addMasked(U32 *r, const U32 *p, unsigned n, U32 mask)
+{
+   U64 carry = 0;
+   NIST32_DESCEND(n, i,
+   {
+      carry += (U64)r[i - 1] + (p[i - 1] & mask);
+      r[i - 1] = (U32)carry;
+      carry >>= 32;
+   });
+   return (U32)carry;
 }
 
 
 static void nist32_sub(U32 *r, const U32 *a, const U32 *b, const U32 *p, unsigned n)
 {
-   U64 carry = 0;
-   U32 mask;
-   unsigned i;
-   NIST32_UNROLL
-   for (i = n; i > 0; --i)
+   /* a + ~b + 1 carries exactly when a >= b. */
+   U64 carry = 1;
+   NIST32_DESCEND(n, i,
    {
-      U64 v = (U64)a[i - 1] - b[i - 1] - carry;
-      r[i - 1] = (U32)v;
-      carry = v >> 63;
-   }
-   mask = 0 - (U32)carry;
-   carry = 0;
-   NIST32_UNROLL
-   for (i = n; i > 0; --i)
-   {
-      carry += (U64)r[i - 1] + (p[i - 1] & mask);
+      carry += (U64)a[i - 1] + (~b[i - 1]);
       r[i - 1] = (U32)carry;
       carry >>= 32;
-   }
+   });
+   (void)nist32_addMasked(r, p, n, (U32)carry - 1);
 }
 
 
 static void nist32_half(U32 *a, const U32 *p, unsigned n)
 {
-   U64 carry = 0;
-   U32 mask = 0 - (a[n - 1] & 1), next;
-   unsigned i;
-   NIST32_UNROLL
-   for (i = n; i > 0; --i)
+   U32 carry = nist32_addMasked(a, p, n, 0 - (a[n - 1] & 1)), next;
+   NIST32_DESCEND(n, i,
    {
-      carry += (U64)a[i - 1] + (p[i - 1] & mask);
-      a[i - 1] = (U32)carry;
-      carry >>= 32;
-   }
-   NIST32_UNROLL
-   for (i = 0; i < n; ++i)
-   {
-      next = a[i] & 1;
-      a[i] = (a[i] >> 1) | ((U32)carry << 31);
+      next = a[n - i] & 1;
+      a[n - i] = (a[n - i] >> 1) | (carry << 31);
       carry = next;
-   }
+   });
 }
 #endif
 
@@ -250,13 +381,15 @@ static const U32 p256[8] =
  * Collect the columns of the P-256 reduction in SP 800-186, G.1.2.
  * For B = 2^32, B^8 = B^7 - B^6 - B^3 + 1 modulo p. Adding 5p
  * keeps the final carry nonnegative. All signed columns fit in 36 bits.
- * The last fold is less than 2p, including the carry above bit 255.
+ * The ordinary fold x is below 2p. Fold one extra R = 2^256 - p
+ * so x + R carries exactly when x >= p. In the absence of a carry,
+ * adding p modulo 2^256 removes R and restores x.
  */
 static void nist32_reduceP256(U32 *r, const U32 *t)
 {
-   S64 a = t[7], b = t[6], c = t[5], d = t[4];
-   S64 e = t[3], f = t[2], g = t[1], h = t[0];
-   S64 ab = a + b, fg = f + g, de = d + e;
+   U32 a = t[7], b = t[6], c = t[5], d = t[4];
+   U32 e = t[3], f = t[2], g = t[1], h = t[0];
+   S64 ab = (S64)a + b, fg = (S64)f + g, de = (S64)d + e;
    S64 v = t[15] + ab - de - fg - 5;
    S64 k;
    r[7] = (U32)v;
@@ -266,15 +399,15 @@ static void nist32_reduceP256(U32 *r, const U32 *t)
    r[5] = (U32)v;
    v = (v >> 32) + t[12] + 2 * de + f - ab - h + 5;
    r[4] = (U32)v;
-   v = (v >> 32) + t[11] + 2 * (e + f) + g - b - c;
+   v = (v >> 32) + t[11] + 2 * ((S64)e + f) + g - b - c;
    r[3] = (U32)v;
    v = (v >> 32) + t[10] + 2 * fg + h - c - d;
    r[2] = (U32)v;
-   v = (v >> 32) + t[9] + 2 * (g + h) + fg - ab + 5;
+   v = (v >> 32) + t[9] + 2 * ((S64)g + h) + fg - ab + 5;
    r[1] = (U32)v;
-   v = (v >> 32) + t[8] + 3 * h + a - c - de - f - 5;
+   v = (v >> 32) + t[8] + 3 * (S64)h + a - c - de - f - 5;
    r[0] = (U32)v;
-   k = (v >> 32) + 5;
+   k = (v >> 32) + 5 + 1;
    v = r[7] + k;
    r[7] = (U32)v;
    v = (v >> 32) + r[6];
@@ -291,11 +424,14 @@ static void nist32_reduceP256(U32 *r, const U32 *t)
    r[1] = (U32)v;
    v = (v >> 32) + r[0] + k;
    r[0] = (U32)v;
-   nist32_canonical(r, p256, 8, (U32)(v >> 32));
+   (void)nist32_addMasked(r, p256, 8, (U32)(v >> 32) - 1);
 }
 #endif
 
 
+#if defined(__ICCARM__) && SHARKSSL_ECC_P256_CORTEX_C
+#pragma optimize=high speed
+#endif
 void SharkSslP256_mulRaw(U32 *r, const U32 *a, const U32 *b)
 {
    U32 t[16];
@@ -318,13 +454,11 @@ void SharkSslP256_mulRaw(U32 *r, const U32 *a, const U32 *b)
    #endif
    #if SHARKSSL_ECC_P256_CORTEX_C
    {
-      unsigned i;
-      NIST32_UNROLL
-      for (i = 0; i < 8; i++)
+      NIST32_DESCEND(8, i,
       {
-         ((volatile U32*)t)[i] = 0;
-         ((volatile U32*)t)[i + 8] = 0;
-      }
+         ((volatile U32*)t)[i - 1] = 0;
+         ((volatile U32*)t)[i + 7] = 0;
+      });
    }
    #else
    sharkssl_clear(t, sizeof(t));
@@ -337,21 +471,30 @@ void SharkSslP256_addRaw(U32 *r, const U32 *a, const U32 *b);
 void SharkSslP256_subRaw(U32 *r, const U32 *a, const U32 *b);
 void SharkSslP256_halfRaw(U32 *a);
 #else
+#if defined(__ICCARM__) && SHARKSSL_ECC_P256_CORTEX_C
+#pragma optimize=high speed
+#endif
 void SharkSslP256_addRaw(U32 *r, const U32 *a, const U32 *b)
 {
-   U64 carry = 0;
-   unsigned i;
-   NIST32_UNROLL
-   for (i = 8; i > 0; --i)
+   /* On Cortex-M include ~p + 1 in the sum, as in the final fold. */
+   U64 carry = SHARKSSL_ECC_P256_CORTEX_C;
+   NIST32_DESCEND(8, i,
    {
-      carry += (U64)a[i - 1] + b[i - 1];
+      carry += (U64)a[i - 1] + b[i - 1] + (SHARKSSL_ECC_P256_CORTEX_C ? ~p256[i - 1] : 0);
       r[i - 1] = (U32)carry;
       carry >>= 32;
-   }
+   });
+   #if SHARKSSL_ECC_P256_CORTEX_C
+   (void)nist32_addMasked(r, p256, 8, (U32)carry - 1);
+   #else
    nist32_canonical(r, p256, 8, (U32)carry);
+   #endif
 }
 
 
+#if defined(__ICCARM__) && SHARKSSL_ECC_P256_CORTEX_C
+#pragma optimize=high speed
+#endif
 void SharkSslP256_subRaw(U32 *r, const U32 *a, const U32 *b)
 {
    nist32_sub(r, a, b, p256, 8);
@@ -387,6 +530,8 @@ void SharkSslP256_submod(SharkSslBigInt *a, const SharkSslBigInt *b)
 
 
 #undef NIST32_UNROLL
+#undef NIST32_DESCEND
+#undef NIST32_AT
 #if SHARKSSL_ECC_P384_ASM && (!SHARKSSL_ECC_P256_CORTEX_C)
 #if defined(__MIPSEB__)
 void sharkssl_p384_square_mips(U32 *product, const U32 *a);

@@ -10,7 +10,7 @@
  ****************************************************************************
  *   PROGRAM MODULE
  *
- *   $Id: SharkSSL_cfg.h 7200 2026-12-16 17:55:12Z gianluca $
+ *   $Id: SharkSSL_cfg.h 7204 2026-12-16 21:42:04Z gianluca $
  *
  *   COPYRIGHT:  Real Time Logic LLC, 2010 - 2026
  *
@@ -1160,8 +1160,11 @@
 /**
  * Cache doubled points in the optimized P-256/P-384 variable-base window
  * with native field ASM on Cortex-M, AArch64, RX and x64, and P-256 on
- * RV32IM. With window 4, this uses 864/1296 extra
- * temporary heap bytes respectively. Set to 0 to omit the doubled table
+ * RV32IM. With window 4, this uses 864/1296 extra temporary heap bytes
+ * respectively. On Cortex-M with 32-bit words, mandatory point validation
+ * and a window of at least 2 bits, P-256 in C and ASM always omits this
+ * cache. Only the final digit can require a complete addition.
+ * On the other paths set to 0 to omit the doubled table
  * and selected double; complete additions then double unconditionally
  * and select with masks. Both settings retain timing resistance and the
  * same ASM field kernels. This does not change fixed-base comb tables,
@@ -1190,8 +1193,9 @@
  * Interleaved P-256 verification on Cortex-M. Requires 32-bit words,
  * public point validation, the fixed-base comb and the fixed window.
  * Uses about 2 KiB of temporary heap space and 4032 bytes of additional
- * generator data. On Cortex-M this also enables the shared fixed-width
- * C field when P-256 ASM is off. Set to 0 for the generic multiplier.
+ * generator data. Set to 0 for the generic verifier. Either fast verify
+ * or the Cortex-M P-256 window for validated points (2 to 6 bits, full
+ * footprint, 32-bit words) enables the fixed-width C field with ASM off.
  * Signing and key agreement never use the public recoding or inversion.
  */
 #ifndef SHARKSSL_ECC_P256_FAST_VERIFY

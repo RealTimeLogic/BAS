@@ -15709,11 +15709,17 @@ static SharkSslCon_RetVal _XzY0x17F(SharkSslCon *o,
          #endif  
 
          
+         hsLen = (SharkSslBufLen)(tp - sp);
+         if (hsLen > SHARKSSL_MAX_DECRYPTED_REC_LEN)
+         {
+            resvdexits(o);
+            return SharkSslCon_AllocationError;
+         }
+         
          paramnamed = (U16)(tp - afterhandler - 2);
          *afterhandler++ = (U8)(paramnamed >> 8);
          *afterhandler   = (U8)(paramnamed & 0xFF);
          
-         hsLen = (U16)(tp - sp);
          *(sp - 2) = (U8)(hsLen >> 8);
          *(sp - 1) = (U8)(hsLen & 0xFF);
          
@@ -15768,7 +15774,7 @@ static SharkSslCon_RetVal _XzY0x17F(SharkSslCon *o,
                return SharkSslCon_AllocationError;
             }
             memcpy(o->hrrClientHello, sp, hsLen);
-            o->hrrClientHelloLen = hsLen;
+            o->hrrClientHelloLen = (U16)hsLen;
          }
          #endif
          o->inBuf.temp = (U16)(hsLen + clkctrlmanaged);
@@ -81994,7 +82000,14 @@ void clearerrors(SharkSslECCurve *o, U16 type)
 
 
 
-#if SHARKSSL_ECC_VERIFY_P256 && (!SHARKSSL_ECC_P256_ASM) && defined(__ARM_ARCH_PROFILE) && (__ARM_ARCH_PROFILE == '\115')
+#if defined(__ARM_ARCH_PROFILE) && (__ARM_ARCH_PROFILE == '\115') && SHARKSSL_ECC_USE_SECP256R1 && \
+    SHARKSSL_ECC_VERIFY_POINT_REQUIRED && (SHARKSSL_BIGINT_WORDSIZE == 32) && \
+    (SHARKSSL_ECC_MULT_FIXED_WINDOW >= 2) && (!SHARKSSL_ECC_SMALL_FOOTPRINT)
+#define SHARKSSL_ECC_P256_REGULAR 1
+#else
+#define SHARKSSL_ECC_P256_REGULAR 0
+#endif
+#if (SHARKSSL_ECC_VERIFY_P256 || SHARKSSL_ECC_P256_REGULAR) && (!SHARKSSL_ECC_P256_ASM) && defined(__ARM_ARCH_PROFILE) && (__ARM_ARCH_PROFILE == '\115')
 #define SHARKSSL_ECC_P256_CORTEX_C 1
 #define SharkSslP256_mulRaw  SharkSslP256_mulC
 #define SharkSslP256_addRaw  SharkSslP256_addC
@@ -82688,30 +82701,46 @@ static void _XzY0x7B(SharkSslECPointJ *p, SharkSslBigInt *mod, SharkSslEC_temp *
 #define SHARKSSL_ECC_P256_DIRECT (SHARKSSL_ECC_P256_FIELD && SHARKSSL_ECC_P256_RAW && (!SHARKSSL_ECC_SMALL_FOOTPRINT) && ((SHARKSSL_ECC_MULT_FIXED_WINDOW > 0) || SHARKSSL_ECC_FIXED_BASE_COMB))
 #if SHARKSSL_ECC_P256_DIRECT
 
-static void _XzY0x7A(SharkSslECPointJ *p, SharkSslBigInt *mod, SharkSslEC_temp *brightnesslimit)
+static void routingmask(SharkSslECPointJ *p, SharkSslEC_temp *brightnesslimit, U16 count)
 {
    U32 *x = p->x.mem, *y = p->y.mem, *z = p->z.mem;
    U32 *a = brightnesslimit->A.mem, *b = brightnesslimit->B.mem, *c = brightnesslimit->C.mem, *d = brightnesslimit->D.mem;
 
-   (void)mod;
+   
    SharkSslP256_addRaw(a, y, y);
-   SharkSslP256_mulRaw(d, z, z);
-   SharkSslP256_mulRaw(z, a, z);
-   SharkSslP256_mulRaw(b, a, a);
-   SharkSslP256_mulRaw(c, x, b);
-   SharkSslP256_mulRaw(b, b, b);
+   for (;;)
+   {
+      SharkSslP256_mulRaw(d, z, z);
+      SharkSslP256_mulRaw(z, a, z);
+      SharkSslP256_mulRaw(b, a, a);
+      SharkSslP256_mulRaw(c, x, b);
+      SharkSslP256_mulRaw(b, b, b);
+      SharkSslP256_subRaw(a, x, d);
+      SharkSslP256_addRaw(d, x, d);
+      SharkSslP256_mulRaw(d, a, d);
+      SharkSslP256_addRaw(a, d, d);
+      SharkSslP256_addRaw(a, a, d);
+      SharkSslP256_mulRaw(x, a, a);
+      SharkSslP256_subRaw(x, x, c);
+      SharkSslP256_subRaw(x, x, c);
+      SharkSslP256_subRaw(c, c, x);
+      SharkSslP256_mulRaw(c, a, c);
+      if (--count == 0)
+      {
+         break;
+      }
+      SharkSslP256_addRaw(a, c, c);
+      SharkSslP256_subRaw(a, a, b);
+   }
    SharkSslP256_halfRaw(b);
-   SharkSslP256_subRaw(a, x, d);
-   SharkSslP256_addRaw(d, x, d);
-   SharkSslP256_mulRaw(d, a, d);
-   SharkSslP256_addRaw(a, d, d);
-   SharkSslP256_addRaw(a, a, d);
-   SharkSslP256_mulRaw(x, a, a);
-   SharkSslP256_subRaw(x, x, c);
-   SharkSslP256_subRaw(x, x, c);
-   SharkSslP256_subRaw(c, c, x);
-   SharkSslP256_mulRaw(c, a, c);
    SharkSslP256_subRaw(y, c, b);
+}
+
+
+static void _XzY0x7A(SharkSslECPointJ *p, SharkSslBigInt *mod, SharkSslEC_temp *brightnesslimit)
+{
+   (void)mod;
+   routingmask(p, brightnesslimit, 1);
 }
 #endif
 
@@ -82875,16 +82904,14 @@ static void _XzY0x31D(SharkSslECPointJ *o,
 }
 
 
-#if SHARKSSL_ECC_P256_DIRECT
+#if (SHARKSSL_ECC_P256_DIRECT && (SHARKSSL_ECC_VERIFY_P256 || SHARKSSL_ECC_P256_REGULAR))
 static U32 restartsyscall(SharkSslECPointJ *o, SharkSslECPointJ *g, SharkSslEC_temp *brightnesslimit, SharkSslECPointJ *sum)
 {
-   U32 restorealtstack, _XzY0x96, otherInfinity;
+   U32 restorealtstack = 0, _XzY0x96 = 0, otherInfinity = 0;
    U32 *sx = sum->x.mem, *sy = sum->y.mem, *sz = sum->z.mem;
    U32 *a = brightnesslimit->A.mem, *b = brightnesslimit->B.mem, *c = brightnesslimit->C.mem, *d = brightnesslimit->D.mem, *e = brightnesslimit->E.mem, *f = brightnesslimit->F.mem;
    U16 i;
 
-   _XzY0x96 = (U32)SharkSslBigInt_isZeroFixed(&o->z);
-   otherInfinity = (U32)SharkSslBigInt_isZeroFixed(&g->z);
    SharkSslP256_mulRaw(a, o->z.mem, o->z.mem);
    SharkSslP256_mulRaw(c, a, g->x.mem);        
    SharkSslP256_mulRaw(b, g->z.mem, g->z.mem);
@@ -82895,12 +82922,16 @@ static U32 restartsyscall(SharkSslECPointJ *o, SharkSslECPointJ *g, SharkSslEC_t
    SharkSslP256_mulRaw(a, e, g->y.mem);        
    SharkSslP256_subRaw(c, c, d);               
    SharkSslP256_subRaw(a, a, b);               
-   restorealtstack = 0;
-   for (i = 0; i < 8; i++)
+   if (sum != o)  
    {
-      restorealtstack |= (c[i] | a[i]);
+      _XzY0x96 = (U32)SharkSslBigInt_isZeroFixed(&o->z);
+      otherInfinity = (U32)SharkSslBigInt_isZeroFixed(&g->z);
+      for (i = 0; i < 8; i++)
+      {
+         restorealtstack |= (c[i] | a[i]);
+      }
+      restorealtstack = (((restorealtstack | (0 - restorealtstack)) >> 31) ^ 1) & (_XzY0x96 ^ 1) & (otherInfinity ^ 1);
    }
-   restorealtstack = (((restorealtstack | (0 - restorealtstack)) >> 31) ^ 1) & (_XzY0x96 ^ 1) & (otherInfinity ^ 1);
    SharkSslP256_mulRaw(e, c, o->z.mem);
    SharkSslP256_mulRaw(sz, e, g->z.mem);
    SharkSslP256_mulRaw(e, c, c);
@@ -82914,7 +82945,7 @@ static U32 restartsyscall(SharkSslECPointJ *o, SharkSslECPointJ *g, SharkSslEC_t
    SharkSslP256_mulRaw(e, b, d);
    SharkSslP256_mulRaw(sy, a, f);
    SharkSslP256_subRaw(sy, sy, e);
-   if (sum != o)  
+   if (sum != o)
    {
       _XzY0x180(sum, o, otherInfinity, 8);
       _XzY0x180(sum, g, _XzY0x96, 8);
@@ -82923,6 +82954,15 @@ static U32 restartsyscall(SharkSslECPointJ *o, SharkSslECPointJ *g, SharkSslEC_t
 }
 
 
+
+static void roundnearest(SharkSslECPointJ *p, SharkSslECPointJ *q, SharkSslBigInt *mod, SharkSslEC_temp *brightnesslimit)
+{
+   (void)mod;
+   (void)restartsyscall(p, q, brightnesslimit, p);
+}
+
+
+#if SHARKSSL_ECC_P256_REGULAR
 static void _XzY0x79(SharkSslECPointJ *o, SharkSslECPointJ *g, SharkSslBigInt *mod, SharkSslEC_temp *brightnesslimit)
 {
    SharkSslECPointJ sum;
@@ -82935,6 +82975,7 @@ static void _XzY0x79(SharkSslECPointJ *o, SharkSslECPointJ *g, SharkSslBigInt *m
    _XzY0x180(o, &sum, restorealtstack ^ 1, 8);
    sharkssl_clear(_XzY0x7E, (U32)sizeof(_XzY0x7E));
 }
+#endif
 #endif
 #endif
 
@@ -84141,7 +84182,7 @@ static U8 _XzY0x31B(const SharkSslBigIntWord *m, U16 len, U16 pos)
 
 
 
-#if SHARKSSL_ECC_P256_DIRECT
+#if (SHARKSSL_ECC_P256_DIRECT && (!SHARKSSL_ECC_P256_REGULAR))
 #ifdef SharkSslP256_montRaw
 
 static const U32 SharkSslECC_p256MontR[8] =
@@ -84723,12 +84764,12 @@ static int _XzY0x31C(SharkSslECCurve *o, SharkSslBigInt *k, SharkSslECPoint *res
    }
    #endif
 
-#if SHARKSSL_ECC_P256_DIRECT
+   #if (SHARKSSL_ECC_P256_DIRECT && (!SHARKSSL_ECC_P256_REGULAR))
    if (SharkSslECC_isP256(&o->prime) && SHARKSSL_P256_ASM_AVAILABLE())
    {
       return _XzY0x77(o, k, result);
    }
-#endif
+   #endif
 
    SharkSslEC_temp brightnesslimit;
    SharkSslECPointJ R, T;
@@ -84767,11 +84808,11 @@ static int _XzY0x31C(SharkSslECCurve *o, SharkSslBigInt *k, SharkSslECPoint *res
    removeresource(&T, len, restorestate); restorestate += tw;
    releasesecondary(&brightnesslimit, len, restorestate);
 
-   #if SHARKSSL_ECC_P256_DIRECT
+   #if (SHARKSSL_ECC_P256_DIRECT && SHARKSSL_ECC_P256_REGULAR)
    if (SharkSslECC_isP256(&o->prime) && SHARKSSL_P256_ASM_AVAILABLE())
    {
       pointDouble = _XzY0x7A;
-      pointAdd = _XzY0x79;
+      pointAdd = roundnearest;
    }
    #endif
    SharkSslECC_oddTable(o, &brightnesslimit, &T, table, SHARKSSL_ECC_WINDOW_SIZE, pointDouble, pointAdd);
@@ -84797,9 +84838,23 @@ static int _XzY0x31C(SharkSslECCurve *o, SharkSslBigInt *k, SharkSslECPoint *res
    _XzY0x31A(R.x.mem, table, SHARKSSL_ECC_TABLE_SHAPE(SHARKSSL_ECC_WINDOW_SIZE, 3, b, 0), &o->prime);
    for (i = (U16)(_XzY0x3DC - 1); i-- > 0; )
    {
-      for (j = 0; j < SHARKSSL_ECC_WINDOW_W; j++)
+      #if (SHARKSSL_ECC_P256_DIRECT && SHARKSSL_ECC_P256_REGULAR)
+      if (pointDouble == _XzY0x7A)
       {
-         pointDouble(&R, &o->prime, &brightnesslimit);
+         routingmask(&R, &brightnesslimit, SHARKSSL_ECC_WINDOW_W);
+         
+         if (i == 0)
+         {
+            pointAdd = _XzY0x79;
+         }
+      }
+      else
+      #endif
+      {
+         for (j = 0; j < SHARKSSL_ECC_WINDOW_W; j++)
+         {
+            pointDouble(&R, &o->prime, &brightnesslimit);
+         }
       }
       
       b = _XzY0x31B(m, len, (U16)((SHARKSSL_ECC_WINDOW_W * i) + 1));
@@ -85414,16 +85469,6 @@ static U16 registeroffsets(const SharkSslBigInt *v, U8 *_XzY0x3DC, U16 _XzY0x2F3
 }
 
 
-#if SHARKSSL_ECC_P256_DIRECT
-
-static void refreshnodedata(SharkSslECPointJ *p, SharkSslECPointJ *resumevector, SharkSslBigInt *mod, SharkSslEC_temp *brightnesslimit)
-{
-   (void)mod;
-   (void)restartsyscall(p, resumevector, brightnesslimit, p);
-}
-#endif
-
-
 
 static void registerskciphers(U32 *r, U32 *x, U32 *y, SharkSslBigInt *mod, SharkSslBigInt *doublefnmul,
                                       const SharkSslECC_combField *f)
@@ -85526,7 +85571,7 @@ int SharkSslECCurve_verifyP256(SharkSslECCurve *base, const SharkSslBigInt *u, S
    if (f == &SharkSslECC_combFieldP256)
    {
       pointDouble = _XzY0x7A;
-      pointAdd = refreshnodedata;
+      pointAdd = roundnearest;
    }
    #endif
    SharkSslECC_oddTable(key, &brightnesslimit, &R, table, _XzY0x33A, pointDouble, pointAdd);
