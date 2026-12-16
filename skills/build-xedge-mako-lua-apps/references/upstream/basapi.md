@@ -1825,6 +1825,409 @@ local count = su.select(function() return su.open("users") end,
 
 ---
 
+# Source: doc/en/OAuth2.html
+
+# OAuth 2.0 and OpenID Connect with Lua
+
+A freezer controller needs to email the technician when the temperature rises. The technician also needs to sign in to the controller to change the alarm threshold. How can you do both without putting the technician's Google or Microsoft password on the device?
+
+Use <a href="https://www.rfc-editor.org/rfc/rfc6749" target="_blank" rel="external">OAuth 2.0</a> to ask permission to send mail. Use <a href="https://openid.net/specs/openid-connect-core-1_0.html" target="_blank" rel="external">OpenID Connect</a> (OIDC) to find out who signed in. Your Barracuda App Server (BAS) application decides who may change the threshold. A person who lets the controller send email has granted no administrative privileges.
+
+These examples use Lua and Lua Server Pages (LSP). Start with [the browser exchange](#flow), then choose a task.
+
+- [Sign a user in to a BAS application](#login) or [configure Xedge single sign-on](#xedge).
+- [Call an API from Lua](#github) with a user's permission.
+- Send a message through [Gmail](#gmail) or [Microsoft 365, Outlook.com or Hotmail](#microsoft).
+- [Keep sending after a restart](#restart) and [diagnose common problems](#help).
+
+For option tables, return values and storage callbacks, see the [Lua OAuth 2.0 and OpenID Connect reference](lua/oauth2.html).
+
+## What happens when you click Authorize?
+
+Imagine setting up the controller for the first time. You open a page on the controller and choose **Authorize sender**. Your browser takes you to the mail provider. You sign in there, review what the controller wants to do and decide whether to allow it. The provider returns your browser to a page on the controller called the **callback**.
+
+<figure>
+<a href="img/oauth-consent.svg" target="_blank"><img src="img/oauth-consent.svg" width="734" alt="The browser brings a one-time code back to BAS. BAS exchanges it directly with the provider." /></a>
+<figcaption>The browser carries the code. Only the server receives the tokens.</figcaption>
+</figure>
+
+The provider knows where to send your browser because you registered the application in advance. A **client ID** identifies that registration. A **client secret** lets the server authenticate itself when it exchanges the code. The **redirect URI** is the exact callback URL. A **scope** names a permission, such as sending mail.
+
+The Lua client creates a random `state` value to match the callback to the browser session. It also creates a one-time verifier and sends its SHA-256 challenge at the start. The provider checks the verifier at the code exchange. This is <a href="https://www.rfc-editor.org/rfc/rfc7636" rel="external" target="_blank">Proof Key for Code Exchange</a> (PKCE). Your Lua application calls the client at each end of this exchange.
+
+| What the provider issues | How your server uses it |
+|----|----|
+| Access token | Present it to the intended service, such as the Gmail API, for the operation the user allowed. |
+| Refresh token, when granted | Obtain another access token when needed. The OAuth client keeps this value inside a **grant**, the Lua object representing the permission. |
+| ID token, for OpenID Connect | Verify which user signed in. The OIDC client validates the signed statement and returns the identity claims to your application. |
+
+## Prepare the server
+
+Use a [Mako Server](Mako.html) or [Xedge](Xedge.html) package with the [shared Lua modules](lua/oauth2.html#requirements). The examples below run on Mako on your computer. Download <a href="https://github.com/RealTimeLogic/LSP-Examples" rel="external" target="_blank">LSP-Examples</a>. Run one example at a time. Each command starts in the repository root. Stop Mako before changing applications or editing its configuration.
+
+Set the clock and ensure the server trusts the provider's HTTPS certificates. Keep `mako.conf` outside the web root, readable only by the service account and out of version control. The examples listen on the loopback interface. Use `localhost` in the browser and registration. A browser on a different computer interprets `localhost` as that computer. For a device, use its trusted HTTPS hostname.
+
+> **Choose where the secret lives.** These modules implement the authorization code flow for a server that can keep credentials private. For a product installed at many sites, decide who owns each registration and how to provision and replace its secret. Avoid embedding a shared client secret in distributed firmware.
+
+## Sign a user in to your server
+
+Suppose the technician signs in to the controller with a company account. OpenID Connect adds a request for identity to the exchange above. After verification, two claims identify the account. The **issuer** (`iss`) identifies the provider. The **subject** (`sub`) identifies the person at that provider. Use both values together. An email address or display name can change.
+
+Try the <a href="https://github.com/RealTimeLogic/LSP-Examples/tree/master/fs-sso" target="_blank" rel="external">Microsoft Entra file server example</a> to see a complete login. Follow its registration and startup instructions. Open the file server, sign in with your organization and then sign out. Try to open the protected file URL again. BAS should require a new login.
+
+Look at <a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/fs-sso/www/.preload" rel="external" target="_blank">the startup file</a> and <a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/fs-sso/www/index.lsp" rel="external" target="_blank">the login page</a>. The startup file installs a BAS authenticator on the file server. The login page uses the [Entra adapter](lua/oauth2.html#entra), identifies an account by tenant and object ID and establishes the local session. Decide whether everyone in your tenant should have access before adopting that policy.
+
+### Use a different identity provider
+
+For the controller, allow only the designated technician. This small application serves a protected page at `/private/`. Create a folder named `controller` and put `mako.conf` alongside it. Register the exact Web callback shown below. Replace the issuer, client ID, secret and subject with your settings. Have an administrator verify the technician's subject at that issuer before granting access.
+
+``` brush:lua
+-- mako.conf for the controller example, outside the web root.
+host = "127.0.0.1"
+port = 8080
+sslport = 0
+signin = {
+   issuer = "https://id.example.org/realms/factory",
+   subject = "approved-subject-at-this-issuer",
+   client_id = "your-web-client-id",
+   client_secret = "your-secret-value",
+   redirect_uri = "http://localhost:8080/callback.lsp"
+}
+```
+
+Save the following as `controller/.preload`. It creates a virtual directory and uses a [BAS authenticator and authorizer](authentication.html). The provider handles the password. A [custom directory service](lua/lua.html#ba_dir_setfunc) replaces the default service. Call [authenticate](lua/lua.html#authenticator_authenticate) and [authorize](lua/lua.html#authorizer_authorize) inside it before returning private content.
+
+``` brush:lua
+-- In .preload, share one client across requests.
+local cfg = assert(require"loadconf".signin)
+app.technician = assert(cfg.subject)
+app.signin = assert(require"oauth2/oidc".create{
+   issuer = cfg.issuer, client_id = cfg.client_id,
+   client_secret = cfg.client_secret, redirect_uri = cfg.redirect_uri,
+   trusted_origins = cfg.trusted_origins
+})
+
+-- No local password login. Require the session created by the callback.
+local auth = ba.create.authenticator(ba.create.authuser(function() end), {
+   type = "auth",
+   response = function(env) env.response:senderror(401) end
+})
+local allow = ba.create.authorizer(function(user, method)
+   return user == "technician" and method == "GET"
+end)
+local private = ba.create.dir("private")
+private:setfunc(function(_ENV, path)
+   response:setheader("Cache-Control", "no-store")
+   -- A custom directory service must perform both checks itself.
+   if auth:authenticate(request, path) then
+      if allow:authorize(request, request:method(), path) then
+         response:write("Technician signed in")
+      else
+         response:senderror(403)
+      end
+   end
+   return true
+end)
+dir:insert(private, true)
+
+function onunload()
+   private:unlink()
+   app.signin:close()
+end
+```
+
+Create `controller/signin.lsp` and `controller/callback.lsp`. In each file put the Lua code between `<?lsp` and `?>`. Keep both pages public so they work before login. In `signin.lsp`, start the redirect.
+
+``` brush:lua
+-- Discovery runs in the background. A first request may have to wait.
+local ok, err = app.signin:authorize(request)
+if not ok then
+   response:senderror(err == "starting" and 503 or 400)
+end
+return
+```
+
+In `callback.lsp`, handle the provider's return. The client checks the signature, issuer, audience, time and the one-time value called a nonce. Then the application applies its own access rule.
+
+``` brush:lua
+-- In the registered callback, accept only the configured account.
+response:setheader("Cache-Control", "no-store")
+response:setheader("Referrer-Policy", "no-referrer")
+local header, claims = app.signin:login(request)
+if not header or claims.sub ~= app.technician then
+   response:senderror(403)
+   return
+end
+-- The configured issuer has already been checked by this client.
+if request:login("technician") ~= true then
+   response:senderror(403)
+   return
+end
+response:sendredirect("/private/")
+```
+
+Run `mako -l::controller` from the folder containing `mako.conf`. First open <a href="http://localhost:8080/private/" target="_blank" rel="external">the protected directory</a>. You should get HTTP 401. Then open <a href="http://localhost:8080/signin.lsp" target="_blank" rel="external">the sign-in page</a>. After signing in with the approved account you should see **Technician signed in**. A different subject in a fresh browser session should receive HTTP 403.
+
+Use the same browser session throughout. The callback must be allowed to run before login. Require the appropriate local role again on each protected operation. End the local session on logout. The identity provider may still have its own session. See [request:login](lua/lua.html#request_login) and the [OIDC reference](lua/oauth2.html#oidc) for the full contract.
+
+## Configure Xedge without writing a login page
+
+Open the three-dot menu and choose **Authentication**. Create a local administrator and sign in first. Copy the callback shown under **Single sign-on** to a Web client registration. For a device it might be `https://device.example.com/rtl/login/`. Keep the trailing slash. Choose one provider.
+
+- [Microsoft Entra ID](Xedge.html#sso-entra) uses a single organization's tenant. Review which users may sign in to the application.
+- [Google Sign-In](Xedge.html#sso-google) links one Google identity to an existing administrator.
+- [Keycloak](Xedge.html#sso-keycloak) links a user in a specific realm to an administrator.
+
+Enter the registration details and choose **Test sign-in**. Check the tenant or the identity and local account before choosing **Confirm and save**. Test again in a separate browser session while keeping a working local login. The [illustrated Xedge instructions](Xedge.html#sso) also cover recovery and removal.
+
+## Call a service with the user's permission
+
+The <a href="https://github.com/RealTimeLogic/LSP-Examples/tree/master/oauth/sample-oauth2-client" rel="external" target="_blank">GitHub example</a> shows the same browser exchange without a local sign-in. It lists public repositories belonging to the account that authorized access. You can skip directly to [mail](#gmail) if you prefer.
+
+1.  <a href="https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/creating-an-oauth-app" rel="external" target="_blank">Create a GitHub OAuth app</a>. For this local test use `http://localhost:8080/` as the home page and `http://localhost:8080/github.lsp` as the authorization callback. Generate a client secret.
+2.  Save the settings in `oauth/mako.conf`. Replace the two placeholders.
+
+``` brush:lua
+-- Listen locally. Keep this file outside sample-oauth2-client.
+host = "127.0.0.1"
+port = 8080
+sslport = 0
+github = {
+   client_id = "your-client-id",
+   client_secret = "your-client-secret",
+   redirect_uri = "http://localhost:8080/github.lsp"
+}
+```
+
+Start the example from the repository root.
+
+    cd oauth
+    mako -l::sample-oauth2-client
+
+Open <a href="http://localhost:8080/github.lsp" target="_blank" rel="external">github.lsp</a>, choose **Authorize GitHub**, then **View public repositories**. You should see your recent public repositories or an empty list. Choose **Log out** to release the grant.
+
+The <a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/oauth/sample-oauth2-client/.preload" target="_blank" rel="external">startup file</a> creates the client once. This registration asks for no additional scopes.
+
+``` brush:lua
+-- In .preload, read the registration from private configuration.
+local cfg = assert(require"loadconf".github)
+app.github = require"oauth2".create{
+   issuer = "https://github.com",
+   authorization_endpoint = "https://github.com/login/oauth/authorize",
+   token_endpoint = "https://github.com/login/oauth/access_token",
+   client_id = cfg.client_id, client_secret = cfg.client_secret,
+   redirect_uri = cfg.redirect_uri
+}
+function onunload()
+   app.github:close()
+end
+```
+
+After a user requests authorization, <a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/oauth/sample-oauth2-client/github.lsp" target="_blank" rel="external">github.lsp</a> calls `app.github:authorize(request)`. On the return trip it calls `app.github:callback(request)` and keeps the grant in that user's [session](lua/lua.html#request_session). It redirects to the clean page URL before displaying the result. This separation lets many users share a single client without sharing their grants.
+
+``` brush:lua
+-- In the API request handler, use only this browser's grant.
+local session = request:session()
+local grant = session and session.grant
+if not grant then response:senderror(401) return end
+local token, err = grant:accessToken()
+if not token then response:senderror(503) return end
+
+-- Use the token only at the intended HTTPS endpoint.
+local h <close> = require"httpc".create{persistent=false}
+if not h or not h:request{
+   url = "https://api.github.com/user/repos", method = "GET", trusted = true,
+   query = {visibility="public", per_page="20"},
+   header = {Authorization="Bearer "..token, ["User-Agent"]="BAS-OAuth-example"}
+} or h:status() ~= 200 then
+   response:senderror(502)
+   return
+end
+-- The full example bounds and decodes the response before displaying it.
+```
+
+## Send your first email with Gmail
+
+Use the <a href="https://github.com/RealTimeLogic/LSP-Examples/tree/master/oauth/mail" target="_blank" rel="external">mail application</a> for the rest of this tutorial. It lets you send a fixed test message to an address you control. The Gmail version uses Google's HTTPS API. The <a href="https://developers.google.com/workspace/gmail/api/auth/scopes" target="_blank" rel="external">gmail.send scope</a> permits sending without reading the inbox. <a href="https://developers.google.com/workspace/gmail/imap/xoauth2-protocol" target="_blank" rel="external">Gmail SMTP</a> requires much broader access. Use the [Microsoft example](#microsoft) to learn SMTP.
+
+### Get the settings from Google
+
+You need a Google account that can create a project and a Gmail mailbox. For this exercise, use a test mailbox as both sender and recipient. The client ID and secret come from the Google Cloud project. You never enter a Gmail password in Mako.
+
+1.  Open the <a href="https://console.cloud.google.com/projectcreate" target="_blank" rel="external">Google Cloud console</a>. Create a project, for example *BAS mail test*. Select that project in the top bar before continuing.
+2.  Open <a href="https://console.cloud.google.com/apis/library/gmail.googleapis.com" target="_blank" rel="external">APIs &amp; Services &gt; Library &gt; Gmail API</a>. Select **Enable**. If you see **Manage**, the API is already enabled.
+3.  Under <a href="https://console.cloud.google.com/auth/overview" rel="external" target="_blank">Google Auth Platform</a>, select **Get started** if prompted. Supply the app name, support email and contact address. For a personal Gmail account choose **External** as the audience. Complete the setup and check the app details under **Branding**.
+4.  Under **Audience**, keep the app in **Testing**. Under **Test users**, add and save the exact Google account that will send the message.
+5.  Under **Data Access**, choose **Add or remove scopes**. Find the Gmail API permission `https://www.googleapis.com/auth/gmail.send`. Select it, update and save. Google classifies this permission as sensitive. Review the <a href="https://developers.google.com/workspace/guides/configure-oauth-consent" target="_blank" rel="external">consent and verification requirements</a> before offering the app publicly.
+6.  Under **Clients**, select **Create client** and choose **Web application**. Give it a name. Under **Authorized redirect URIs**, add `http://localhost:8080/index.lsp` exactly. This field takes the whole callback URL. Leave JavaScript origins empty for this server example.
+7.  Create the client. Copy the **Client ID** and **Client secret** while they are displayed, or save the client JSON privately. In a downloaded Web client file, look under `web` for `client_id` and `client_secret`. Keep the file out of your application tree. See <a href="https://developers.google.com/workspace/guides/create-credentials" target="_blank" rel="external">Google's credential instructions</a>.
+
+The client ID identifies your application. The secret lets Mako prove it owns the registration. Mako obtains the user's tokens during authorization. You do not copy tokens into a configuration file.
+
+### Configure and run the mail example
+
+Put this in `oauth/mako.conf`. Use only one mail provider at a time. Replace the client settings and both addresses. If you change the port, also update the registered redirect URI and the URL you open.
+
+``` brush:lua
+-- Keep the test server local and address the first message to yourself.
+host = "127.0.0.1"
+port = 8080
+sslport = 0
+gmail = {
+   client_id = "your-web-client-id",
+   client_secret = "your-web-client-secret",
+   redirect_uri = "http://localhost:8080/index.lsp",
+   sender = "you@example.com",
+   recipient = "you@example.com"
+}
+```
+
+Start the application from the repository root.
+
+    cd oauth
+    mako -l::mail
+
+1.  Open <a href="http://localhost:8080/index.lsp" rel="external" target="_blank">the mail page</a>. Check that it shows **Gmail API** and the expected addresses.
+2.  Choose **Authorize sender**. Sign in to Google as the configured sender, check the project name and requested permission, and approve it. This step sends no mail.
+3.  Choose **Send test message** once. Check the recipient's mailbox for **BAS Gmail test** and the attachment `example.txt`. An acceptance response confirms submission. Check delivery before repeating an uncertain submission.
+
+Optional fields `gmail.cc` and `gmail.bcc` each accept one address. Use mailboxes you control and inspect the copies received by the To and Cc recipients. The blind address should be absent from those copies.
+
+The example submits mail through the Google account that granted access. The configured sender supplies the From address. The send-only permission does not independently verify which account the operator chose. Confirm the sending account before saving permission for unattended use.
+
+### How the Lua code sends mail
+
+The <a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/oauth/mail/.preload" target="_blank" rel="external">mail startup code</a> supplies Google's endpoints and asks for offline access. To try a simple alarm message, make a copy of the mail application and replace its `.preload` with the code below. Keep the example's <a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/oauth/mail/index.lsp" target="_blank" rel="external">request handler</a> and Gmail helper. This version uses one recipient and a browser session. Use the original application for attachments, copies and persistence.
+
+``` brush:lua
+-- Inside the mail application, use the supplied Gmail helper.
+local cfg = assert(require"loadconf".gmail)
+local function mailbox(address)
+   assert(#address <= 254 and address:match("^[%w._+%-]+@[%w.-]+$"))
+   return address
+end
+app.sender, app.recipient = mailbox(cfg.sender), mailbox(cfg.recipient)
+app.service, app.callback = "Gmail API", cfg.redirect_uri
+require"socket.mail"
+local submit = io:dofile".lua/gmail.lua"
+app.client = require"oauth2".create{
+   issuer = "https://accounts.google.com",
+   authorization_endpoint = "https://accounts.google.com/o/oauth2/v2/auth",
+   token_endpoint = "https://oauth2.googleapis.com/token",
+   scope = "https://www.googleapis.com/auth/gmail.send",
+   access_type = "offline",
+   client_id = cfg.client_id, client_secret = cfg.client_secret,
+   redirect_uri = cfg.redirect_uri
+}
+
+-- Call on a worker only after permission and the send request are checked.
+function app.send(grant)
+   return submit(grant, {
+      from = app.sender, to = app.recipient,
+      subject = "Freezer alarm", txtbody = "Temperature above limit"
+   })
+end
+
+function onunload()
+   app.client:close()
+end
+```
+
+The <a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/oauth/mail/.lua/gmail.lua" target="_blank" rel="external">example's Gmail helper</a> builds a MIME message with [socket.mailmessage](lua/auxlua.html#mailmessage), obtains a current token with `grant:accessToken()` and submits the message using <a href="https://developers.google.com/workspace/gmail/api/guides/uploads" rel="external" target="_blank">a media upload</a>. It limits the message to 64 KiB and 128 chunks. These are example limits. The helper belongs to the example. Copy it with your application if you use it.
+
+## Send mail through Microsoft SMTP
+
+The same application also supports the Simple Mail Transfer Protocol (SMTP). It uses the XOAUTH2 authentication mechanism with a delegated token. Choose the account type before registering the application.
+
+| Mailbox | Registration and server |
+|----|----|
+| Microsoft 365 work or school | Choose a single tenant. Set `tenant` to its Directory (tenant) ID. The example selects `smtp.office365.com`. You need a licensed Exchange Online mailbox that permits <a href="https://learn.microsoft.com/en-us/exchange/clients-and-mobile-in-exchange-online/authenticated-client-smtp-submission" rel="external" target="_blank">authenticated SMTP submission</a>. |
+| Outlook.com or Hotmail | Choose a registration that allows <a href="https://learn.microsoft.com/en-us/entra/identity-platform/v2-supported-account-types" rel="external" target="_blank">personal Microsoft accounts</a>. Set `tenant` to `consumers`. The example selects `smtp-mail.outlook.com`. |
+
+1.  In <a href="https://entra.microsoft.com/" target="_blank" rel="external">Microsoft Entra</a>, open **App registrations \> New registration**. Select the account type above. Add the **Web** redirect URI `http://localhost:8080/index.lsp`. Register the application and copy the Application (client) ID and, for work accounts, Directory (tenant) ID.
+2.  Under **Certificates & secrets**, create a client secret. Copy its **Value** while visible. Record its expiry so you can replace it in time.
+3.  Under **API permissions \> Add a permission \> Microsoft Graph \> Delegated permissions**, look for <a href="https://learn.microsoft.com/en-us/graph/permissions-reference#smtpsend" target="_blank" rel="external">SMTP.Send</a>. Include `offline_access` for renewal. The example requests the Outlook service scope `https://outlook.office.com/SMTP.Send`. Follow the mailbox owner's consent policy. See <a href="https://learn.microsoft.com/en-us/exchange/client-developer/legacy-protocols/how-to-authenticate-an-imap-pop-smtp-application-by-using-oauth" target="_blank" rel="external">Microsoft's SMTP OAuth instructions</a>.
+
+Keep the local host and port settings from the [mail configuration](#gmail-run). Replace the entire `gmail` table with the following.
+
+``` brush:lua
+-- Use the directory GUID instead of "consumers" for a work account.
+microsoft365 = {
+   tenant = "consumers",
+   client_id = "your-application-id",
+   client_secret = "your-secret-value",
+   redirect_uri = "http://localhost:8080/index.lsp",
+   sender = "you@example.com", recipient = "you@example.com"
+}
+```
+
+Restart `mako -l::mail` in `oauth`. Open <a href="http://localhost:8080/index.lsp" target="_blank" rel="external">the mail page</a>, authorize the sender and send one test. Look for **BAS SMTP test**. The example selects the service by `tenant`, independently of the sender's email suffix. See the <a href="https://github.com/RealTimeLogic/LSP-Examples/tree/master/oauth#configure-and-run-the-microsoft-example" rel="external" target="_blank">example configuration</a> for the optional TLS client setting.
+
+Here is the sending function you can reuse with a Microsoft grant. The SMTP client requests the token only after upgrading the connection with STARTTLS, verifying the server and checking its XOAUTH2 support.
+
+``` brush:lua
+-- The caller supplies the grant for this specific mailbox.
+require"socket.mail"
+local function sendAlarm(grant, cfg)
+   local personal = cfg.tenant == "consumers"
+   local mail = socket.mail{
+      server = personal and "smtp-mail.outlook.com" or "smtp.office365.com",
+      port = 587, starttls = true, user = cfg.sender,
+      xoauth2 = function() return grant:accessToken() end
+   }
+   return mail:send{from=cfg.sender, to=cfg.recipient,
+      subject="Freezer alarm", body="Temperature above limit"}
+end
+```
+
+Omit the password. Call this function on a BAS worker and check its return values. See [SMTP XOAUTH2](lua/auxlua.html#smtp_xoauth2) for error handling.
+
+## Let the controller send an alarm after a restart
+
+By default each browser session owns a separate grant. An unattended controller needs a grant that survives the operator closing the browser and the device losing power. Try the mail example's optional persistence mode with a dedicated Mako home directory and a single running instance. The directory must be private, writable and outside the web root. Use the same device key and home on every restart.
+
+1.  Stop Mako. Add the following settings to your private `oauth/mako.conf`. Replace the password with a unique random value of 16 to 98 printable ASCII characters. This is a local operator password. Keep it separate from all provider credentials.
+
+``` brush:lua
+-- Configure exactly one local operator. Replace the short placeholder.
+users = {operator="replace-me"}
+gmail.persist = true
+-- For Microsoft, use microsoft365.persist = true instead of gmail.persist.
+```
+
+2.  Restart the mail application. Sign in locally as `operator`. Choose **Authorize sender** and grant access. Look for **Sender saved**. Send a test message.
+3.  Stop and restart Mako. Reload the page. The saved sender should still be available. The first send obtains a new access token. Restarting and viewing the page never send a message.
+4.  Choose **Disconnect** and restart again. The page should offer **Authorize sender**. To withdraw consent at the provider, also remove the application's access there.
+
+<figure>
+<a href="img/oauth-renewal.svg" target="_blank"><img src="img/oauth-renewal.svg" width="734" alt="On first use after restart, BAS marks the saved grant as refreshing, obtains new tokens and commits the ready record before sending." /></a>
+<figcaption>The next send triggers renewal. A saved grant does no background polling.</figcaption>
+</figure>
+
+The example's <a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/oauth/mail/.lua/grantstore.lua" rel="external" target="_blank">grant store</a> uses `ba.tpm.uniquekey` to protect the saved record. The host controls storage and operator access. For your own device, decide which administrator can replace the sender and how to protect against restoring an old copy of the record. See [implementing a protected store](lua/oauth2.html#storage).
+
+## When something goes wrong
+
+The provider rejects the redirect URI  
+Compare scheme, host, port, path and trailing slash. The mail application uses `/index.lsp`. Xedge uses `/rtl/login/`. Open the same host in the same browser session throughout the exchange.
+
+The first sign-in returns `starting`  
+Allow time for discovery. If it persists, check the issuer, trusted origins, clock, DNS and certificate trust. Check the provider's [OIDC capabilities](lua/oauth2.html#discovery).
+
+Gmail works until a restart or stops after a week  
+Google may omit the refresh token on repeat authorizations. If necessary, revoke the test application's access in your Google account and grant fresh consent. An external Google app in Testing that requests Gmail access receives a refresh token that <a href="https://developers.google.com/identity/protocols/oauth2#expiration" rel="external" target="_blank">expires after seven days</a>. Plan for Google's publishing requirements before deploying.
+
+Microsoft sign-in works but SMTP fails  
+Check the mailbox, selected tenant, delegated SMTP permission and mailbox policy. An Entra login alone does not supply a mailbox. Keep organization-wide security policy intact.
+
+Delivery is uncertain  
+Check the mailbox before sending again. A transport failure can happen after the provider accepts the message. Token renewal and message retries are separate decisions.
+
+Continue with the [client error codes](lua/oauth2.html#errors) and the <a href="https://github.com/RealTimeLogic/LSP-Examples/tree/master/oauth" rel="external" target="_blank">complete applications</a>.
+
+
+---
+
 # Source: doc/en/SMQ-Security.html
 
 # SMQ Authentication and Authorization
@@ -3586,29 +3989,49 @@ You can create multiple local users. To add a new user, input the desired userna
 
 > **Keep a recovery account while configuring SSO.**
 >
-> Create and test a local user before enabling Single Sign-On. This account lets you return to the Authentication Settings if the external identity configuration fails. After SSO has been tested from a separate browser session and you have a recovery plan, you can remove the local user.
+> Create a local user and sign in before configuring single sign-on. Keep this account for recovery if the provider is unavailable. You will need local administrator credentials to replace a rejected Microsoft client secret from the login page.
 
 #### Single Sign-On (SSO)
 
-SSO is a user authentication process that enables users to access multiple applications with just one set of login credentials.
+If your factory runs [Keycloak](#sso-keycloak) on site, an administrator can use the same account for Xedge and other plant applications. Xedge also supports [Microsoft Entra ID](#sso-entra) and [Google Sign-In](#sso-google). You configure single sign-on in the browser, even when Xedge is built into the device firmware.
 
-> If you are new to SSO, be sure to check out the <a href="https://www.linkedin.com/pulse/benefits-active-directory-single-sign-on-embedded" target="_blank" rel="external">Single Sign-On tutorial</a>. It provides an introduction to using SSO with Xedge.
+> New to single sign-on? Start with [how a server verifies an identity](OAuth2.html#login). The screenshots use sample registrations on localhost. Copy the callback shown by your own Xedge instance.
 
-Xedge supports Microsoft Entra ID Single-Sign-On (SSO), a feature that simplifies user access to multiple applications using a single set of credentials. To set up users, they must be part of the organization's Entra ID tenant, with appropriate roles and permissions assigned to access the desired applications. Configuring SSO involves registering the applications, defining user access, and managing authentication settings in the Entra ID portal.
-
-Entra ID offers a free tier with basic features that can support smaller-scale use, such as for personal or family purposes. To get started, you need to sign up for a free Microsoft Azure account and create an Entra ID tenant. Then, you can invite your friends as users in your tenant and configure access to applications using Entra ID and SSO.
+Open **Authentication** and select **Microsoft Entra ID** or **OpenID Connect**. Xedge uses one provider at a time. When running Xedge on Mako, use a matching `mako.zip` that supplies `oauth2`, `oauth2/oidc` and `oauth2/entra`.
 
 **Choose the device URL before configuring SSO.** Use `localhost` for local testing. For a physical device, do not use its IP address as the normal SSO address. Configure [automatic certificate management](#cert), assign the device a domain name, and access Xedge through that trusted HTTPS URL.
 
-Xedge derives and stores the Entra redirect URI from the URL used when you save the SSO settings. The scheme, host name, port, and path must match the redirect URI registered in Entra. For example, if you save the settings while using `https://device.example.com/rtl/`, register `https://device.example.com/rtl/login/`. If you later change from `localhost` to a device domain name, register the new redirect URI and save the Xedge SSO settings again while connected through the new URL.
+Xedge builds the callback URL from the address in your browser. For example, if you open `https://device.example.com:8443/rtl/`, register `https://device.example.com:8443/rtl/login/`. Only `localhost` permits HTTP. If you see an HTTPS suggestion, reopen Xedge on its HTTPS port before copying the callback. Keep the trailing slash. If you change the device URL, register the new callback and repeat the test from the new URL.
 
-After signing up for Entra ID, create the required SSO settings as follows:
+##### Linking an OpenID Connect identity
+
+Choose a provider that supports discovery, the authorization code flow with S256 Proof Key for Code Exchange (PKCE), `client_secret_post` and RS256 identity tokens. Xedge needs a reliable clock and a trusted HTTPS connection to the provider.
+
+1.  Select **OpenID Connect**. Enter the exact issuer URL, client ID and client secret. You can choose the name shown on the sign-in button.
+2.  Leave **Additional trusted origins** blank if the endpoints use the issuer's origin. If discovery lists other origins, enter a comma-separated list such as `https://accounts.example.org, https://keys.example.org`. Only add origins you trust to receive the client secret.
+3.  Enter an existing local administrator name. Choose **Test sign-in** and sign in as the person who should have administrator access.
+4.  Check the issuer, subject and local account shown in Xedge. Choose **Confirm and save** only if all three match the intended administrator. Xedge links one exact issuer and subject pair. Email and display name play no part in the decision.
+
+The test expires after ten minutes. Closing the popup before completing sign-in cancels the test. A failed test or save leaves the active provider unchanged. When editing the same registration, leave the secret blank to retain it. Test the saved login in a separate browser session. To remove a linked local user, first disable SSO or link another administrator.
+
+##### Configuring Microsoft Entra ID
+
+If a provider cannot negotiate the [default key exchange policy](lua/auxlua.html#sharkssl_pqc), Xedge on Mako can use a separate TLS client for sign-in. This optional `mako.conf` example uses the Mako CA bundle and the native key exchange defaults. It leaves certificate and hostname checks enabled and other clients unchanged.
+
+``` brush:lua
+xedge={ssoShark=function(ba)
+   local f <close> = ba.openio"vm":open".certificate/cacert.shark"
+   return ba.create.sharkssl(f:read"*a",{pqc="auto"})
+end}
+```
+
+Xedge grants administrator access to users who can sign in to the registered tenant application. Restrict application access in Entra to the intended administrators. Existing tenant registrations automatically select this provider.
 
 1.  Open the <a href="https://portal.azure.com/" target="_blank" rel="nofollow external">Azure portal</a> and click on the **Microsoft Entra ID** icon.
 2.  In the left pane, click on **App registrations**.
 3.  At the top of the page, click on **+ New registration**.
 4.  Enter a suitable name for your application.
-5.  In most cases, the account type should be set to **Single tenant**.
+5.  Choose **Accounts in this organizational directory only** (single tenant). Use a dedicated registration for the Xedge administrators.
 6.  Click on **Select a platform** and choose **Web**. Do not register the Xedge callback under **Single-page application**.
 7.  Enter the exact Xedge redirect URI. The path must end with `/rtl/login/`. Use `http://localhost/rtl/login/` for a local test or a trusted HTTPS URL such as `https://device.example.com/rtl/login/` for a device.
 8.  Click on **Register** at the bottom of the page.
@@ -3619,27 +4042,63 @@ After signing up for Entra ID, create the required SSO settings as follows:
 13. Choose a suitable expiration date for the secret.
 14. Click on **Add** at the bottom of the page.
 15. Finally, copy the **client secret Value** immediately, as you will not be able to see this value again.
-16. Open Xedge through the same URL used in the registered redirect URI. Enter the **Directory (tenant) ID**, **Application (client) ID**, **client secret Value**, and secret expiration date in the Authentication Settings, then click **Save**.
-17. Test SSO in a separate browser session before removing the local recovery user.
+16. Open Xedge at the registered origin and select **Microsoft Entra ID**. Enter the tenant ID, client ID, secret value and expiration date.
+17. Choose **Test sign-in**, complete the Microsoft sign-in and check the tenant. Select **Confirm and save**. Test SSO in a separate browser session.
+
+<figure style="margin:1em 0">
+<img src="img/xedge-sso-entra.png" style="max-width:100%;height:auto" width="472" alt="Entra settings with the callback, tenant ID, client ID, masked secret, expiry and Test sign-in button." />
+<figcaption>Use the secret value and its expiration date from the same registration.</figcaption>
+</figure>
+
+##### Google Sign-In
+
+Use a separate Google Web client for Xedge. Sign-in requires the `openid` scope. It needs no Gmail permission. Follow the <a href="https://developers.google.com/identity/openid-connect/openid-connect" target="_blank" rel="external">Google OpenID Connect instructions</a> to configure your application's audience and create a Web application client. For an external app in Testing, add the intended administrator as a test user.
+
+1.  In Google Auth Platform, open **Clients**. Set the Web client's authorized redirect URI to the Xedge callback, for example `http://localhost:8080/rtl/login/`.
+2.  In Xedge, select **OpenID Connect**. Set **Issuer URL** to `https://accounts.google.com` and **Sign-in button name** to `Google`.
+3.  Check Google's <a href="https://accounts.google.com/.well-known/openid-configuration" rel="external" target="_blank">discovery document</a>. The token and signing key URLs use different origins. For the endpoints shown here, enter `https://oauth2.googleapis.com, https://www.googleapis.com` in **Additional trusted origins**. Enter origins only, without paths.
+4.  Enter your existing Xedge administrator name, the Web client ID and its secret. Choose **Test sign-in**. Use the intended Google account and [verify the link](#sso-oidc) before saving. Only the approved issuer and subject can sign in through this link.
+
+<figure style="margin:1em 0">
+<img src="img/xedge-sso-google.png" style="max-width:100%;height:auto" width="472" alt="Google Sign-In in the OpenID Connect settings with Google&#39;s two additional origins and local administrator operator." />
+<figcaption>The issuer is already trusted. Enter the additional origins from the provider's metadata.</figcaption>
+</figure>
+
+##### Keycloak
+
+Each Keycloak realm has its own issuer. In this example the realm is `factory` and the server is `id.example.org`. Replace both with your own values. Xedge and the administrator's browser must be able to reach the provider and trust its HTTPS certificate.
+
+1.  In the <a href="https://www.keycloak.org/docs/latest/server_admin/" target="_blank" rel="external">Keycloak Admin Console</a>, select the realm and choose **Clients \> Create client**. Choose **OpenID Connect** and enter a client ID such as `xedge`.
+2.  Enable **Client authentication** and **Standard flow**. Use a client secret and RS256 for ID token signatures. If enforcing PKCE, choose **S256**. Add the exact Xedge callback to **Valid redirect URIs** and save. Copy the secret from **Credentials**.
+3.  Open the realm's <a href="https://www.keycloak.org/securing-apps/oidc-layers" target="_blank" rel="external">OpenID configuration</a>, for example `https://id.example.org/realms/factory/.well-known/openid-configuration`. Copy the `issuer` value, including any deployment prefix. In this example it is `https://id.example.org/realms/factory`.
+4.  Select **OpenID Connect** in Xedge. Supply the issuer, a sign-in button name, the local administrator, client ID and secret. If the authorization, token and signing key URLs all use the issuer's origin, leave **Additional trusted origins** blank.
+5.  Choose **Test sign-in** and sign in to the realm. Confirm the issuer, subject and local administrator before saving. Verify access in a separate browser session.
+
+<figure style="margin:1em 0">
+<img src="img/xedge-sso-keycloak.png" style="max-width:100%;height:auto" width="472" alt="Xedge asks whether to link subject member-42 in the factory realm to local administrator operator." />
+<figcaption>Review the identity returned by the provider. The link takes effect when you choose Confirm and save.</figcaption>
+</figure>
 
 ##### Replacing an invalid or expired client secret
 
-A client secret can be set to a maximum of two years. If Microsoft Entra reports that the configured secret is invalid or expired, Xedge presents a recovery form during login. An administrator who can manage the Entra app registration must create a new secret and enter its **Value**, not its Secret ID, together with its expiration date. Xedge tests the replacement by completing a Microsoft sign-in and saves it only after that sign-in succeeds.
+If Microsoft rejects the configured secret, the recovery form asks for a local Xedge administrator name and password. Have the app-registration owner create a new secret. Enter its **Value** and expiration date. Xedge saves the replacement after a successful Microsoft sign-in. Check the Xedge log for a storage error before restarting.
 
 ##### Disabling SSO
 
-Open the Authentication Settings, clear the Tenant ID, Client ID, and Client Secret fields together, then click **Save**. Clearing only some of these fields is treated as incomplete configuration.
+Keep at least one working local administrator account. Open **Authentication**, select **Disable single sign-on** and confirm the change. To end only the current Xedge session, select **Sign out**. Your browser may still be signed in to the provider.
 
 ##### SSO troubleshooting
 
-| Message or symptom                                                                        | Cause and corrective action                                                                                                                                                               |
-|-------------------------------------------------------------------------------------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+If a generic provider stays at **Connecting**, check its [discovery and signing key responses](lua/oauth2.html#discovery). Both must be available to Xedge over trusted HTTPS and allow caching. A provider or proxy that returns `Cache-Control: no-store` or `no-cache` on either endpoint is incompatible with this client.
+
+| Message or symptom | Cause and corrective action |
+|----|----|
 | The login window returns to `localhost`, or reports that no login transaction was started | The SSO settings were saved from a different Xedge origin. Open Xedge through the intended HTTPS domain, register that exact `/rtl/login/` URI in Entra, and save the SSO settings again. |
-| `AADSTS50011`                                                                             | The redirect URI sent by Xedge does not match a URI registered for the Entra application. Check the scheme, host name, port, path, and trailing slash.                                    |
-| `AADSTS700025`                                                                            | The redirect URI is registered under the wrong platform. Register the Xedge callback under **Web**, not **Single-page application**.                                                      |
-| `AADSTS7000215`                                                                           | Microsoft Entra rejected the client secret. Enter the secret **Value**, not the Secret ID.                                                                                                |
-| `AADSTS7000222`                                                                           | The client secret has expired. Create a replacement in Entra and use the Xedge recovery form.                                                                                             |
-| Xedge says that SSO requires HTTPS                                                        | Use `http://localhost` only for local testing. For a device, configure [automatic certificate management](#cert) and open Xedge through its HTTPS domain name.                            |
+| `AADSTS50011` | The redirect URI sent by Xedge does not match a URI registered for the Entra application. Check the scheme, host name, port, path, and trailing slash. |
+| `AADSTS700025` | The redirect URI is registered under the wrong platform. Register the Xedge callback under **Web**, not **Single-page application**. |
+| `AADSTS7000215` | Microsoft Entra rejected the client secret. Enter the secret **Value**, not the Secret ID. |
+| `AADSTS7000222` | The client secret has expired. Create a replacement in Entra and use the Xedge recovery form. |
+| Xedge says that SSO requires HTTPS | Use `http://localhost` only for local testing. For a device, configure [automatic certificate management](#cert) and open Xedge through its HTTPS domain name. |
 
 See the <a href="https://learn.microsoft.com/en-us/entra/identity-platform/reference-error-codes" target="_blank" rel="external">Microsoft Entra authentication error reference</a> for other error codes.
 
@@ -3928,6 +4387,8 @@ If you want to prevent your customers from writing their own custom Lua applicat
 # Source: doc/en/authentication.html
 
 # Authentication
+
+To sign users in with an external identity provider, follow [OAuth 2.0 and OpenID Connect with Lua](OAuth2.html#login). The tutorial shows where to verify the user, apply local access rules and create a BAS session. For the device IDE, see [Xedge single sign-on](Xedge.html#sso).
 
 Authentication verifies a client's identity. Authorization determines what an authenticated client may access or change. The Barracuda App Server (BAS) connects both controls to the **[Virtual File System (VFS)](VirtualFileSystem.html)**, so one policy can protect a directory, its resources, and its child directories.
 
@@ -4840,6 +5301,10 @@ Invalid objects, configuration errors and exceptions from the socket upgrade can
 
 - `mailt.shark`: SharkSSL client configuration to use for TLS.
 - `mailt.starttls` (`true`/`false`): If true, require STARTTLS during the SMTP handshake.
+- `mailt.xoauth2` selects [XOAUTH2](auxlua.html#smtp_xoauth2). Supply a bearer token string or a function returning one, set `mailt.user` and omit `mailt.password`.
+- `mailt.peername` specifies the required SMTP hostname for XOAUTH2 when `mailt.server` is an established socket.
+
+The send, help and extensions functions use the same TLS and authentication checks. A low-level caller can use `smtp.open(server,port,create,peername)` and `smtp:auth(user,nil,ext,xoauth2)`. The client checks the socket and the XOAUTH2 advertisement in its own final EHLO response. The supplied ext string cannot enable XOAUTH2. A long response is sent after an empty 334 challenge. A provider error challenge receives an empty response and authentication stops. During XOAUTH2 authentication, even oversized or malformed authentication replies produce a generic failure.
 
 Behavior:
 
@@ -11956,7 +12421,7 @@ Checks the token's signature and returns its decoded header and payload. The app
 
 - **string jwt** - Compact JWT containing Base64Url-encoded header, payload and signature separated by periods.
 - **string or table secret** - HMAC secret, PEM RSA/ECC public key or certificate, or a table containing binary public components n/e (RSA) or x/y (ECC). See [ba.crypto.keyparams()](#ba_crypto_keyparams). In kid mode, supply a table mapping key identifiers to these keys.
-- **boolean (optional) kid** - Set true to select secret\[header.kid\]. Otherwise secret is used directly. See the <a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/fs-sso/www/.lua/ms-sso.lua" rel="external" target="_blank">ms-sso.lua example</a>.
+- **boolean (optional) kid** - Set true to select secret\[header.kid\]. Otherwise secret is used directly. For an example of key selection, see the <a href="https://github.com/RealTimeLogic/BAS-Resources/blob/main/src/core/.lua/oauth2/oidc.lua" rel="external" target="_blank">OpenID Connect client</a>.
 
 **Return values**
 
@@ -13366,6 +13831,7 @@ The BAS SMTP library is based on the <a href="https://lunarmodules.github.io/lua
 
 - Support for TLS using SharkSSL
 - Support for STARTTLS
+- [XOAUTH2 authentication](#smtp_xoauth2) with a caller-supplied access token
 - Operation with blocking sockets or cosockets
 - Integration with the Barracuda socket layer, targeting embedded and appliance-style deployments
 
@@ -13407,7 +13873,8 @@ The simplified SMTP client library, called `mail`, makes it easy to send text an
 
 Notice that require is used slightly differently in the example below when loading the SMTP library and the LuaSocket compatibility layer. In standard Lua usage, require loads a module and returns it. However, in this case, the module initializes itself and registers socket.mail in the global namespace instead of returning a module table. Thus, calling require has the side effect of creating the global socket.mail function rather than returning a value that must be assigned. This behavior is intentional and aligns with the [LuaSocket compatibility API](LuaSocket.html) included with BAS.
 
-```
+``` brush:
+
 require "socket.mail" -- Load mail lib (create the global 'socket.mail')
 
 local mail=socket.mail{server="smtp.example.com", shark=ba.sharkclient()} -- Create a mail object
@@ -13426,22 +13893,20 @@ local ok,err=mail:send{
 
 #### Simplified SMTP Client Library API
 
-<div class="artquote" style="font-size:.8em">
-
-<span style="font-weight:bold;">See also:</span>
+See also:
 
 - [Mako Server's log module](../Mako.html#log_sendmail)
 - [Xedge's SMTP Settings](../Xedge.html#smtp)
 
-</div>
-
-socket.mail{  
-server = string,  
-\[port = number,\]  
-\[user = string,\]  
-\[password = string,\]  
-\[shark=SharkSSL object,\]  
-\[starttls=true\]  
+socket.mail{\
+server = string,\
+\[port = number,\]\
+\[user = string,\]\
+\[password = string,\]\
+\[xoauth2 = string or function,\]\
+\[peername = string,\]\
+\[shark=SharkSSL object,\]\
+\[starttls=true\]\
 }  
 Creates a simplified SMTP client object without opening a connection.
 
@@ -13449,7 +13914,9 @@ Creates a simplified SMTP client object without opening a connection.
 
 - **string\|socket object server** - Required server name or established connection. See [Sending E-Mails Via a Proxy](#emailviaproxy) for the socket form.
 - **integer\|nil port** - Optional server port, used when connecting by name. Defaults to 465 when shark is supplied without starttls, otherwise 25.
-- **string\|nil user, string\|nil password** - Optional SMTP authentication credentials.
+- **string\|nil user, string\|nil password** - Supply both for password authentication. XOAUTH2 requires user and forbids password.
+- **string\|function\|nil xoauth2** - Access token or a function called without arguments to obtain one. See [XOAUTH2 authentication](#smtp_xoauth2).
+- **string\|nil peername** - Original SMTP hostname required for XOAUTH2 when server is an established socket. For a server name, the client always checks that name.
 - **SharkSSL object\|nil shark** - Optional [TLS configuration](#ba_create_sharkssl). Supplying it without starttls enables TLS immediately. With starttls=true, it configures the later upgrade; if omitted, that upgrade uses ba.sharkclient().
 - **boolean\|nil starttls** - True requires a STARTTLS upgrade before authentication or message submission. If the server does not advertise STARTTLS, send closes the connection and returns nil, "STARTTLS not supported". A rejected command or failed upgrade also closes and returns nil, error. Omitted or false does not request STARTTLS.
 
@@ -13461,21 +13928,44 @@ Creates a simplified SMTP client object without opening a connection.
 
 Throws for an invalid settings object or a missing server field. Settings used for connection and submission are checked when send runs.
 
-<!-- -->
+#### socket.mailmessage(message\[,includeBcc\])
 
-mail:send{  
-subject=string,  
-from=string,  
-to=string\|table,  
-\[replyto=string,\]  
-\[cc=string\|table,\]  
-\[bcc=string\|table,\]  
-\[txtbody=string\|fp,\]  
-\[htmlbody=string\|fp,\]  
-\[htmlimg=table,\]  
-\[attach=table,\]  
-\[encoding="QUOTED" \| "B64" \| "8BIT" \| "NONE"\]  
-\[charset=string\]  
+After loading `socket.mail`, use this function to build MIME for an HTTP mail service. Supply the same message fields as [mail:send](#mail_send). The first result is a source function. Call it repeatedly for successive strings until it returns nil. Check for a second error result on each call. SMTP dot escaping and the SMTP terminator are absent. The second constructor result is a boolean used for 8BITMIME.
+
+Bcc is omitted by default. Pass true only for a trusted submission API that requires Bcc to route the message and removes it from delivered copies. Protect that stream from disclosure. The same argument checks, file source limitations and cleanup responsibilities as mail:send apply.
+
+#### XOAUTH2 authentication
+
+For a working example, see [Microsoft SMTP with a Lua grant](../OAuth2.html#microsoft). The [Gmail example](../OAuth2.html#gmail) uses an HTTPS API. See [OAuth grants](oauth2.html#grants) for token renewal and storage.
+
+Use a grant authorized to send from the chosen mailbox. The client calls the supplier only after [socket:trusted](#socket_trusted) verifies the SMTP server and the final EHLO reply advertises XOAUTH2. With STARTTLS the client repeats EHLO over TLS. With implicit TLS, supply shark and omit starttls.
+
+``` brush:lua
+require "socket.mail"
+local mail=socket.mail{
+   server="smtp.office365.com",port=587,starttls=true,user=sender,
+   xoauth2=function() return grant:accessToken() end
+}
+local ok,err=mail:send{from=sender,to=recipient,subject="Test",body="Hello"}
+```
+
+The supplier returns an access token or nil and an error code. Pass the token without the Bearer prefix. The limit is 16384 bytes. Supply a nonempty user of at most 512 bytes without whitespace or control characters. Keep refresh tokens in the grant. Run the example on a worker because renewal can make a separate HTTPS request.
+
+A missing or invalid token or a supplier exception returns nil, "XOAUTH2 token unavailable". Rejected credentials return nil, "XOAUTH2 authentication failed". The client closes the connection and suppresses authentication diagnostics. It never retries a message or switches authentication methods.
+
+mail:send{\
+subject=string,\
+from=string,\
+to=string\|table,\
+\[replyto=string,\]\
+\[cc=string\|table,\]\
+\[bcc=string\|table,\]\
+\[txtbody=string\|fp,\]\
+\[htmlbody=string\|fp,\]\
+\[htmlimg=table,\]\
+\[attach=table,\]\
+\[encoding="QUOTED" \| "B64" \| "8BIT" \| "NONE"\]\
+\[charset=string\]\
 }  
 Sends a message using blocking sockets in a worker thread or asynchronous socket operations in a cosocket. In a cosocket, the call can suspend and resumes with the return values described below. See [Execution Context](#smtp_threading).
 
@@ -13513,7 +14003,7 @@ Missing required fields and invalid message data can throw during message assemb
 
 File sources are read from their current position and closed when reading ends. If sending stops before a source finishes, the caller is responsible for closing that file. The underlying ltn12 file source discards returned read and close errors, so a read failure can appear to be normal end-of-file. See the File Sources section in [LuaSocket compatibility](LuaSocket.html) for this limitation.
 
-**Email addresses:**  
+**Email addresses:**\
 Email addresses can be any of the following:
 
 - name \<address\>, Example: "Alice Pleasance Liddell" \<alice@example.com\>
@@ -14064,6 +14554,8 @@ Create a SharkSSL object. Parameter `certstore` (the CA list) is an object creat
 - **integer (optional) op.insize** - Initial input buffer size, 8192 through 32768 bytes; default 8192. The native library may increase it when input-buffer expansion is enabled.
 - **integer (optional) op.outsize** - Output buffer size, 8192 through 32768 bytes; default 8192.
 - **integer (optional) op.cachesize** - Session cache entry count, 0 through 65535. Zero disables caching. Defaults to 8 for clients and the C-configured maximum web-server connection count for servers.
+- **string (optional) op.pqc** - Selects the [key exchange policy](#sharkssl_pqc) for every connection made with this object, including resumed connections.
+- **string (optional) op.group** - First hybrid group advertised by a client. Specify a compiled group such as `X25519MLKEM768`, `SecP256r1MLKEM768`, `SecP384r1MLKEM1024` or the optional `SecP256r1MLKEM512`. Names are case-sensitive. The server can select a different allowed group.
 
 Omitted or nil size fields use their defaults. Size checks occur before conversion to native 16-bit values. The buffer range is a conservative Lua API policy, not a native SharkSSL limit or a guarantee that every handshake configuration fits.
 
@@ -14075,6 +14567,23 @@ Omitted or nil size fields use their defaults. Size checks occur before conversi
 **Throws**
 
 Throws for an invalid CA-store argument, a binary CA list rejected by the format check, or an invalid size type or range. Binary lists are checked against the complete Lua string length, including table bounds, certificate offsets, lengths, and certificate format. Use a SharkSslCAList produced by the supported tools. An invalid list raises "Invalid SharkSSL CaList format". The object retains the supplied list or assembled certificate store for its lifetime. Exceptions from option-table getters and Lua allocation errors can propagate. A native CA-store assembly allocation failure returns nil, "mem".
+
+Unknown policies, unavailable initial groups and a `group` on a server raise an argument error. A policy that requires unavailable cryptography also raises an error.
+
+**Choosing a key exchange policy**
+
+Hybrid key exchange combines a classical algorithm with the post-quantum ML-KEM algorithm. A hybrid exchange can use your existing server certificate. Continue to verify the peer certificate and host name.
+
+When post-quantum cryptography (PQC) is enabled, Lua clients and servers default to `prefer-hybrid`. This includes Mako and Xedge HTTPS listeners and the shared [ba.sharkclient()](#ba_sharkclient). A peer that supports only TLS 1.2 or only classical P-256 cannot connect with this default. For such a peer, use `auto` on a dedicated object if the build supports that protocol and group.
+
+- `prefer-hybrid` selects TLS 1.3. Clients advertise the compiled PQC groups first. Servers prefer a compatible PQC key share when the client supplies one. The only classical fallback is X25519 when compiled in. The peer can still select a classical exchange.
+- `require-hybrid` requires TLS 1.3 and a hybrid group. A connection with only classical or standalone ML-KEM groups fails.
+- `require-pqc` accepts TLS 1.3 hybrid groups and any enabled standalone ML-KEM groups. It excludes classical-only key exchange.
+- `auto` uses the native SharkSSL protocol and group defaults for this build.
+
+With `SHARKSSL_ENABLE_PQC=0`, omitting `pqc` or selecting `prefer-hybrid` uses the native defaults. Both required policies raise an error. Older BAS versions ignore unknown constructor fields. Deploy a runtime that supports these options when enforcement is essential.
+
+The standard BAS build requires the SharkSSL session manager. You can disable session reuse with `cachesize=0` and still enforce a policy. The native `SHARKSSL_PQC_ONLY` build profile disables the session manager and is unsupported by the standard BAS build.
 
 **Embedded CA list**
 
@@ -29596,6 +30105,270 @@ Here is the complete syntax of Lua in extended BNF. As usual in extended BNF, {A
         unop ::= ‘-’ | not | ‘#’ | ‘~’
 
 Last update: Mon Dec 15 21:02:05 UTC 2025
+
+
+---
+
+# Source: doc/en/lua/oauth2.html
+
+# Lua OAuth 2.0 and OpenID Connect reference
+
+The Barracuda App Server (BAS) Lua client implements the OAuth 2.0 authorization code flow with Proof Key for Code Exchange (PKCE). An OAuth client obtains permission to call a service. An OpenID Connect (OIDC) client verifies a user's identity. See [OAuth 2.0 and OpenID Connect with Lua](../OAuth2.html) for setup and complete applications.
+
+| Public module | Choose it when you need to |
+|----|----|
+| [`require"oauth2"`](#create) | Call a service, send mail, [renew a token](#grants) or [save a grant](#storage). |
+| [`require"oauth2/oidc"`](#oidc) | Authenticate a user with a provider that supports [discovery](#discovery). |
+| [`require"oauth2/entra"`](#entra) | Use Microsoft Entra ID in a single tenant, receive expiry alerts and [rotate a client secret](#rotation). |
+
+## Lifecycle and requirements
+
+Use a matching BAS resource package. Standalone Xedge and Mako include the modules. Xedge on Mako uses Mako's copies. Keep the entire `oauth2` module directory with `oauth2.lua`. Names beginning with an underscore are private.
+
+- Create one client per trusted registration at application startup, typically in `.preload`. Close it in `onunload`. Keep the registration and its secret outside the web root. Never derive service endpoints from a callback or an untrusted request.
+- Use a server with secure random bytes, a correct UTC clock and trusted HTTPS. The client uses [httpc](auxlua.html#httpc) with certificate and hostname checks. OIDC also needs timers, worker threads and RSA signature verification.
+- Use a BAS request worker for callback handling, login and token access. Network requests and storage operations can block. Keep browser transactions in the same [BAS session](lua.html#request_session). Keep a separate grant per user or explicitly authorize use of a shared, saved account.
+- Check the first return value before using subsequent results. Invalid configuration can raise a Lua error. Normal operation failures return `nil` and an [error code](#errors). The [Entra adapter](#entra) returns display messages instead. Do not put secrets, tokens, codes or callback query strings in logs.
+
+## oauth2.create(options)
+
+Returns a client table for a confidential web application. A confidential client can protect a client secret. The client sends the secret in the token request body. This call makes no network request and creates no timer.
+
+``` brush:lua
+-- In .preload, read the Web application registration from mako.conf.
+local cfg = assert(require"loadconf".github)
+app.client = require"oauth2".create{
+   issuer = "https://github.com",
+   authorization_endpoint = "https://github.com/login/oauth/authorize",
+   token_endpoint = "https://github.com/login/oauth/access_token",
+   redirect_uri = cfg.redirect_uri,
+   client_id = cfg.client_id, client_secret = cfg.client_secret
+}
+function onunload()
+   app.client:close()
+end
+```
+
+### Client options
+
+Pass one table. Options are required unless marked optional. Use absolute HTTPS URLs with a DNS hostname or IPv4 address, optional port and optional path. URLs are limited to 2,048 bytes. Omit user information, query strings and fragments. Only the callback may use HTTP, and only with the hostname `localhost`.
+
+| Field and type | Meaning |
+|----|----|
+| `issuer` string | Exact identifier of the authorization server. An `iss` callback parameter must match. Persistent records bind to this value. |
+| `client_id`, `client_secret` strings | Nonempty registration ID and secret value without control characters. |
+| `redirect_uri` string | Registered URL of the callback, including scheme, port, path and any trailing slash. The client compares it with `request:url()`. |
+| `authorization_endpoint`, `token_endpoint` strings | Browser authorization and server token URLs. Required for plain OAuth. Omit both for OIDC discovery. |
+| `scope` optional string | Distinct, space-separated permissions. Use a single space between names and no leading or trailing space. Plain OAuth omits the parameter by default and rejects `openid`. OIDC defaults to `openid` and requires it even when adding scopes. |
+| `access_type` optional string | Plain OAuth only. Set to `"offline"` to request offline access from Google. For Microsoft, include `offline_access` in the scope instead. |
+| `shark` optional userdata | Host-supplied SharkSSL client for the HTTPS connections. Omit for the default client. Supply the appropriate trusted CA certificates for your provider. |
+| `trusted_origins` optional array of strings | OIDC only. Additional HTTPS origins approved for discovery endpoints. See [provider requirements](#discovery). |
+
+### client:authorize(request)
+
+Available on OAuth and OIDC clients. Pass the current BAS request. Returns `true` when it sends the browser redirect, or `nil, code`. Stop processing the page after a successful redirect. Check the user's intent and protect the initiating action against cross-site requests.
+
+The client creates a session if needed and stores the random state, PKCE verifier, start time and token endpoint. OIDC adds a nonce. A second attempt with this client in the same session replaces the first. An attempt expires after ten minutes. Closing the client invalidates outstanding attempts.
+
+### client:callback(request)
+
+Plain OAuth only. Handle the provider's `GET` callback in the same session. Returns a [grant table](#grants) or `nil, code`. The client checks the callback URL and state, rejects duplicate protocol parameters and consumes matching state before the token exchange. A reported issuer must match. The authorization code is limited to 8,192 bytes.
+
+``` brush:lua
+-- In the callback route, keep the grant in this user's session.
+local grant, err = app.client:callback(request)
+if not grant then response:senderror(403) return end
+local session = request:session()
+if session.grant then session.grant:close() end
+session.grant = grant
+response:sendredirect("/account/")
+```
+
+The exchange accepts a bearer token up to 16,384 bytes. If a provider returns a scope list, it must match the requested permissions after sorting. The client accepts omission of `offline_access` when a refresh token is available. The saved scope retains the full request. Use [client:login](#login) when the application needs a verified identity.
+
+### client:close()
+
+Returns `true`. Safe to repeat. Invalidates the client's in-memory grants and pending requests. An OIDC client also cancels its discovery timer and drops cached keys. Saved records and provider consent remain in place.
+
+## Grants and token renewal
+
+A grant belongs to the client that created or restored it. Keep a reference for as long as the application needs it. Only the host decides which user or service may exercise that permission.
+
+grant:accessToken()  
+Returns a bearer token string without the `Bearer ` prefix, or `nil, code`. Send it over verified TLS only to the intended service. Keep it out of the browser. Call this method immediately before each service request.
+
+With a refresh token, access within the last 60 seconds or 10% of the token lifetime, whichever is shorter, triggers renewal. A restored grant obtains a new token on first access. Idle grants have no renewal timer. Only one renewal may run per grant.
+
+Without a refresh token, a known expiry returns `expired`. If the provider omits `expires_in`, there is no scheduled expiry. On rejection, close the grant and explicitly restore or reconnect as appropriate. A provider can supply `refresh_token_expires_in` in whole seconds. Expired refresh permission requires new consent.
+
+grant:persist(store \[, expected\])  
+Bind a new grant to a [protected store](#storage). Requires a refresh token. `expected` is an integer revision, default 0 for an empty slot. Returns `true` after a successful conditional write or `nil, code`. Passing an invalid store or revision can raise an error. A failed initial store operation closes the candidate. An already bound grant cannot be bound again.
+
+client:restore(store)  
+Plain OAuth only. Returns a grant for a matching ready record, or `nil, code`. No network request occurs during restore. An empty slot returns `missing`. An unfinished refresh or expired refresh permission returns `reauthorize`.
+
+grant:close()  
+Returns `true`, including on repeated calls. Drops this handle. Use it on session teardown to leave a saved record available for later restoration.
+
+grant:forget()  
+Disconnects a live grant. Closes the handle and removes its saved revision, if any. Returns `true` on success or confirmed absence, otherwise `nil, code`. A closed handle returns `closed`. Provider-side revocation is a separate operation.
+
+### Sending mail with XOAUTH2
+
+Bind the grant to the intended sender and SMTP server. Request `https://outlook.office.com/SMTP.Send offline_access` for [Microsoft SMTP](../OAuth2.html#microsoft). Pass a function to [socket.mail](auxlua.html#smtp_xoauth2) so the client asks for the token after verifying TLS and finding XOAUTH2 in the final EHLO reply. Run the send on a worker because it may renew the grant.
+
+``` brush:lua
+-- Use an Exchange Online grant for this sender. Omit password.
+require"socket.mail"
+local mail = socket.mail{
+   server="smtp.office365.com", port=587, starttls=true, user=sender,
+   xoauth2=function() return grant:accessToken() end
+}
+local ok, err = mail:send{
+   from=sender, to=recipient, subject="Test", body="Hello"
+}
+if not ok then return nil, err end
+return true
+```
+
+For Outlook.com and Hotmail use the `consumers` authority and `smtp-mail.outlook.com` on the same port with STARTTLS. Authentication failure ends the connection. The client never retries the message. Check whether the first submission arrived before resending after a transport failure.
+
+## Implementing a protected store
+
+Use a stable table for each generation of one storage slot. A generation identifies a particular assignment of a slot to an account. Deleting the record and reusing its revision number must never allow a delayed write from the old assignment. Set `store.resource` and `store.account` to nonempty strings from trusted configuration, for example the service host and mailbox.
+
+The host owns encryption, integrity, key provisioning, rollback protection and durable writes. Keep the store outside the resource ZIP and browser-readable files. Serialize operations on a slot. Implement all three methods synchronously. The client passes the store as `self`.
+
+| Store method | Required result |
+|----|----|
+| `store:load()` | Return a private record table or `nil, "missing"` if empty. |
+| `store:save(record, expected)` | Check the generation and integer revision *inside* the atomic replacement. Return `true` only after commit. The record carries the next revision. |
+| `store:remove(expected)` | Delete only the matching generation and revision. Return `true` on successful removal or `nil, "missing"` for confirmed absence. Retire the generation even if the same account will use the next one. |
+
+Return `nil, "conflict"` on a generation or revision mismatch and `nil, "storage"` on an I/O or integrity failure. A callback exception or unexpected result becomes `storage`. Treat a damaged record as a failure. Do not silently replace it with an empty slot.
+
+### Record fields
+
+- `version` is the integer 1. `revision` is a positive integer. `state` is the string `ready` or `refreshing`.
+- `issuer`, `client_id`, `resource`, `account` and `scope` are strings. Scope names are sorted and space-separated. An empty string means no requested scope.
+- `refresh_token` is a private string. The optional integer `refresh_expires_at` is Unix time in seconds. Keep access tokens, ID tokens, the client secret and browser transactions out of the record.
+
+Capture the slot and revision before requesting replacement consent. Recheck the operator's access, account and intended service before calling `persist`. A successful replacement or restore closes the previous owner of the same store table. A failed replacement write leaves the previous owner active. Disable automatic restore in the host before calling `forget`. If deletion fails, keep restore disabled.
+
+The client commits `refreshing` before submitting a refresh token. A provider may <a href="https://www.rfc-editor.org/rfc/rfc6749.html#section-6" rel="external" target="_blank">replace the token</a>. The client commits `ready` before releasing the new access token. If this final write fails, the next access retries the write from memory. Restart with an unfinished record requires fresh authorization. See [the restart sequence](../OAuth2.html#restart) and the <a href="https://github.com/RealTimeLogic/LSP-Examples/blob/master/oauth/mail/.lua/grantstore.lua" target="_blank" rel="external">example store</a>.
+
+## OpenID Connect
+
+### require"oauth2/oidc".create(options)
+
+Returns an OIDC client table or `nil, "busy"` if its timer cannot start. Invalid configuration can raise an error. Use the [common options](#options) and let discovery supply both endpoints. The client exposes [authorize](#authorize), [login](#login) and [close](#close). It returns identity information without exposing an OAuth grant.
+
+``` brush:lua
+-- For a provider whose endpoints are all on the issuer's origin.
+local cfg = assert(require"loadconf".signin)
+app.idp = assert(require"oauth2/oidc".create{
+   issuer = cfg.issuer, client_id = cfg.client_id,
+   client_secret = cfg.client_secret, redirect_uri = cfg.redirect_uri
+})
+function onunload()
+   app.idp:close()
+end
+```
+
+### Provider requirements
+
+The client retrieves `/.well-known/openid-configuration` below the issuer path and loads the JSON Web Key Set (JWKS) from `jwks_uri`. Startup does not wait for this work. Authorization can return `starting` until a complete, unexpired snapshot is available.
+
+- Require an exact issuer match, authorization code responses, `client_secret_post` and RS256 signing. If advertised, PKCE methods must include `S256` and response modes must include `query`. If the provider advertises authorization response issuer support, the callback must include `iss`.
+- The issuer's origin is trusted automatically. List other origins used by the authorization, token and JWKS endpoints in `trusted_origins`. Each entry is an exact HTTPS scheme, hostname and optional port, without path or trailing slash. Only add origins you trust to receive credentials. See [Google's split endpoints](../Xedge.html#sso-google).
+- Keys must have unique key IDs. The client selects RSA verification keys with a 256 to 512 byte modulus and accepts at most 32 keys in the set. It limits the discovery response to 32 KiB, JWKS to 64 KiB and each ID token to 16 KiB.
+- The client refreshes discovery and signing keys together. It subtracts the HTTP `Age` from each cache lifetime and uses the shorter remaining lifetime, capped at 48 hours. A failed refresh cannot extend it. An unknown key ID can trigger an early refresh of cached keys once every five minutes per issuer.
+- If either response specifies `no-store`, `no-cache` or `max-age=0`, the client uses the data only for the current operation. For example, with [Keycloak](../Xedge.html#sso-keycloak) you may see two extra HTTPS requests during `authorize()` and two more during `login()`. Each call retrieves the discovery document and signing keys. If the token endpoint changes between calls, the client rejects the login before sending the authorization code.
+
+### client:login(request)
+
+Call on the provider's return after `client:authorize(request)`. Returns two tables, `header, claims`, on success or `nil, code` on failure. The client validates the browser transaction and the RS256 signature, issuer, subject, audience, authorized party when present, nonce and time claims. It supports a single audience and allows 120 seconds of clock skew. If the ID token includes `at_hash`, it checks the access token binding.
+
+Use the pair `claims.iss` and `claims.sub` to look up an authorized local user. Only the application may establish a BAS login or grant a role. See the [callback example](../OAuth2.html#generic).
+
+## Microsoft Entra ID
+
+### require"oauth2/entra".init(config \[, options\])
+
+Creates a single-tenant Entra v2 OIDC adapter. Returns the adapter table or `nil, code` if the client cannot start. Invalid configuration can raise an error. Use the adapter's functions with a **dot**. The shared OAuth and OIDC clients above use a colon.
+
+``` brush:lua
+-- Use a server-owned registration. The adapter updates it on rotation.
+local registration = assert(require"loadconf".openid)
+app.sso = assert(require"oauth2/entra".init(registration, {
+   notify = function(event)
+      -- Send only the event category to the application log.
+      trace(event.kind)
+   end
+}))
+function onunload()
+   app.sso.close()
+end
+```
+
+`config` is a table with string fields `tenant` (directory GUID), `client_id`, `client_secret` and `redirect_uri`. Supply `client_secret_expires` as a date string such as `2030-01-31` (end of that UTC day) or an ISO date and time understood by `ba.datetime`. If omitted, the adapter writes today's UTC date into the table. The adapter requests `openid profile` and checks the tenant, object ID, v2 token version and not-before claim.
+
+For callers using `init(config, login, options)`, the adapter ignores the middle argument. A function in the third position supplies the logger. The two-argument form takes an options table.
+
+The optional `options` table accepts the following entries.
+
+shark, alert_days  
+Optional TLS client userdata and array of positive integer days. These override the corresponding config fields. Default thresholds are 1, 7, 14, 30 and 60 days. A discovery check reports the closest applicable threshold once.
+
+log(message), context(request)  
+Optional functions. The logger receives a string. Without a logger the adapter uses `trace`. Return a safe string from `context` for diagnostics. Exclude query strings, browser IDs and credentials.
+
+notify(event)  
+Optional function receiving a table with string fields `kind`, `message`, `expires` and an optional integer `days`. Kinds are `credential-expiring`, `credential-expired`, `credential-invalid`, `credential-updated` and `credential-update-failed`. The adapter ignores the return value.
+
+savecredential(secret, metadata, done)  
+Optional persistence callback. See [replacement and persistence](#rotation).
+
+### Adapter functions
+
+sso.sendredirect(request)  
+Returns `true` after redirect or `nil, message` on failure. While discovery starts it returns `nil, message, nil, "starting"`.
+
+sso.login(request)  
+Returns `header, claims` or `nil, message [, codes [, recovery]]`. The optional `codes` table is an array of numeric provider error codes. The optional `recovery` string is a session-bound value for the replacement form. Use the tenant and object IDs to identify the user, for example `claims.tid..":"..claims.oid`. Apply local policy before calling [request:login](lua.html#request_login).
+
+sso.decode(token)  
+Accepts a compact signed token string. Returns decoded header and payload tables after signature verification, or `nil, code`. This low-level helper does not perform the login transaction or check identity claims. Use `sso.login` for authentication.
+
+sso.close()  
+Closes the client, cancels discovery and ignores late persistence completions. Returns `true`.
+
+### sso.rotate(request, secret, expiresAt, recovery)
+
+Require separate local administrator authentication before accepting a replacement. The host must protect the form and require a POST. Submit the new secret string (8 to 512 bytes without control characters), a future expiration string and the recovery value from this session. The recovery value expires after ten minutes.
+
+Returns `true` when a new sign-in starts. On failure returns `nil, message`, optionally followed by a replacement recovery string for corrected input, or `nil, message, nil, "starting"` during startup. Use the latest recovery value. The adapter activates the candidate only after a successful login with it. The supplied config table is updated in memory.
+
+To save the replacement, implement `options.savecredential(secret, metadata, done)`. The first argument is the secret value. `metadata.expires` is the expiration string. Return `true` only after a successful save. Return `false` or `nil` for failure. For asynchronous storage return `"pending"` and call `done(true)` or `done(false)` once on completion. A failed save leaves the working secret active in memory. Without this callback, the application must arrange its own persistence. See [Xedge recovery](../Xedge.html#sso-secret).
+
+## Error codes and recovery
+
+The table covers OAuth, grants and OIDC. Check the operation that failed before deciding whether to repeat it. A token failure is different from an uncertain mail submission.
+
+| Code | Action |
+|----|----|
+| `starting` | Wait for discovery. Check issuer metadata, clock and HTTPS trust if it persists. |
+| `busy` | Reschedule the operation. A refresh may be in progress. A failure before submission or an explicit temporary refusal can delay renewal by one second, doubling up to 60 seconds. |
+| `closed` | Use a live client or grant. Restore the saved record if appropriate. |
+| `denied` | The provider returned an authorization error. Let the user choose whether to try again. |
+| `invalid_state`, `expired` | Start a fresh browser transaction. Check the session, callback and elapsed time. An expired access token without renewal also requires authorization. |
+| `credential` | Repair the registration or secret and recreate the client. |
+| `invalid_response`, `oversized`, `scope`, `provider` | Check the provider, endpoint, permissions and response format. Reject unexpected data. Token responses are limited to 32 KiB. |
+| `invalid_identity` | Reject sign-in. Check issuer, audience, keys, claims and time. |
+| `crypto`, `clock`, `tls` | Check the random source and crypto support, UTC clock or certificate trust. Keep verification enabled. |
+| `network`, `timeout` | Check connectivity. Each HTTP exchange has a 20-second budget. Restart a consumed authorization attempt. |
+| `reauthorize` | Obtain new consent. Possible causes include absent or revoked refresh permission, uncertain refresh submission and restart with an unfinished refresh. |
+| `missing`, `storage`, `conflict` | Distinguish an empty slot from a store failure. On conflict, reload the current slot and review the change before replacing the grant. |
 
 
 ---

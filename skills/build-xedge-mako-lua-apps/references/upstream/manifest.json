@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "refreshed_at_utc": "2026-12-11T22:48:55+00:00",
+  "refreshed_at_utc": "2026-12-16T00:41:38Z",
   "guidance_source": {
     "repository": "https://github.com/RealTimeLogic/LSP-Examples",
     "path": "AGENTS.md",
@@ -11,8 +11,8 @@
       "filename": "basapi.md",
       "url": "https://realtimelogic.com/downloads/basapi.md",
       "purpose": "BAS, Lua, LSP, Mako, Xedge, VFS, request, response, database, and runtime APIs",
-      "bytes": 1943846,
-      "sha256": "0c9e9c03bbe154a8f3f4630e55ed9e725fc74257445c23d2899bc04f36729ee7"
+      "bytes": 2007066,
+      "sha256": "14eff73dbbf1b6b80ed546f9cd7f6e570f4bde1c6bef8e017e0557da667dd9d0"
     },
     {
       "filename": "esp32api.md",
