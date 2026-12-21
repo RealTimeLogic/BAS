@@ -12,7 +12,7 @@
  ***************************************************************************
    PROGRAM MODULE
 
-   $Id: README.md 7195 2026-12-15 01:44:42Z wini $
+   $Id: README.md 7237 2026-12-20 18:36:03Z gianluca $
 
    COPYRIGHT:  Real Time Logic LLC, 2026
 
@@ -36,10 +36,10 @@
  ***************************************************************************
 -->
 
-For 64-bit builds with MSVC, you can select assembly routines for AES,
-ChaCha20-Poly1305, SHA-2, SHA-3/SHAKE, X25519, P-256 and P-384 field
-arithmetic, and BigInt operations. Your application keeps the same SharkSSL
-API.
+MSVC builds for x64 can accelerate AES, ChaCha20-Poly1305,
+SHA-2, SHA-3/SHAKE, ML-KEM, ML-DSA, X25519, P-256, P-384, Ed25519 in
+composite signatures and BigInt operations. Your application keeps the
+same SharkSSL API.
 
 See \ref shark_basics_crypto for encryption, hashes, key exchange and
 signatures. For the arithmetic and build terms in the tables, see \ref shark_accel_terms.
@@ -69,21 +69,22 @@ Include each shared CPU-feature probe only once.
 | Poly1305 | `SHARKSSL_OPTIMIZED_POLY1305_ASM` | `SharkSslCrypto_X64_Poly1305.asm`, `SharkSslCrypto_X64_CPUID.c` |
 | SHA-3 and SHAKE for ML-KEM and ML-DSA | `SHARKSSL_OPTIMIZED_KECCAK_ASM` | `SharkSslKeccak_X64.asm` |
 | ML-KEM polynomial operations and sampling | `SHARKSSL_OPTIMIZED_MLKEM_ASM` | `SharkSslMLKEM_X64.asm`, `SharkSslCrypto_X64_CPUID.c` |
-| ML-DSA transforms and matrix multiplication | `SHARKSSL_OPTIMIZED_MLDSA_ASM` | `SharkSslMLDSA_X64.asm`, `SharkSslCrypto_X64_CPUID.c` |
+| ML-DSA transforms, matrix operations, polynomial products and signing masks | `SHARKSSL_OPTIMIZED_MLDSA_ASM` | `SharkSslMLDSA_X64.asm`, `SharkSslCrypto_X64_CPUID.c` |
 | SHA-256 | `SHARKSSL_OPTIMIZED_SHA256_ASM` | `SharkSslSha256_X64.asm` |
 | X25519 | `SHARKSSL_X25519_ASM_HOOK` | `SharkSslX25519_X64.asm`, `SharkSslX25519_X64_Adapter.c` |
 | VAES AES-GCM | `SHARKSSL_OPTIMIZED_GCM_VAES_ASM` plus both GCM/GHASH switches | AES-GCM files above plus `SharkSslCrypto_X64_VAES.asm`, `SharkSslCrypto_X64_VAES_CPUID.c` |
 | SHA-384 and SHA-512 | `SHARKSSL_OPTIMIZED_SHA384_ASM` | `SharkSslSha512_X64.asm` |
-| P-256 field arithmetic | `SHARKSSL_ECC_P256_ASM` | `SharkSslP256_X64.asm` |
+| P-256 field, order and point arithmetic | `SHARKSSL_ECC_P256_ASM` | `SharkSslP256_X64.asm` |
 | P-384 field arithmetic | `SHARKSSL_ECC_P384_ASM` | `SharkSslP384_X64.asm` |
 | BigInt operations | `SHARKSSL_OPTIMIZED_BIGINT_ASM` | `SharkSslBigInt_X64.asm` |
 
-Set `SHARKSSL_USE_MLDSA=1` and `SHARKSSL_OPTIMIZED_MLDSA_ASM=1` to use AVX2
-for ML-DSA-44, -65 and -87. The backend accelerates the forward and inverse
-number-theoretic transforms and expands up to four public matrix columns in
-parallel with SHAKE128. It multiplies each row as it is generated.
-CPUs without usable AVX2 run the portable C implementation.
-Add `src/crypto` to the MASM include path for `SharkSslMLDSA_X64.inc`.
+For ML-DSA-44, -65 and -87, set `SHARKSSL_USE_MLDSA=1` and
+`SHARKSSL_OPTIMIZED_MLDSA_ASM=1`. Compile `SharkSslCryptoMLDSA.c` and
+`SharkSslCryptoMLKEM.c`, then link the files in the ML-DSA row above.
+`SharkSslCryptoMLKEM.c` provides the shared Keccak implementation. Keep
+`SharkSslMLDSAMatrix_X64.h` and `SharkSslKeccak4_X64.h` in `src/crypto`.
+Add `src/crypto` to the MASM include path for `SharkSslMLDSA_X64.inc`
+and `SharkSslMLDSAKeccak4_X64.inc`.
 
 For ML-KEM, enable `SHARKSSL_USE_MLKEM=1` and `SHARKSSL_OPTIMIZED_MLKEM_ASM=1`.
 The AVX2 backend accelerates the forward and inverse transforms, polynomial
@@ -123,6 +124,8 @@ The optimization switches accept integer `0` or `1`; the
 or zero `SHARKSSL_X25519_ASM_HOOK` keeps the C X25519 path.
 Enable GCM and GHASH together. VAES, where available, also needs the
 AES-NI GCM files for fallback and partial-block processing.
+The AES-NI path encrypts eight counter blocks while authenticating
+the preceding eight ciphertext blocks with PCLMULQDQ.
 
 Use the same AES context layout in C and every AES-GCM assembly object:
 
@@ -139,6 +142,22 @@ The default algorithms enable AES-128 and AES-256, disable AES-192 and use
 The separate AES block object needs no `SHARKSSL_GCM_M0` definition.
 Do not combine `SHARKSSL_OPTIMIZED_AES_ASM` with
 `SHARKSSL_PSA_CONSUMER_STANDALONE_AES`.
+
+### ML-DSA
+
+AVX2 accelerates the forward and inverse number-theoretic transforms
+and expands up to four public matrix entries in parallel with SHAKE128.
+If the CPU or operating system lacks AVX2 support, SharkSSL uses C.
+
+For [native signing](@ref shark_config_mldsa_sign) or
+[PSA signing](@ref shark_psa_mldsa_signatures), enable the corresponding
+signing option separately. On supported systems, both paths use AVX2
+for polynomial products and for generating and decoding up to four
+mask polynomials at a time with SHAKE256.
+
+By default, SharkSSL multiplies each matrix row as it expands it.
+Set \ref SHARKSSL_MLDSA_SIGN_CACHE_MATRIX to `1` to reuse the expanded
+matrix across attempts within one signing call. Both settings support AVX2.
 
 ### X25519
 
@@ -167,19 +186,78 @@ For `SharkSSLPSA.vcxproj` use `/p:SharkSslX25519FixedBase=0` with
 `/DSHARKSSL_X25519_FIXED_BASE=0` to both `cl` and `ml64` to omit the
 table and comb code.
 
+### Ed25519
+
+The Ed25519 component of composite signatures shares the X25519 comb
+and field operations. Keep `../SharkSslEd25519_X64.h` with the sources
+and rebuild the X25519 adapter and assembly together. No second table
+is required. Both table sizes work. Selecting the ladder alone leaves
+Ed25519 on its portable path.
+
+Key generation and signing use the fixed table scan. Verification
+checks that the public key belongs to the prime-order subgroup and
+compares the canonical encoding of the computed point with R. The
+variable-base multiplier is only used for public verification data.
+
 ### BigInt and prime-field arithmetic
 
 `SHARKSSL_OPTIMIZED_BIGINT_ASM=1` selects `SharkSslBigInt_X64.asm` for
 addition, subtraction, right shift, multiplication and Montgomery reduction.
-It uses baseline x64 instructions and has no runtime feature probe. Keep
-`SHARKSSL_OPTIMIZED_BIGINT_WORD_ASM=0`; the two selectors are exclusive.
+The processor probe selects BMI2 and ADX for groups of eight 64-bit
+products. Short rows and older processors use baseline x64 instructions.
+Keep `SHARKSSL_OPTIMIZED_BIGINT_WORD_ASM=0` when using this backend.
+
+For RSA, allow 512 bytes of stack for a temporary buffer in addition
+to the normal call frames. The backend reserves this buffer when both
+operands and the modulus have the same width, from 512 to 4096 bits
+in steps of 512 bits. On CPUs with BMI2 and ADX, one assembly routine
+multiplies or squares the operands and performs Montgomery reduction
+before converting the result back to 32-bit words. It clears the buffer
+before returning. CPUs that lack BMI2 or ADX use the standard
+x64 multiplication and reduction routines.
 
 P-256 and P-384 assembly can be selected independently of each other and of
 BigInt. Enable the matching `SHARKSSL_ECC_USE_SECP256R1` or
-`SHARKSSL_ECC_USE_SECP384R1` algorithm. These objects accelerate arithmetic
-modulo the field prime; scalar-order arithmetic and higher-level point
-operations remain in C. Link an enabled object even if the CPU will use C
-fallback.
+`SHARKSSL_ECC_USE_SECP384R1` algorithm. Link each enabled object even if
+the CPU will use the C fallback.
+
+With `SHARKSSL_ECC_P256_ASM=1` and the full footprint, processors with
+BMI2 and ADX run complete P-256 point multiplications in assembly.
+Coordinates stay in Montgomery form in four 64-bit words. Temporaries
+live in a stack buffer that the C caller erases. Allow about 2.6 KiB of
+stack for ECDH and signature verification in addition to the caller.
+
+The fixed-base comb for key generation and signing uses six columns
+44 bits apart, split into four groups of 32 affine points. It performs
+11 point doublings and 44 mixed additions. Each digit scans all entries
+of its group, with AVX2 when the operating system enables YMM state and
+with SSE2 otherwise. Processors with BMI2 but without ADX evaluate four
+groups of 13 columns with 13 point doublings. Set
+`SHARKSSL_ECC_P256_COMB_SPLIT=0` to omit both comb tables and save
+12,288 bytes of read-only data. This selects the 52-column comb.
+With mandatory point validation and the default four-bit ECDH window,
+omitting the doubled points saves 864 bytes of temporary storage.
+
+Other base points, as in ECDH, use signed odd five-bit digits of k or
+n - k with a table of 16 Jacobian points computed for each call. Every
+entry is read for each digit. Neither multiplication meets equal,
+opposite or infinite intermediate points.
+
+Interleaved P-256 ECDSA verification is enabled by default with the
+P-256 backend. With BMI2 and ADX it combines width-5 signed digits for
+the public key with width-8 digits for the generator, and it compares r
+with X/Z^2 without an inversion. Set `SHARKSSL_ECC_P256_FAST_VERIFY=0`
+to omit the 4,032-byte generator table and the 4,096-byte table of the
+BMI2 and ADX verifier. Only verification uses public scalar digits
+as table indices. Private scalar multiplication scans the full tables.
+
+With both P-256 and BigInt assembly enabled, the full-size backend
+uses BMI2 Montgomery products for reduction modulo the P-256 order
+up to 512 bits. Signing inverts the blinded scalar with a fixed number
+of divsteps: ten batches of 60 in assembly with BMI2 and ADX, otherwise
+25 batches of 30. The full-size PSA backend with SHA-256 assembly
+reuses the two HMAC key pad states for each RFC 6979 key. All 64
+candidates are processed before returning the first valid nonce.
 
 ## Behavior and limitations
 
@@ -196,11 +274,17 @@ fallback.
 | ML-KEM and ML-DSA polynomial operations | AVX2 and operating-system XMM/YMM support | C |
 | X25519 fixed base | BMI2, ADX and AVX2 with OS support for XMM/YMM | X25519 ladder |
 | X25519 ladder | BMI2 and ADX | C X25519 |
-| SHA-384/SHA-512, P-256/P-384 field operations | BMI2 | Corresponding C implementation |
+| Ed25519 fixed base and verification | BMI2, ADX and AVX2 with OS support for XMM/YMM | C Ed25519 |
+| BigInt long products and Montgomery reduction | BMI2 and ADX | Baseline x64 assembly |
+| SHA-384/SHA-512, P-256 field and order operations, P-384 field operations | BMI2 | Corresponding C implementation |
+| P-256 point multiplication and verification, inverse modulo the order | BMI2 and ADX; AVX2 with OS support for XMM/YMM for table scans, otherwise SSE2 | P-256 field and order operations with BMI2, then C |
+| SHA-256 Hash_DRBG | SHA instructions, SSSE3 and SSE2 | C Hash_DRBG |
 
 AVX2 selection checks AVX, OSXSAVE and enabled XMM/YMM state before using
 vector instructions. SHA-256 uses XMM instructions without AVX state.
 Its C fallback honors `SHARKSSL_SHA256_SMALL_FOOTPRINT`.
+With SHA-256 assembly, the SHA-256 Hash_DRBG computes two blocks at a
+time for generation and derivation. Its output is identical to the C path.
 Each endpoint selects its local implementation independently of TLS cipher
 negotiation. Keep AES contexts on processors with the same capabilities as
 the processor that constructed them; do not serialize internal contexts.

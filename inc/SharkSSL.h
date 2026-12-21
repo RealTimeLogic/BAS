@@ -10,7 +10,7 @@
  ****************************************************************************
  *   PROGRAM MODULE
  *
- *   $Id: SharkSSL.h 7195 2026-12-15 01:44:42Z wini $
+ *   $Id: SharkSSL.h 7245 2026-12-21 18:19:10Z wini $
  *
  *   COPYRIGHT:  Real Time Logic LLC, 2010 - 2026
  *
@@ -575,7 +575,9 @@ typedef enum
     */
    SharkSslCon_Error = 1, 
 
-   /** The memory pool is too small.
+   /** An allocation failed, a required buffer was too small, or an
+       outgoing ClientHello exceeded the single-record limit.
+       See #SharkSsl_constructor for buffer requirements.
     */
    SharkSslCon_AllocationError,
 
@@ -944,11 +946,13 @@ extern "C" {
     each #SharkSslCon created from this object. The value does not include
     the private record headroom allocated by SharkSSL. For a client, the
     buffer must hold the complete ClientHello selected by the compiled
-    features and the connection options, such as SNI and ALPN. ClientHello
-    construction checks the complete size before writing and does not grow
-    this buffer. For a server, SharkSSL raises the initial allocation when
-    necessary to accommodate the largest installed certificate and the
-    compiled key-exchange requirements. Later received records and
+    features and the connection options, such as SNI and ALPN. SharkSSL
+    checks the required space before writing the initial ClientHello and
+    does not grow this buffer to construct it. Allow for a different key
+    share and a cookie in a second ClientHello after a HelloRetryRequest.
+    For a server, SharkSSL raises the initial allocation when necessary
+    to accommodate the largest installed certificate and the compiled
+    key-exchange requirements. Later received records and
     fragmented handshake messages may grow the input buffer when
     \ref SHARKSSL_DISABLE_INBUF_EXPANSION is zero.
 
@@ -957,6 +961,15 @@ extern "C" {
     as well as the handshake message, cipher overhead, and temporary data
     required by the selected protocol, ciphers, certificates, and connection
     options.
+
+    SharkSSL sends each ClientHello in a single TLS record. The initial
+    ClientHello and any retry must each fit in 16,384 bytes, including the
+    four-byte handshake header and excluding the five-byte record header.
+    If either exceeds this limit, the handshake returns
+    #SharkSslCon_AllocationError. A larger buffer or a higher
+    #SHARKSSL_MAX_HANDSHAKE_LENGTH cannot raise this limit. Shorten the
+    client offer, for example by reducing the ALPN list, before starting
+    a new connection.
 
     There is no configuration-independent minimum for either buffer. If an
     allocation fails, or a required handshake message and its scratch space
@@ -1564,9 +1577,9 @@ SHARKSSL_API int SharkSslCertInfo_parseCert(SharkSslCertInfo *o, const U8 *der, 
 #endif
 
 
-/** Add a trusted, generated certificate to the SharkSsl object. In
-    [server mode](\ref #SharkSsl_Server), install at least one certificate.
-
+/** Add a trusted, generated certificate to the SharkSsl object.
+    \anchor ga76f48bd87c3b2cb7d123c5dd96eb79cf \anchor api_SharkSsl_addCertificate
+    In [server mode](\ref #SharkSsl_Server), install at least one certificate.
     This pointer-only API cannot determine the size of a malformed or truncated
     blob. Use #SharkSsl_addCertificateEx for data loaded from a file or
     another potentially untrusted source.
@@ -1686,7 +1699,7 @@ SHARKSSL_API U8 SharkSslCon_selectCertificatePSA(SharkSslCon *o, SharkSslCert ce
  * \sa #SharkSslCAList and SharkSslCon_trusted.
  */
 SHARKSSL_API U8 SharkSsl_setCAListEx(SharkSsl *o, SharkSslCAList caList, U32 caListLen);
-/** Install an application-trusted CA list without validating its allocation extent. */
+/** Install an application-trusted CA list. \anchor api_SharkSsl_setCAList This macro does not check the allocation size. */
 #define SharkSsl_setCAList(o, caList) SharkSsl_setCAListEx((o), (caList), 0)
 
 /**
@@ -1932,7 +1945,9 @@ SHARKSSL_API U8 SharkSslCon_setCertificateAuthoritiesEx(SharkSslCon *o, const vo
     not permitted. The complete string must not exceed 65532 bytes.
     SharkSSL borrows the string. Keep it intact for as long as the
     connection can use it, including calls to #SharkSslCon_getALPNProtocol.
-    A constant string in ROM works well.
+    A constant string in ROM works well. The encoded list and all other
+    ClientHello fields must fit the buffer and single-record limits
+    described in #SharkSsl_constructor.
 
     \return TRUE (1) if the protocol list is accepted or successfully
     cleared. Returns FALSE (0) if the connection is invalid, is not a
@@ -1949,7 +1964,8 @@ SHARKSSL_API U8 SharkSslCon_setALPNProtocols(SharkSslCon *o, const char *protLis
     \param protList Required for nonzero length, borrowed and unchanged
     until connection destruction or replacement before the handshake.
     \param protListLen Byte length, 2..65533, or zero to clear the setting.
-    Complete ClientHello size remains subject to native buffer limits.
+    The complete ClientHello must also fit the buffer and single-record
+    limits described in #SharkSsl_constructor.
     \return 1 on success, 0 for malformed input or invalid connection/state.
  */
 SHARKSSL_API U8 SharkSslCon_setALPNProtocolsEx(SharkSslCon *o, const U8 *protList, U16 protListLen);
@@ -2754,6 +2770,9 @@ typedef int (*sharkssl_rngfunc)(void *handle, U8 *ptr, U16 len);
     \return The number of bytes allocated for the key, or a negative value
     on error, for example if allocation fails.
 
+    For a new device certificate, we recommend P-384. Enable
+    SHARKSSL_ECC_USE_SECP384R1 in the build that creates the key.
+
     To keep the key, save exactly that many bytes from *privKey. In this
     example your application supplies storePrivateKey. It copies the bytes
     to protected storage and returns zero on success. The caller owns the
@@ -2763,7 +2782,7 @@ typedef int (*sharkssl_rngfunc)(void *handle, U8 *ptr, U16 len);
     SharkSslECCKey createAndSaveKey(const char *filename)
     {
        SharkSslECCKey privKey;
-       int len = SharkSslECCKey_create(&privKey, SHARKSSL_EC_CURVE_ID_SECP256R1);
+       int len = SharkSslECCKey_create(&privKey, SHARKSSL_EC_CURVE_ID_SECP384R1);
        if (len <= 0)
           return NULL;
        if (storePrivateKey(filename, privKey, len) != 0)

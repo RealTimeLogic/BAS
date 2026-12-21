@@ -10,7 +10,7 @@
  ****************************************************************************
  *   PROGRAM MODULE
  *
- *   $Id: start.c 7038 2026-11-30 20:47:21Z wini $
+ *   $Id: start.c 7244 2026-12-21 18:08:28Z wini $
  *
  *   COPYRIGHT:  Real Time Logic LLC, 2026
  *
@@ -213,6 +213,9 @@ void barracuda(void)
 
    config.server = &server;
    config.timer = &timer;
+   /* Reuse this store across upgrades. A saved P-256 account keeps signing
+    * when the next renewal creates a P-384 certificate key. New accounts
+    * also use P-384. PSA builds need the same provider store and key IDs. */
    config.io = (IoIntf*)&stateIo; /* Never mount private storage in the VFS. */
    config.clientSsl = &clientSsl;
    tokengen_info(&config.portalDomain, &config.zoneKey);

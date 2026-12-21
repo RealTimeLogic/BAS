@@ -10,7 +10,7 @@
  ****************************************************************************
  *   PROGRAM MODULE
  *
- *   $Id: SharkSslCrypto_ARM64.c 7183 2026-12-14 06:55:27Z gianluca $
+ *   $Id: SharkSslCrypto_ARM64.c 7206 2026-12-16 21:54:06Z gianluca $
  *
  *   COPYRIGHT:  Real Time Logic LLC, 2026
  *
@@ -69,7 +69,7 @@ unsigned sharkssl_arm64_capabilities(void)
    unsigned caps = __atomic_load_n(&cached, __ATOMIC_RELAXED);
    if (!caps)
    {
-#if defined(__QNXNTO__)
+      #if defined(__QNXNTO__)
       unsigned cpu;
       unsigned hw = 0;
       /**
@@ -84,18 +84,18 @@ unsigned sharkssl_arm64_capabilities(void)
       caps = 1;
       if (hw & AARCH64_CPU_FLAG_SIMD)
          caps |= 2;
-#if defined(AARCH64_CPU_FLAG_AES) && defined(AARCH64_CPU_FLAG_PMULL)
+      #if defined(AARCH64_CPU_FLAG_AES) && defined(AARCH64_CPU_FLAG_PMULL)
       if ((hw & (AARCH64_CPU_FLAG_SIMD | AARCH64_CPU_FLAG_AES | AARCH64_CPU_FLAG_PMULL)) ==
                 (AARCH64_CPU_FLAG_SIMD | AARCH64_CPU_FLAG_AES | AARCH64_CPU_FLAG_PMULL))
          caps |= 4;
-#endif
-#if defined(AARCH64_CPU_FLAG_SHA2)
+      #endif
+      #if defined(AARCH64_CPU_FLAG_SHA2)
       if (hw & AARCH64_CPU_FLAG_SHA2)
       {
          caps |= 8;
       }
-#endif
-#else
+      #endif
+      #else
       unsigned long hw = getauxval(AT_HWCAP);
       caps = 1; /* initialized, even when no accelerated instructions exist */
       if (hw & HWCAP_ASIMD)
@@ -107,7 +107,7 @@ unsigned sharkssl_arm64_capabilities(void)
       {
          caps |= 8;
       }
-#endif
+      #endif
       __atomic_store_n(&cached, caps, __ATOMIC_RELAXED);
    }
    return caps;

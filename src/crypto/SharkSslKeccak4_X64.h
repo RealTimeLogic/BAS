@@ -1,4 +1,4 @@
-/*
+/**
  *     ____             _________                __                _
  *    / __ \___  ____ _/ /_  __(_)___ ___  ___  / /   ____  ____ _(_)____
  *   / /_/ / _ \/ __ `/ / / / / / __ `__ \/ _ \/ /   / __ \/ __ `/ / ___/
@@ -10,7 +10,7 @@
  ****************************************************************************
  *   PROGRAM MODULE
  *
- *   $Id: SharkSslKeccak4_X64.h 7201 2026-12-16 17:56:09Z gianluca $
+ *   $Id: SharkSslKeccak4_X64.h 7212 2026-12-17 17:19:40Z gianluca $
  *
  *   COPYRIGHT:  Real Time Logic LLC, 2026
  *
@@ -40,8 +40,8 @@
 #include <string.h>
 
 /**
- * FIPS 202 Keccak-f[1600] for public matrix expansion in ML-KEM
- * and ML-DSA. Each YMM register holds one lane of four sponges.
+ * FIPS 202 Keccak-f[1600] for ML-KEM and ML-DSA.
+ * Each YMM register holds one lane of four sponges.
  * The caller checks CPU and OS support before entering AVX2 code.
  */
 #if defined(_MSC_VER) && !defined(__clang__)
@@ -93,9 +93,9 @@ static const U64 sharkssl_keccak_iota4[24] =
 } while (0)
 
 
-static SHARKSSL_X64_AVX2 void sharkssl_keccak_permute4(__m256i state[25])
+static SHARKSSL_X64_AVX2 void sharkssl_keccak_permute4_work(__m256i state[25], __m256i bank[35])
 {
-   __m256i bank[25], parity[5], delta[5];
+   __m256i *parity = bank + 25, *delta = bank + 30;
    __m256i *input = state, *output = bank, *swap;
    unsigned round, x;
 
@@ -128,6 +128,14 @@ static SHARKSSL_X64_AVX2 void sharkssl_keccak_permute4(__m256i state[25])
 #undef KECCAK_X4_CHI
 #undef KECCAK_X4_LANE
 #undef KECCAK_X4_ROT
+
+
+/* The public matrix needs no persistent workspace between calls. */
+static SHARKSSL_X64_AVX2 void sharkssl_keccak_permute4(__m256i state[25])
+{
+   __m256i bank[35];
+   sharkssl_keccak_permute4_work(state, bank);
+}
 
 
 #endif  /* SHARKSSL_KECCAK4_X64_H */

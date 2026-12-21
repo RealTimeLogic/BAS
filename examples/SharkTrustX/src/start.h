@@ -10,7 +10,7 @@
  ****************************************************************************
  *   PROGRAM MODULE
  *
- *   $Id: start.h 7038 2026-11-30 20:47:21Z wini $
+ *   $Id: start.h 7245 2026-12-21 18:19:10Z wini $
  *
  *   COPYRIGHT:  Real Time Logic LLC, 2026
  *
@@ -50,7 +50,7 @@
 #endif
 #ifndef SHARKTRUSTX_PRIVATE_CA
 #ifndef EXAMPLE_EMAIL
-#error remove this line and replace John Doe's placeholder with your own ACME contact email.
+#error Define EXAMPLE_EMAIL as a quoted ACME contact address or replace the placeholder below and remove this line.
 #define EXAMPLE_EMAIL "john.doe@example.com"
 #endif
 #endif

@@ -11,7 +11,7 @@
  *
  *   $Id: HostInit.c 4914 2021-12-01 18:24:30Z wini $
  *
- *   COPYRIGHT:  Real Time Logic
+ *   COPYRIGHT:  Real Time Logic, 2026
  *               https://realtimelogic.com
  *
  *   The copyright to the program herein is the property of
@@ -40,13 +40,14 @@
 #include <zlib.h>
 #include <BaServerLib.h>
 
-#if defined(_POSIX) && !defined(BA_VXWORKS)
+#if defined(BA_POSIX) && !defined(BA_VXWORKS)
 #define BAUSEPOSIXSIGS
-#include "PosixSigs.h"
+#include <signal.h>
 #endif
 
 static FILE* traceFp=NULL;
 
+/* Flush pending trace output before terminating the example. */
 static void
 displayFatalError(const char* eMsg,
                   BaFatalErrorCodes ecode1,
@@ -67,6 +68,7 @@ displayFatalError(const char* eMsg,
    abort();
 }
 
+/* Report server failures through the host's fatal error handler. */
 static void
 myErrHandler(BaFatalErrorCodes ecode1,
              unsigned int ecode2,
@@ -77,6 +79,7 @@ myErrHandler(BaFatalErrorCodes ecode1,
 }
 
 
+/* Append each trace buffer to the log and optionally echo it to the console. */
 static void
 writeHttpTrace(char* buf, int bufLen)
 {
@@ -105,7 +108,7 @@ writeHttpTrace(char* buf, int bufLen)
                            __FILE__,
                            __LINE__);
       }
-      fprintf(traceFp, "------------  Started %lu\n", time(0));
+      fprintf(traceFp, "------------  Started %lld\n", (long long)time(0));
    }
    if(useConsole)
    {
@@ -117,6 +120,7 @@ writeHttpTrace(char* buf, int bufLen)
 }
 
 
+/* Initialize host networking and install the shared trace and error handlers. */
 void
 hostInit(void)
 {
@@ -138,7 +142,14 @@ hostInit(void)
 
 
 #ifdef BAUSEPOSIXSIGS
-   blocksigs();
+   /* Let socket writes report a disconnected peer without stopping the host. */
+   struct sigaction sa = {0};
+   sa.sa_handler = SIG_IGN;
+   if(sigemptyset(&sa.sa_mask) != 0 || sigaction(SIGPIPE, &sa, NULL) != 0)
+   {
+      perror("Cannot ignore SIGPIPE");
+      exit(EXIT_FAILURE);
+   }
 #endif
 
 

@@ -26,6 +26,8 @@
 #include "lualib.h"
 #include <assert.h>
 extern char* xluaReadLine(char*, int, const char*);
+extern int xluaIsDirectory(const char*);
+extern void xluaPushDirectory(lua_State*, const char*);
 extern lua_State* xluaOpen(void);
 extern void xluaClose(lua_State*);
 
@@ -111,6 +113,7 @@ static void print_usage (const char *badoption) {
     lua_writestringerror("unrecognized option '%s'\n", badoption);
   lua_writestringerror(
   "usage: %s [options] [script [args]]\n"
+  "A directory or .zip file runs main.lua at its root and provides appio.\n"
   "Available options are:\n"
   "  -e stat   execute string 'stat'\n"
   "  -i        enter interactive mode after executing 'script'\n"
@@ -281,14 +284,89 @@ static int pushargs (lua_State *L) {
 }
 
 
+/* Leave the compiled main chunk or an error on the stack, like luaL_loadfilex.
+ * The searcher retains the application I/O for later requires, including
+ * at the interactive prompt. A ZIP in turn retains its binary stream. */
+static int loadapp (lua_State *L, const char *name, int isdir)
+{
+  static const char loader[] =
+    "local name, root = ...\n"
+    "local app, err\n"
+    "if root then\n"
+    "  app, err = ba.mkio(ba.openio('disk'), root)\n"
+    "else\n"
+    "  local fp = assert(io.open(name, 'rb'))\n"
+    "  local size, reason = fp:seek('end')\n"
+    "  if not size or size < 0 or size > 0xffffffff then\n"
+    "    fp:close()\n"
+    "    error(name..': '..(reason or 'invalid ZIP size for 32-bit reader'), 0)\n"
+    "  end\n"
+    "  app, err = ba.mkio(fp)\n"
+    "  if not app then fp:close() end\n"
+    "end\n"
+    "if not app then error(name..': '..err, 0) end\n"
+    "local function compile(path)\n"
+    "  local chunk, reason = app:loadfile(path)\n"
+    "  if not chunk then error(name..': '..reason, 0) end\n"
+    "  return chunk\n"
+    "end\n"
+    "local main = compile('main.lua')\n"
+    "local tail = name:sub(-1)\n"
+    "local prefix = (tail == '/' or tail == package.config:sub(1,1)) and name or name..'/'\n"
+    /* Keep preload and the embedded BAS modules ahead of application modules.
+     * Only a miss may fall through to the standard filesystem searchers. */
+    "table.insert(package.searchers, 3, function(mod)\n"
+    "  local base = mod:gsub('%.', '/')\n"
+    "  for _, path in ipairs{base..'.lua', base..'/init.lua'} do\n"
+    "    local st, why = app:stat(path)\n"
+    "    if st then return compile(path), prefix..path end\n"
+    "    if why ~= 'notfound' and why ~= 'enoent' then\n"
+    "      error(prefix..path..': '..why, 0)\n"
+    "    end\n"
+    "  end\n"
+    "  return 'no module '..mod..' in '..name\n"
+    "end)\n"
+    "appio = app\n"
+    "return main\n";
+  int status = luaL_loadbufferx(L, loader, sizeof(loader) - 1,
+                                "=xlua application loader", "t");
+  if (status != LUA_OK)
+  {
+    return status;
+  }
+  lua_pushstring(L, name);
+  if (isdir)
+  {
+    xluaPushDirectory(L, name);
+  }
+  return lua_pcall(L, isdir ? 2 : 1, 1, 0);
+}
+
+
 /* Run the command-line script with its arguments, reading stdin when requested. */
-static int handle_script (lua_State *L, char **argv) {
+static int handle_script (lua_State *L, char **argv)
+{
   int status;
   const char *fname = argv[0];
+  const char *ext = strrchr(fname, '.');
+  int isdir;
   if (strcmp(fname, "-") == 0 && strcmp(argv[-1], "--") != 0)
+  {
     fname = NULL;  /* stdin */
-  status = luaL_loadfilex(L, fname, "bt");
-  if (status == LUA_OK) {
+  }
+  isdir = fname && xluaIsDirectory(fname);
+  if (isdir || (ext && (ext[1] == 'z' || ext[1] == 'Z') &&
+                (ext[2] == 'i' || ext[2] == 'I') &&
+                (ext[3] == 'p' || ext[3] == 'P') && ext[4] == '\0'))
+  {
+    status = loadapp(L, fname, isdir);
+  }
+  else
+  {
+    status = luaL_loadfilex(L, fname, "bt");
+  }
+  if (status == LUA_OK)
+  {
     int n = pushargs(L);  /* push arguments to script */
     status = docall(L, n, LUA_MULTRET);
   }

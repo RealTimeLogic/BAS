@@ -10,7 +10,7 @@
  ****************************************************************************
  *   PROGRAM MODULE
  *
- *   $Id: SharkSslX25519_X64_Adapter.c 7194 2026-12-14 22:13:30Z gianluca $
+ *   $Id: SharkSslX25519_X64_Adapter.c 7212 2026-12-17 17:19:40Z gianluca $
  *
  *   COPYRIGHT:  Real Time Logic LLC, 2010 - 2026
  *
@@ -83,6 +83,14 @@ static int sharkssl_x25519_backend(void)
    }
    return value;
 }
+
+
+#if SHARKSSL_X25519_FIXED_BASE
+const U64 *sharkssl_ed25519_table(void)
+{
+   return (2 == sharkssl_x25519_backend()) ? sharkssl_x25519_base : NULL;
+}
+#endif
 
 
 /**

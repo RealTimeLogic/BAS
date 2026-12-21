@@ -10,7 +10,7 @@
  ****************************************************************************
  *   PROGRAM MODULE
  *
- *   $Id: SharkSslBigInt_X64.S 7188 2026-12-14 20:49:18Z gianluca $
+ *   $Id: SharkSslBigInt_X64.S 7222 2026-12-18 14:44:54Z gianluca $
  *
  *   COPYRIGHT:  Real Time Logic LLC, 2026
  *
@@ -57,15 +57,41 @@
  * and product+digit+carry fits U64. In REDC, R8 holds a single
  * carry bit for the next row. No intervening product reaches that digit.
  * Subtraction always runs and CMOV selects the result without a secret
- * branch or address. No division, optional CPU feature, SIMD state, call
- * or dynamic stack allocation. CT assumes data-independent MUL/IMUL
- * latency on the deployment processor; this is not an ISA guarantee.
+ * branch or address. CPUID selects BMI2/ADX for long rows, the
+ * diagonal squares and the final reduction. Timing resistance assumes
+ * operand-independent integer multiply latency on the processor.
  * Working registers are cleared before saved registers are restored.
  * These timing/cache properties do not provide power/EM resistance.
  */
 #if defined(__x86_64__) && defined(__ELF__) && !defined(__ILP32__)
 .intel_syntax noprefix
+.data
+.Lbigint_adx: .byte 0
 .text
+
+/** Cache 1 for BMI2 and ADX, 2 for the baseline. */
+.macro check_adx
+   cmp BYTE PTR [rip + .Lbigint_adx], 0
+   jne .Lchecked\@
+   mov r10, rbx
+   xor eax, eax
+   cpuid
+   cmp eax, 7
+   jb .Lbaseline\@
+   mov eax, 7
+   xor ecx, ecx
+   cpuid
+   and ebx, 0x80100
+   cmp ebx, 0x80100
+   jne .Lbaseline\@
+   mov BYTE PTR [rip + .Lbigint_adx], 1
+   mov rbx, r10
+   jmp .Lchecked\@
+.Lbaseline\@:
+   mov BYTE PTR [rip + .Lbigint_adx], 2
+   mov rbx, r10
+.Lchecked\@:
+.endm
 
 .macro save_regs
    push rbx
@@ -88,8 +114,10 @@
    .cfi_offset r15, -56
 .endm
 
-.macro restore_regs
+.macro restore_regs keep_eax=0
+   .if !\keep_eax
    xor eax, eax
+   .endif
    xor ecx, ecx
    xor edx, edx
    xor esi, esi
@@ -167,6 +195,14 @@
  * The accumulator stays in U64 order across rows. Only the input
  * pair needs a rotation in the inner loop.
  */
+.macro pair_adx displ, prev, high
+   rorx rax, QWORD PTR [rsi - 8 - \displ], 32
+   mulx \high, rax, rax
+   adcx rax, \prev
+   adox rax, QWORD PTR [rdi - \displ]
+   mov QWORD PTR [rdi - \displ], rax
+.endm
+
 .macro pair_product displ
    mov rax, QWORD PTR [rsi - 8 - \displ]
    ror rax, 32
@@ -185,6 +221,33 @@
  */
 .macro pair_row
    xor r10d, r10d
+   cmp ecx, 8
+   jb .Lrow_short\@
+   cmp BYTE PTR [rip + .Lbigint_adx], 1
+   jne .Lrow_short\@
+   mov rdx, r9
+.Lrow_eight\@:
+   /* CF carries the previous high product, OF the accumulated digits. */
+   xor eax, eax
+   pair_adx 0, r10, r9
+   pair_adx 8, r9, r10
+   pair_adx 16, r10, r9
+   pair_adx 24, r9, r10
+   pair_adx 32, r10, r9
+   pair_adx 40, r9, r10
+   pair_adx 48, r10, r9
+   pair_adx 56, r9, r10
+   mov eax, 0
+   adcx r10, rax
+   adox r10, rax
+   sub rsi, 64
+   sub rdi, 64
+   sub ecx, 8
+   jz .Lrow_done\@
+   cmp ecx, 8
+   jae .Lrow_eight\@
+   mov r9, rdx
+.Lrow_short\@:
    cmp ecx, 4
    jb .Lrow_tail\@
 .Lrow_four\@:
@@ -270,6 +333,7 @@ sharkssl_bigint_mul_x64:
    jz .Lmul_pair_start
    add r12, 4
 .Lmul_pair_start:
+   check_adx
    shr ebp, 1
    shr r15d, 1
    lea r8d, [rbp + r15]
@@ -368,6 +432,31 @@ sharkssl_bigint_mul_x64:
 .Lsquare_double:
    lea rbx, [r12 + rbp*8]
    lea rbx, [rbx + rbp*8]
+   cmp BYTE PTR [rip + .Lbigint_adx], 1
+   jne .Lsquare_plain
+
+   /* CF doubles the cross-products. OF adds the diagonal squares. */
+   mov ecx, ebp
+   xor eax, eax
+.Lsquare_adx:
+   rorx rdx, QWORD PTR [r13 - 8], 32
+   mulx r9, rax, rdx
+   mov rdi, QWORD PTR [rbx - 8]
+   mov rsi, QWORD PTR [rbx - 16]
+   adcx rdi, rdi
+   adox rdi, rax
+   adcx rsi, rsi
+   adox rsi, r9
+   rorx rdi, rdi, 32
+   rorx rsi, rsi, 32
+   mov QWORD PTR [rbx - 8], rdi
+   mov QWORD PTR [rbx - 16], rsi
+   lea r13, [r13 - 8]
+   lea rbx, [rbx - 16]
+   lea rcx, [rcx - 1]
+   jrcxz .Lsquare_finish
+   jmp .Lsquare_adx
+.Lsquare_plain:
    mov rdi, rbx
    lea ecx, [rbp + rbp]
    clc
@@ -398,6 +487,7 @@ sharkssl_bigint_mul_x64:
    sub rbx, 16
    dec ebp
    jnz .Lsquare_diagonal
+.Lsquare_finish:
    test r11, r11
    jz .Lmul_done
    mov r14, r13
@@ -476,6 +566,7 @@ sharkssl_bigint_redc_x64:
  * U64 digit at the high end. Convert that digit with its carry.
  */
 .Lredc_pair_start:
+   check_adx
    mov rax, QWORD PTR [r13 - 8]
    ror rax, 32
    imul rax, r15
@@ -507,6 +598,39 @@ sharkssl_bigint_redc_x64:
    dec r14d
    jnz .Lredc_pair_outer
    add DWORD PTR [r12], r8d
+
+   /* Subtract in U64 order. RORX and DEC preserve the borrow. */
+   cmp BYTE PTR [rip + .Lbigint_adx], 1
+   jne .Lredc_unpack
+   lea rdi, [r12 + rbp*8 - 4]
+   mov rsi, r13
+   mov ecx, ebp
+   clc
+.Lredc_sub_pair:
+   rorx rdx, QWORD PTR [rsi - 8], 32
+   mov rax, QWORD PTR [rdi]
+   sbb rax, rdx
+   mov QWORD PTR [rdi + rbp*8], rax
+   lea rdi, [rdi - 8]
+   lea rsi, [rsi - 8]
+   dec ecx
+   jnz .Lredc_sub_pair
+   mov eax, DWORD PTR [r12]
+   sbb eax, 0
+   mov DWORD PTR [r12], 0
+   lea rdi, [r12 + 4]
+   mov ecx, ebp
+.Lredc_select_pair:
+   mov rax, QWORD PTR [rdi]
+   cmovnc rax, QWORD PTR [rdi + rbp*8]
+   rorx rax, rax, 32
+   mov QWORD PTR [rdi], rax
+   mov QWORD PTR [rdi + rbp*8], 0
+   lea rdi, [rdi + 8]
+   dec ecx
+   jnz .Lredc_select_pair
+   jmp .Lredc_done
+.Lredc_unpack:
    lea rdi, [r12 + 4]
    mov ecx, ebp
    add ebp, ebp
@@ -551,6 +675,239 @@ sharkssl_bigint_redc_x64:
    restore_regs
    .cfi_endproc
 .size sharkssl_bigint_redc_x64, .-sharkssl_bigint_redc_x64
+
+/**
+ * Combine multiplication and reduction for 16..128 U32 words in
+ * groups of 16. Both operands have the width of the modulus. The
+ * caller supplies n words of work and 2*n+1 words for the result.
+ * Return zero without touching either buffer on CPUs without BMI2/ADX.
+ *
+ * R12 addresses the least significant U64 digit of the product.
+ * R13 points past the packed operand. Each row leaves its carry in
+ * the first unwritten digit. Keep U64 order until the final selection.
+ * The bound on T and the result layout are the same as for REDC.
+ */
+.macro mont_step displ, prev, high
+   mulx \high, rax, QWORD PTR [rsi - 8 - \displ]
+   adcx rax, \prev
+   adox rax, QWORD PTR [rdi - \displ]
+   mov QWORD PTR [rdi - \displ], rax
+.endm
+
+.macro mont_row
+   xor r10d, r10d
+.Lmont_eight\@:
+   xor eax, eax
+   mont_step 0, r10, r9
+   mont_step 8, r9, r10
+   mont_step 16, r10, r9
+   mont_step 24, r9, r10
+   mont_step 32, r10, r9
+   mont_step 40, r9, r10
+   mont_step 48, r10, r9
+   mont_step 56, r9, r10
+   mov eax, 0
+   adcx r10, rax
+   adox r10, rax
+   sub rsi, 64
+   sub rdi, 64
+   sub ecx, 8
+   jnz .Lmont_eight\@
+.endm
+
+.p2align 4
+.globl sharkssl_bigint_monpro_x64
+.hidden sharkssl_bigint_monpro_x64
+.type sharkssl_bigint_monpro_x64, @function
+sharkssl_bigint_monpro_x64:
+   .cfi_startproc
+   save_regs
+   mov r12, rdi
+   mov r11, rsi
+   mov r14, rdx
+   mov r15, rcx
+   mov ebp, r8d
+   movd xmm4, r9d
+   mov r13, QWORD PTR [rsp + 56]
+   check_adx
+   cmp BYTE PTR [rip + .Lbigint_adx], 1
+   jne .Lmont_plain
+   lea r12, [r12 + rbp*8 - 4]
+   lea r13, [r13 + rbp*4]
+   lea r14, [r14 + rbp*4]
+   lea r15, [r15 + rbp*4]
+   lea r11, [r11 + rbp*4]
+   shr ebp, 1
+   mov rbx, r12
+
+   /* Pack the multiplicand and zero the low half of the product. */
+   mov ecx, ebp
+   pxor xmm1, xmm1
+   neg rcx
+.Lmont_pack:
+   movdqu xmm0, XMMWORD PTR [r11 + rcx*8]
+   pshufd xmm0, xmm0, 0xb1
+   movdqu XMMWORD PTR [r13 + rcx*8], xmm0
+   movdqu XMMWORD PTR [r12 + rcx*8 + 8], xmm1
+   add rcx, 2
+   jnz .Lmont_pack
+   mov r8d, ebp
+   cmp r11, r14
+   je .Lmont_square
+.Lmont_mul:
+   rorx rdx, QWORD PTR [r14 - 8], 32
+   mov rdi, rbx
+   mov rsi, r13
+   mov ecx, ebp
+   mont_row
+   mov QWORD PTR [rdi], r10
+   sub rbx, 8
+   sub r14, 8
+   dec r8d
+   jnz .Lmont_mul
+   jmp .Lmont_reduce
+
+   /* Each row starts just above the diagonal. */
+.Lmont_square:
+   sub rbx, 8
+   mov r11, r13
+   dec r8d
+.Lmont_cross:
+   sub r11, 8
+   mov rdx, QWORD PTR [r11]
+   mov rsi, r11
+   mov rdi, rbx
+   mov ecx, r8d
+   xor r10d, r10d
+   test ecx, 1
+   jz .Lmont_even
+   mulx r10, rax, QWORD PTR [rsi - 8]
+   add QWORD PTR [rdi], rax
+   adc r10, 0
+   sub rsi, 8
+   sub rdi, 8
+.Lmont_even:
+   test ecx, 2
+   jz .Lmont_four
+   mont_step 0, r10, r9
+   mont_step 8, r9, r10
+   mov eax, 0
+   adcx r10, rax
+   adox r10, rax
+   sub rsi, 16
+   sub rdi, 16
+.Lmont_four:
+   shr ecx, 2
+   jz .Lmont_store
+.Lmont_loop:
+   xor eax, eax
+   mont_step 0, r10, r9
+   mont_step 8, r9, r10
+   mont_step 16, r10, r9
+   mont_step 24, r9, r10
+   mov eax, 0
+   adcx r10, rax
+   adox r10, rax
+   sub rsi, 32
+   sub rdi, 32
+   dec ecx
+   jnz .Lmont_loop
+.Lmont_store:
+   mov QWORD PTR [rdi], r10
+   sub rbx, 16
+   dec r8d
+   jnz .Lmont_cross
+   mov QWORD PTR [rbx], 0
+   mov rbx, r12
+   mov rsi, r13
+   mov ecx, ebp
+   xor eax, eax
+.Lmont_diag:
+   mov rdx, QWORD PTR [rsi - 8]
+   mulx r9, rax, rdx
+   mov rdi, QWORD PTR [rbx]
+   mov r10, QWORD PTR [rbx - 8]
+   adcx rdi, rdi
+   adox rdi, rax
+   adcx r10, r10
+   adox r10, r9
+   mov QWORD PTR [rbx], rdi
+   mov QWORD PTR [rbx - 8], r10
+   lea rsi, [rsi - 8]
+   lea rbx, [rbx - 16]
+   lea rcx, [rcx - 1]
+   jrcxz .Lmont_reduce
+   jmp .Lmont_diag
+
+   /* Reuse the same work area for the modulus. */
+.Lmont_reduce:
+   mov ecx, ebp
+   neg rcx
+.Lmont_mod:
+   movdqu xmm0, XMMWORD PTR [r15 + rcx*8]
+   pshufd xmm0, xmm0, 0xb1
+   movdqu XMMWORD PTR [r13 + rcx*8], xmm0
+   add rcx, 2
+   jnz .Lmont_mod
+   movd r15d, xmm4
+   mov rax, QWORD PTR [r13 - 8]
+   imul rax, r15
+   add rax, 2
+   imul r15, rax
+   xor r11d, r11d
+   mov rbx, r12
+   mov r8d, ebp
+.Lmont_outer:
+   mov rdx, QWORD PTR [rbx]
+   imul rdx, r15
+   mov rdi, rbx
+   mov rsi, r13
+   mov ecx, ebp
+   mont_row
+   bt r11d, 0
+   adc QWORD PTR [rdi], r10
+   setc r11b
+   sub rbx, 8
+   dec r8d
+   jnz .Lmont_outer
+
+   /* Save the trial subtraction in the low half. Clear work as we go. */
+   mov rdi, rbx
+   mov rsi, r13
+   mov rcx, rbp
+   clc
+.Lmont_sub:
+   mov rax, QWORD PTR [rdi]
+   sbb rax, QWORD PTR [rsi - 8]
+   mov QWORD PTR [rdi + rbp*8], rax
+   mov QWORD PTR [rsi - 8], 0
+   lea rsi, [rsi - 8]
+   lea rdi, [rdi - 8]
+   dec ecx
+   jnz .Lmont_sub
+   sbb r11d, 0
+   mov DWORD PTR [rdi + 4], 0
+   mov ecx, ebp
+.Lmont_select:
+   mov rax, QWORD PTR [rbx]
+   cmovnc rax, QWORD PTR [rbx + rbp*8]
+   rorx rax, rax, 32
+   mov QWORD PTR [rbx], rax
+   mov QWORD PTR [rbx + rbp*8], 0
+   lea rbx, [rbx - 8]
+   dec ecx
+   jnz .Lmont_select
+   pxor xmm0, xmm0
+   pxor xmm4, xmm4
+   mov eax, 1
+   jmp .Lmont_end
+.Lmont_plain:
+   pxor xmm4, xmm4
+   xor eax, eax
+.Lmont_end:
+   restore_regs 1
+   .cfi_endproc
+.size sharkssl_bigint_monpro_x64, .-sharkssl_bigint_monpro_x64
 
 .p2align 4
 .globl SharkSslBigInt_add

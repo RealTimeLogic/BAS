@@ -10,7 +10,7 @@
  ****************************************************************************
  *   PROGRAM MODULE
  *
- *   $Id: BaConfig.h 7038 2026-11-30 20:47:21Z wini $
+ *   $Id: BaConfig.h 7239 2026-12-20 21:01:44Z wini $
  *
  *   COPYRIGHT:  Real Time Logic LLC, 2023 - 2026
  *
@@ -377,6 +377,19 @@
 #endif
 #if BA_ENABLE_LUA_STDIO != 0 && BA_ENABLE_LUA_STDIO != 1
 #error BA_ENABLE_LUA_STDIO must be 0 or 1
+#endif
+
+/** \def BA_LUA_STRIP_LIBRARY_LOCALS
+ * Set to 1 to omit local variable debug records when compiling source
+ * libraries under .lua/ on the BAS VM I/O. The default is 0.
+ * Applies to the BAS Lua parser, including Mako and Xedge.
+ * See \ref baconfig_lua_runtime for debugger behavior.
+ */
+#ifndef BA_LUA_STRIP_LIBRARY_LOCALS
+#define BA_LUA_STRIP_LIBRARY_LOCALS 0
+#endif
+#if BA_LUA_STRIP_LIBRARY_LOCALS != 0 && BA_LUA_STRIP_LIBRARY_LOCALS != 1
+#error BA_LUA_STRIP_LIBRARY_LOCALS must be 0 or 1
 #endif
 
 /** \def BA_LUA_USE_DLOPEN

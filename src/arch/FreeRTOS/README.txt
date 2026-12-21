@@ -3,55 +3,80 @@ Barracuda Web Server and App Server on FreeRTOS
 
 Use this port to run Barracuda Embedded Web Server (BWS) or Barracuda
 App Server (BAS) with FreeRTOS+TCP or lwIP. BWS provides native C/C++ web
-services; BAS adds Lua and Lua Server Pages (LSP).
+services. BAS adds Lua and Lua Server Pages (LSP).
 
 For a first BAS application, start with Xedge in examples/xedge. Its build
-guide covers resources, startup, and hardware bindings:
+guide covers resources, startup and hardware bindings.
   https://github.com/RealTimeLogic/BAS/blob/main/doc/compiling.md#xedge-rtos
 
-Build files
------------
+Choose the sources for your board
+---------------------------------
 
-The source lists below use the full BAS SDK layout. See "Full SDK source
-layout" at the end of this guide for the GitHub package equivalents.
+Start with a working FreeRTOS network project. The following steps use
+the full SDK and compile the core and port separately. For other layouts,
+see "Full SDK source layout" below.
 
-Compile exactly one library:
+1. Define BA_FREERTOS for the server and application. Compile one core
+   as C and add src/arch/FreeRTOS/ThreadLib.c.
 
-  amalgamation/BWSCore.c    Native C/C++ applications
-  amalgamation/BASCore.c    Applications using Lua or Xedge
+     amalgamation/BWSCore.c    Native C/C++ application
+     amalgamation/BASCore.c    Application using Lua or Xedge
 
-Add src/arch/FreeRTOS/ThreadLib.c and select one network port:
+   Enable timers, mutexes and task notifications in FreeRTOSConfig.h.
+   Include xTaskGetCurrentTaskHandle, vTaskDelay and vTaskDelete.
 
-  FreeRTOS+TCP
-    Source:  src/arch/FreeRTOS/SoDisp.c
-    Headers: inc and inc/arch/FreeRTOS
+2. Add one dispatcher and the matching include paths. Keep your board's
+   kernel and network headers on the include path.
 
-  lwIP
-    Source:  src/arch/NET/LwIP/SoDisp.c
-    Headers: inc, inc/arch/NET/LwIP, and inc/arch/FreeRTOS
+   FreeRTOS+TCP
+     Source     src/arch/FreeRTOS/SoDisp.c
+     Headers    inc/arch/FreeRTOS, inc
 
-For lwIP, put its network headers before the FreeRTOS headers. Define
-BA_FREERTOS in the build and BA_LWIP when using lwIP. Add your application
-sources and initialize the board and network before starting the server.
+     Enable ipconfigSUPPORT_SELECT_FUNCTION=1 in FreeRTOSIPConfig.h.
+     Define BA_FREERTOS_PLUS_TCP with an empty value for this source
+     file (-DBA_FREERTOS_PLUS_TCP= with GCC, /DBA_FREERTOS_PLUS_TCP=
+     with MSVC). The file tests the macro before including HttpCfg.h.
+     Without it the file compiles but supplies no SoDisp_run function.
+
+   lwIP
+     Source     src/arch/NET/LwIP/SoDisp.c
+     Headers    inc/arch/NET/LwIP, inc/arch/FreeRTOS, inc
+
+     Define BA_LWIP throughout the build. Both port directories contain
+     HttpCfg.h, so put the lwIP directory first. See "FreeRTOS and lwIP"
+     below for the required lwipopts.h settings.
+
+3. Add your application. Check the compiler's include trace for the
+   selected HttpCfg.h and the FreeRTOS ThreadLibArch.h. Check the link
+   map for a single definition of SoDisp_run.
 
 Memory allocation
 -----------------
 
-The port defaults to the C runtime's malloc, realloc, and free. Lua makes
-frequent use of realloc, so choose an allocator suited to your workload.
+The separate core build above uses the C runtime's malloc, realloc and
+free by default. Lua makes frequent use of realloc.
 
-To use the included dlmalloc allocator, compile xrc/malloc/dlmalloc.c and set
-BA_ALLOCATOR=BA_ALLOCATOR_DLMALLOC throughout the build. Initialize its
-heap before any Barracuda allocation:
+To use dlmalloc, set BA_ALLOCATOR=BA_ALLOCATOR_DLMALLOC throughout the
+build. Both SDK cores include xrc/malloc/dlmalloc.c with this setting.
+Compiling it separately would duplicate the allocator. For a native BWS
+build, set NO_MALLINFO=1 to omit the Lua memory statistics functions
+and their Lua header dependency.
+
+In your C startup file, reserve a dedicated heap and initialize it before
+the first Barracuda allocation.
 
   #include <dlmalloc.h>
 
-  /* Example heap size; measure your application's peak use. */
+  /* Example heap size. Measure your application's peak use. */
   static char poolBuf[1024 * 1024];
-  init_dlmalloc(poolBuf, poolBuf + sizeof(poolBuf));
+  static void initServerHeap(void)
+  {
+     init_dlmalloc(poolBuf, poolBuf + sizeof(poolBuf));
+  }
 
-Keep the buffer alive for the server's lifetime. Account for application
-data, concurrent connections, TLS, and thread stacks when sizing memory.
+Call initServerHeap() from a task before starting the server. Its mutexes
+require FreeRTOS support. Keep the buffer alive for the server's lifetime.
+Budget separately for task stacks and network buffers.
 
 Optional FreeRTOS+FAT storage
 ----------------------------
@@ -65,77 +90,41 @@ You can also keep the web application in an embedded ZIP and serve it
 through ZipIo, without a native filesystem. NetIo provides another option
 for loading files over the network during development.
 
-Example startup code
---------------------
+Start the server
+----------------
 
-This skeleton shows where to initialize dlmalloc and install trace and
-fatal-error callbacks. Supply those callbacks for your board, initialize
-networking and cryptographic entropy, and choose a task stack and priority
-for your application before using it.
+Install the board's fatal error handler with HttpServer_setErrHnd before
+starting the server. The handler must not return. If you enable tracing,
+use HttpTrace_setFLushCallback and write the supplied number of bytes.
 
+Wait for the network interface to have an address. Run the server in a
+dedicated task and check that xTaskCreate returns pdPASS. Choose its
+priority for your system and measure the stack high-water mark under load.
 
-#include <HttpServer.h>
-#include <HttpTrace.h>
+For a first test, follow doc/en/Porting.html#first-request. It adapts
+the SDK's status example to expose serveStatus() to a C task. If your
+chosen example supplies barracuda() instead, call that entry point.
+Handle startup errors and dispatcher exit in the task. Before using TLS,
+initialize the board's entropy source and set the clock.
 
-extern void init_dlmalloc(char* heapstart, char* heapend);
+FreeRTOS and lwIP
+-----------------
 
-static void
-myErrHandler(BaFatalErrorCodes ecode1,
-             unsigned int ecode2,
-             const char* file,
-             int line)
-{
-   // Do error handling / reboot
-}
+Use the netconn API with the RTOS. Set these options in lwipopts.h and
+rebuild lwIP and the application with the same configuration.
 
-
-static void
-writeHttpTrace(char* buf, int bufLen)
-{
-   buf[bufLen]=0; /* Zero terminate. Bufsize is at least bufLen+1. */
-   //Emit buffer e.g. printf("%s", buf);
-}
- 
-
-/* The Barracuda examples entry function. Link with one of
-   the examples.
-*/
-extern void barracuda(void);
-
-/* dlmalloc and its allocator buffer */
-extern void init_dlmalloc(char* heapstart, char* heapend);
-static char poolBuf[1024 * 1024];
-
-/* The Barracuda thread
-*/
-static void
-barracudaTask(void* notused)
-{
-   (void)notused;
-   init_dlmalloc(poolBuf, poolBuf + sizeof(poolBuf));
-   HttpTrace_setFLushCallback(writeHttpTrace);
-   HttpServer_setErrHnd(myErrHandler);
-   barracuda(); /* Run the Barracuda example code. Function never returns. */
-}
-
-.
-.
-.
-
-xTaskCreate(barracudaTask, /* The function that implements the demo task. */
-      "BAS", /* The name to assign to the task being created. */
-      2000,  /* The stack size in WORDS. */
-      NULL,  /* The task parameter is not being used. */
-      4,     /* The priority at which the task being created will run. */
-      NULL);
-    
-
------------------------------ FreeRTOS and lwIP
-
-Enable these settings in lwIP's lwipopts.h:
+#define NO_SYS                          0
+#define LWIP_NETCONN                    1
+#define LWIP_NETCONN_SEM_PER_THREAD     1
 #define LWIP_DNS                        1
 #define LWIP_SO_RCVTIMEO                1
 #define LWIP_NETCONN_FULLDUPLEX         1
+
+Check your lwIP version's full-duplex requirements. With per-thread
+semaphores, the system port must implement LWIP_NETCONN_THREAD_SEM_GET,
+LWIP_NETCONN_THREAD_SEM_ALLOC and LWIP_NETCONN_THREAD_SEM_FREE. Check
+semaphore setup and cleanup for each task that uses the netconn API.
+Building the Barracuda sources alone cannot check these hooks.
 
 Optional IPv6 support requires lwIP 2.1 or later with both LWIP_IPV4=1 and
 LWIP_IPV6=1. Compile BAS with BA_ENABLE_IPV6=1; leaving it disabled retains
@@ -165,11 +154,9 @@ Xedge32 uses the SDK's unmodified IPv6 reassembler and permits builds with
 IPv6 reassembly enabled. This known native-stack issue remains until fixed
 in the SDK; Xedge32 does not apply an automatic lwIP patch.
 
-The port requires LWIP_NETCONN_FULLDUPLEX=1 at compile time. Mutex release
-remains conditional on the caller, blocking mode and termination marker;
-full-duplex support does not mean the mutex is always released. IPv6 does not
-change this behavior. Retest blocked read/write cancellation with both
-address families.
+Mutex release remains conditional on the caller, blocking mode and
+termination marker. Enabling IPv6 leaves this behavior unchanged. Retest
+blocked read and write cancellation with both address families.
 
 The lwIP netconn callback reports socket events but has no user-data
 pointer. By default, the BAS port stores its pointer in an integer field,
@@ -197,12 +184,13 @@ SDK build with explicitly selected ports, use these equivalents:
   src/arch/NET/                   src/arch/NET/
   inc/arch/NET/                   inc/arch/NET/
   src/DiskIo/                    xrc/DiskIo/
-  src/dlmalloc.c                 xrc/malloc/dlmalloc.c
+  src/dlmalloc.c                 Included by the core when selected
 
 ThreadLib.c and the OS-specific header directories keep the same paths.
 Both core files include zlib.
 
 The SDK also provides amalgamation/BAS.c and amalgamation/BWS.c, which
-include the default target ports. If you use one of those wrappers, do
-not add a second copy of its port sources. See amalgamation/README.txt
-and examples/xedge/readme.html in the SDK for its build instructions.
+include the default target ports. The BWS.c FreeRTOS profile selects
+lwIP and defaults to dlmalloc. If you use a wrapper, omit the separate
+core and port sources above. See amalgamation/README.txt for the SDK
+source choices and examples/xedge/readme.html for Xedge builds.

@@ -1,4 +1,4 @@
-/*
+/**
  *     ____             _________                __                _
  *    / __ \___  ____ _/ /_  __(_)___ ___  ___  / /   ____  ____ _(_)____
  *   / /_/ / _ \/ __ `/ / / / / / __ `__ \/ _ \/ /   / __ \/ __ `/ / ___/
@@ -10,7 +10,7 @@
  ****************************************************************************
  *   PROGRAM MODULE
  *
- *   $Id: SharkSslCrypto.h 7195 2026-12-15 01:44:42Z wini $
+ *   $Id: SharkSslCrypto.h 7225 2026-12-19 22:36:09Z gianluca $
  *
  *   COPYRIGHT:  Real Time Logic LLC, 2010 - 2026
  *
@@ -400,6 +400,52 @@ SHARKSSL_API int sharkssl_mldsa_sign_private(U8 *signature, size_t signatureCapa
                                              const U8 *publicKey, size_t publicKeyLen,
                                              const U8 *message, size_t messageLen,
                                              const U8 *context, size_t contextLen);
+#if SHARKSSL_MLDSA_SIGN_CACHE_MATRIX
+/* Opaque ML-DSA signing key. Release with sharkssl_mldsa_free_key(). */
+typedef struct SharkSslMldsaSigningKey SharkSslMldsaSigningKey;
+
+/**
+ * Prepare a private key for repeated hedged ML-DSA signatures.
+ * \ingroup RayCryptoApi
+ * Accepts the same key formats and performs the same checks as
+ * sharkssl_mldsa_sign_private(). Requires SHARKSSL_MLDSA_SIGN_CACHE_MATRIX.
+ * The key owns its storage. The input buffers are not retained.
+ * \param[out] key Receives the key on success, NULL on failure.
+ * \param privateKey A 32-byte seed or a raw FIPS 204 expanded private key.
+ * \param privateKeyLen Private key length in bytes.
+ * \param publicKey Matching raw public key.
+ * \param publicKeyLen Public key length in bytes (1312, 1952 or 2592).
+ * \return 0, SHARKSSL_MLDSA_INVALID or SHARKSSL_MLDSA_NO_MEMORY.
+ */
+SHARKSSL_API int sharkssl_mldsa_prepare_key(SharkSslMldsaSigningKey **key,
+                                            const U8 *privateKey, size_t privateKeyLen,
+                                            const U8 *publicKey, size_t publicKeyLen);
+
+/**
+ * Sign an original message with a prepared key. Initialize the native RNG
+ * before signing. Each call uses fresh randomness and its own workspace.
+ * \ingroup RayCryptoApi
+ * \param[out] signature Buffer for the raw signature.
+ * \param signatureCapacity Signature buffer capacity in bytes.
+ * \param key Key returned by sharkssl_mldsa_prepare_key().
+ * \param message Message bytes. May be NULL for an empty message.
+ * \param messageLen Message length in bytes.
+ * \param context Application context. May be NULL when contextLen is zero.
+ * \param contextLen Context length in bytes, from 0 through 255.
+ * \return Same status codes as sharkssl_mldsa_sign_private().
+ */
+SHARKSSL_API int sharkssl_mldsa_sign_prepared(U8 *signature, size_t signatureCapacity,
+                                              const SharkSslMldsaSigningKey *key,
+                                              const U8 *message, size_t messageLen,
+                                              const U8 *context, size_t contextLen);
+
+/**
+ * Clear and release a prepared ML-DSA key after all signing calls have returned.
+ * \ingroup RayCryptoApi
+ * \param key Key returned by sharkssl_mldsa_prepare_key(), or NULL.
+ */
+SHARKSSL_API void sharkssl_mldsa_free_key(SharkSslMldsaSigningKey *key);
+#endif
 /**
  * Derive a raw ML-DSA-44 public key from a 32-byte seed.
  * \ingroup RayCryptoApi

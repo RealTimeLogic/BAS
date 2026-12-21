@@ -10,7 +10,7 @@
  ****************************************************************************
  *            PROGRAM MODULE
  *
- *   $Id: CspCompile.cpp 7082 2026-12-03 20:21:49Z wini $
+ *   $Id: CspCompile.cpp 7231 2026-12-20 02:36:26Z wini $
  *
  *   COPYRIGHT:  Real Time Logic, 2002 - 2026
  *
@@ -534,7 +534,8 @@ ProcessDynamicHtml::ProcessDynamicHtml(std::string name,
 
    if(_prologSect)
       _prologSect->emit(_out);
-   _out << i3 << "if(!cspCheckCondition(request, response)) {\n";
+   // Keep the shared cleanup label reachable even when a page has no HTML.
+   _out << i3 << "if(cspCheckCondition(request, response)) goto L_epilogue;\n{\n";
 
    SectionList::iterator iter;
    for(iter = _sectList.begin() ; iter != _sectList.end() ; iter++)

@@ -2,7 +2,7 @@
 
 Build **Mako Server** to run Lua and web applications on a desktop, server, or embedded Linux system. Build **Xedge** to run them in device firmware, with a browser-based development environment.
 
-Both use the Barracuda App Server (BAS) library in this repository. The build sections distinguish high-level operating systems (HLOS), such as Linux and Windows, from real-time operating systems (RTOS). Choose a build below, then refer to the shared source and porting details as needed.
+Both use the Barracuda App Server (BAS) library in this repository. You can start a control panel on your computer with Mako, then reuse the Lua pages in Xedge when the board is ready. A Lua binding connects those pages to your hardware driver. The build sections distinguish high-level operating systems (HLOS), such as Linux and Windows, from real-time operating systems (RTOS). Choose a build below, then refer to the shared source and porting details as needed.
 
 ## Choose Your Build Path
 
@@ -610,6 +610,12 @@ Add `inc` to every build's include path. Check the selected port against your SD
 See the [Mako Server download page](https://makoserver.net/download/overview/) for additional platform and compile examples.
 
 ## RTOS Build Examples
+
+See [Supported Platforms](https://realtimelogic.com/ba/doc/en/Platforms.html) for board projects and the full SDK configuration table. The source files above apply to this GitHub package.
+
+### ThreadX
+
+Use [Xedge4ThreadX](https://github.com/RealTimeLogic/Xedge4ThreadX) for a board project with NetX Duo. The [ThreadX guide](../src/arch/ThreadX/readme.txt) covers integration in an existing project.
 
 ### Zephyr
 

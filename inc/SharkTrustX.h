@@ -10,7 +10,7 @@
  ****************************************************************************
  *   PROGRAM MODULE
  *
- *   $Id: SharkTrustX.h 7038 2026-11-30 20:47:21Z wini $
+ *   $Id: SharkTrustX.h 7244 2026-12-21 18:08:28Z wini $
  *
  *   COPYRIGHT:  Real Time Logic LLC, 2026
  *
@@ -65,6 +65,11 @@
  * SHARKSSL_ENABLE_CERTINFO_PARSE_API=1. BWS includes the client and its
  * dependencies; do not compile SharkTrustX.c separately. Compile the portal's
  * generated tokengen.c with TOKENGEN_C_API.
+ *
+ * The client creates separate P-384 keys for new accounts and certificates.
+ * Keep P-256 and SHA-256 enabled alongside P-384 and SHA-384. A saved
+ * P-256 account continues to sign with ES256. Renewal replaces only the
+ * certificate key and keeps the current certificate active until installation.
  *
  * One client manages one HTTPS port, using IPv6 first and then IPv4 when
  * BA_ENABLE_IPV6 is enabled. Hold the server dispatcher mutex when

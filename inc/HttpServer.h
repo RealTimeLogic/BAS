@@ -10,7 +10,7 @@
  ****************************************************************************
  *   PROGRAM MODULE
  *
- *   $Id: HttpServer.h 7199 2026-12-16 14:43:09Z wini $
+ *   $Id: HttpServer.h 7228 2026-12-20 02:17:22Z wini $
  *
  *   COPYRIGHT:  Real Time Logic LLC, 2003 - 2026
  *
@@ -33,9 +33,9 @@
  ****************************************************************************
  */
 
-#define BASLIB_VER_NO 7205
+#define BASLIB_VER_NO 7245
 #define BASLIB_VER_M(x) #x
-#define BASLIB_VER BASLIB_VER_M(7205)
+#define BASLIB_VER BASLIB_VER_M(7245)
 
 /*! \page HttpDirVolatileMem Volatile/temporary memory used as name in a HttpDir/HttpPage
 
@@ -3209,12 +3209,11 @@ typedef struct
 #endif
 
 /**
-   Use an instance of this class if you want to override the default
-   web-server parameters. An instance of this class can be created on
-   the stack in a function. The object is of no use after the call to
-   the HttpServer constructor. You should not create an instance of
-   this class unless you want to change the default parameters in an
-   HttpServer instance.
+   Configure connection slots, HTTP commands and buffers before constructing
+   HttpServer. The constructor uses the defaults when you omit this object.
+   You can create it on the stack. Construction consumes the command count,
+   so initialize a fresh configuration for each server.
+   See the <a href="../../../Memory.html#http">HTTP buffer example</a>.
 */
 typedef struct HttpServerConfig
 {
@@ -3308,17 +3307,17 @@ typedef struct HttpServerConfig
       */
       int setCommit(U16 size);
 
-      /** The number of HttpCommand instances created by the
-          web-server. This is by default set to one. You should not
-          change this value unless you use the HttpCmdThreadPool
-          class.
+      /** Set the number of HttpCommand objects allocated at startup.
+          The default is one. Each active command has its own request,
+          response header, response data and commit buffers. The request
+          and response header buffers can grow to their configured limits.
+          Allow additional space for the command object, parsed headers,
+          form parameters and allocator overhead. Idle connections do
+          not each need a command.
 
-          Creating more than one instance of this class is
-          expensive. The total memory consumption is N*M, where N is
-          the number of HttpCommand instances and M is the sum of all
-          buffers in an HttpCommand. M = Request buffer +
-          ResponseHeader buffer + ResponseData buffer + Commit buffer
-          + the size of HttpCommand.
+          Keep one command for synchronous handlers in the dispatcher.
+          If you use HttpCmdThreadPool, size the command pool for requests
+          that must run concurrently. This setter does not create threads.
        @param size Positive command count. Keep size+3 representable as U16.
           Increasing it also raises the connection count to at least size+3.
           @return 0 on success; -1 for a rejected value, leaving this setting unchanged.
@@ -3329,8 +3328,8 @@ typedef struct HttpServerConfig
           is the web-server's socket connection. The web-server
           supports HTTP1.1 persistent connections; thus, the
           web-server may maintain many idle client connections
-          simultaneously. It is recommended to set the size to 3
-          times the number of HttpCommand objects. An HttpConnection
+          simultaneously. Count open connections, including idle ones,
+          separately from active commands. An HttpConnection
           object can also queue incoming requests if the
           HttpCmdThreadPool class is used.
 
@@ -3354,7 +3353,9 @@ typedef struct HttpServerConfig
       /** Maximum allowed active HttpSession objects. The size can
           also be changed during runtime with method
           HttpSessionContainer::setMaxSessions.
-          Default value is set equal to NoOfHttpConnections.
+          The initial limit is 16. Reducing the connection count does
+          not lower this limit. Set the session limit last if you need
+          a smaller value.
        @param size Active-session limit, 1..65535. Independent of connection
           count after this setter; the connection setter may raise it again.
           @return 0 on success; -1 for a rejected value, leaving this setting unchanged.

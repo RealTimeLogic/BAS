@@ -10,7 +10,7 @@
 ;****************************************************************************
 ;*   PROGRAM MODULE
 ;*
-;*   $Id: SharkSslX25519_X64.asm 7194 2026-12-14 22:13:30Z gianluca $
+;*   $Id: SharkSslX25519_X64.asm 7212 2026-12-17 17:19:40Z gianluca $
 ;*
 ;*   COPYRIGHT:  Real Time Logic LLC, 2010 - 2026
 ;*
@@ -329,7 +329,7 @@ FIELD_SUB MACRO
     mov QWORD PTR [rcx+16], r11
     mov QWORD PTR [rcx+24], r8
 ENDM
-IFDEF SHARKSSL_X25519_TEST
+    ; Four-word field operations shared with Ed25519.
 PUBLIC sharkssl_x25519_mul4_adx
 sharkssl_x25519_mul4_adx PROC FRAME
     push rdi
@@ -396,6 +396,7 @@ sharkssl_x25519_sq4_adx PROC FRAME
     pop rdi
     ret
 sharkssl_x25519_sq4_adx ENDP
+IFDEF SHARKSSL_X25519_TEST
 PUBLIC sharkssl_x25519_scale4_adx
 sharkssl_x25519_scale4_adx PROC FRAME
     push rdi
@@ -414,6 +415,7 @@ sharkssl_x25519_scale4_adx PROC FRAME
     pop rdi
     ret
 sharkssl_x25519_scale4_adx ENDP
+ENDIF
 PUBLIC sharkssl_x25519_add4_adx
 sharkssl_x25519_add4_adx PROC FRAME
     .endprolog
@@ -426,7 +428,6 @@ sharkssl_x25519_sub4_adx PROC FRAME
     FIELD_SUB
     ret
 sharkssl_x25519_sub4_adx ENDP
-ENDIF
 
 ; Fixed inversion chain from SharkSSL C: 254 squarings and 11 multiplies.
 PUBLIC sharkssl_x25519_inv4_adx
@@ -607,15 +608,7 @@ inv_loop_7:
     pop rdi
     ret
 sharkssl_x25519_inv4_adx ENDP
-FIELD_RESULT MACRO outptr
-    lea rcx, [rsp+96]
-    lea rdx, [rsp+96]
-    call sharkssl_x25519_inv4_adx
-    mov rcx, QWORD PTR [rsp+outptr]
-    lea rdx, [rsp+64]
-    lea r8, [rsp+96]
-    FIELD_MUL
-    mov rcx, QWORD PTR [rsp+outptr]
+FIELD_CANONICAL MACRO
     mov r9, QWORD PTR [rcx+0]
     mov r10, QWORD PTR [rcx+8]
     mov r11, QWORD PTR [rcx+16]
@@ -653,6 +646,25 @@ FIELD_RESULT MACRO outptr
     mov QWORD PTR [rcx+8], r10
     mov QWORD PTR [rcx+16], r11
     mov QWORD PTR [rcx+24], r8
+ENDM
+
+PUBLIC sharkssl_ed25519_reduce_adx
+sharkssl_ed25519_reduce_adx PROC FRAME
+    .endprolog
+    FIELD_CANONICAL
+    ret
+sharkssl_ed25519_reduce_adx ENDP
+
+FIELD_RESULT MACRO outptr
+    lea rcx, [rsp+96]
+    lea rdx, [rsp+96]
+    call sharkssl_x25519_inv4_adx
+    mov rcx, QWORD PTR [rsp+outptr]
+    lea rdx, [rsp+64]
+    lea r8, [rsp+96]
+    FIELD_MUL
+    mov rcx, QWORD PTR [rsp+outptr]
+    FIELD_CANONICAL
 ENDM
 
 ; void raw(out32, scalar32, u32): scalar bytes are little-endian and unclamped.
@@ -959,6 +971,14 @@ xb_done:
     ret
 sharkssl_x25519_base_available ENDP
 
+    ; Bit 8 requests the Edwards coordinates before the conversion to u.
+PUBLIC sharkssl_ed25519_base_adx
+sharkssl_ed25519_base_adx PROC FRAME
+    .endprolog
+    or r9d, 256
+    jmp sharkssl_x25519_base_adx
+sharkssl_ed25519_base_adx ENDP
+
     ; void sharkssl_x25519_base_adx(out, scalar, table, level)
     ; Stack offsets 32, 64, 96 and 128 hold X, Y, Z and T.
     ; 160..287 hold H, E, G and F, 288..383 the selected point.
@@ -985,6 +1005,8 @@ sharkssl_x25519_base_adx PROC FRAME
     .endprolog
     mov QWORD PTR [rsp+424], rcx
     mov QWORD PTR [rsp+432], r8
+    mov DWORD PTR [rsp+468], r9d
+    and r9d, 255
     mov DWORD PTR [rsp+464], r9d
     mov rdi, rdx
 
@@ -1208,10 +1230,25 @@ xb_next:
     jnz xb_col
     dec DWORD PTR [rsp+448]
     jns xb_double
+    test DWORD PTR [rsp+468], 256
+    jz xb_montgomery
+    mov rax, QWORD PTR [rsp+424]
+    vmovdqu ymm0, YMMWORD PTR [rsp+32]
+    vmovdqu ymm1, YMMWORD PTR [rsp+64]
+    vmovdqu ymm2, YMMWORD PTR [rsp+96]
+    vmovdqu ymm3, YMMWORD PTR [rsp+128]
+    vmovdqu YMMWORD PTR [rax], ymm0
+    vmovdqu YMMWORD PTR [rax+32], ymm1
+    vmovdqu YMMWORD PTR [rax+64], ymm2
+    vmovdqu YMMWORD PTR [rax+96], ymm3
+    vzeroupper
+    jmp xb_clear
+xb_montgomery:
     vzeroupper
     ; Return u = (Z+Y)/(Z-Y).
     FIELD_SUMDIFF 64, 96, 96, 64
     FIELD_RESULT 424
+xb_clear:
     ; Erase the fixed scratch frame, including field intermediates.
     xor eax, eax
     mov ecx, 59

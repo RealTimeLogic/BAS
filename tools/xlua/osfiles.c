@@ -10,7 +10,7 @@
  ****************************************************************************
  *   PROGRAM MODULE
  *
- *   $Id: osfiles.c 7080 2026-12-03 19:45:48Z wini $
+ *   $Id: osfiles.c 7213 2026-12-17 18:35:02Z wini $
  *
  *   COPYRIGHT:  Real Time Logic LLC, 2026
  *
@@ -466,6 +466,64 @@ static const luaL_Reg exsyslib[] = {
    {NULL, NULL}
 };
 
+
+/* Recognize directory arguments, including Windows paths with a trailing slash. */
+int xluaIsDirectory(const char* path)
+{
+#ifdef _WIN32
+   DWORD attrs = GetFileAttributesA(path);
+   return attrs != INVALID_FILE_ATTRIBUTES && (attrs & FILE_ATTRIBUTE_DIRECTORY);
+#else
+   struct stat sb;
+   return stat(path, &sb) == 0 && S_ISDIR(sb.st_mode);
+#endif
+}
+
+/* Push the absolute DiskIo root without changing the working directory.
+ * Keep the native command-line spelling in arg[0]. */
+void xluaPushDirectory(lua_State* L, const char* path)
+{
+#ifdef _WIN32
+   WCHAR input[512], full[512];
+   char utf8[3 * _countof(full)];
+   DWORD i, len;
+   /* argv uses the process code page. Resolve in wide characters so the
+    * current directory can also contain characters outside that code page. */
+   if(!MultiByteToWideChar(CP_ACP, MB_ERR_INVALID_CHARS, path, -1,
+                           input, _countof(input)))
+   {
+      luaL_error(L, "Invalid or oversized directory path: %s", path);
+   }
+   len = GetFullPathNameW(input, _countof(full), full, NULL);
+   if(len < 3 || len >= _countof(full) || full[1] != L':')
+   {
+      luaL_error(L, "Cannot resolve directory on a Windows drive: %s", path);
+   }
+   /* DiskIo expects UTF-8 paths in /C/directory form. */
+   full[1] = full[0];
+   full[0] = L'/';
+   for(i = 2; i < len; i++)
+   {
+      if(full[i] == L'\\')
+      {
+         full[i] = L'/';
+      }
+   }
+   if(!WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, full, -1,
+                           utf8, sizeof(utf8), NULL, NULL))
+   {
+      luaL_error(L, "Cannot convert directory path to UTF-8: %s", path);
+   }
+   lua_pushstring(L, utf8);
+#else
+   char full[PATH_MAX + 1];
+   if(!realpath(path, full))
+   {
+      luaL_error(L, "Cannot resolve directory %s: %s", path, strerror(errno));
+   }
+   lua_pushstring(L, full);
+#endif
+}
 
 /* Add stat, files and fullpath to the interpreter's existing os table. */
 void xluaOpenOS(lua_State* L)

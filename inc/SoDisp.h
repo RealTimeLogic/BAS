@@ -10,7 +10,7 @@
  ****************************************************************************
  *   PROGRAM MODULE
  *
- *   $Id: SoDisp.h 7202 2026-12-16 19:37:27Z wini $
+ *   $Id: SoDisp.h 7209 2026-12-17 02:37:29Z wini $
  *
  *   COPYRIGHT:  Real Time Logic LLC, 2002-2026
  *
@@ -93,11 +93,17 @@ struct HttpServer;
  * \snippet{doc} sodisp.md sodisp-shutdown
  *
  * See SoDisp.h for the event loop, SoDispCon.h for connection operations,
- * \ref DispatcherMutext for the server's locking rules, and \ref MaxSockets
- * for port selection and capacity.
+ * \ref DispatcherMutext for locking, \ref sodisp_port_choose for port
+ * selection and \ref MaxSockets for connection capacity.
  */
 
-/*! \page DispatcherMutext The SoDisp mutex
+/*! \page DispatcherMutext Threading and Synchronization
+
+One thread runs the socket dispatcher. An HTTP handler can run on that
+thread or on a worker, depending on how you configure the server. In either
+case, the dispatcher mutex protects shared server state.
+
+\section dispatcher_mutex_context Who holds the dispatcher mutex
 
 SoDisp releases its mutex while waiting for socket activity and takes it
 again before calling a connection's receive or send-ready callback. A callback
@@ -111,9 +117,32 @@ connection, changing its events, or closing it. Release the mutex when that
 work is done. Acquiring it twice on the same thread can deadlock. Enter
 SoDisp::run with the mutex released so the loop can manage the lock itself.
 
+\section dispatcher_mutex_work Choosing how to handle a slow request
+
+For a status page, a short callback can read the latest sample and return.
+If the browser is sending a large file, \ref AsyncHttpDesign "asynchronous HTTP"
+lets the dispatcher handle other sockets between blocks. If a handler
+needs its own thread, HttpCmdThreadPool creates one worker per configured
+HttpCommand. Increasing the connection count alone does not add workers.
+See \ref MaxSockets for the two pools.
+
+Moving a handler to a worker still leaves it holding the mutex on entry.
+If the worker waits for a device while holding the lock, the dispatcher
+cannot run another protected callback. Before releasing the mutex for
+blocking work, arrange independent storage for the work and keep its
+dependencies alive. Reacquire the mutex before accessing shared state
+and check that the operation is still current. For Lua bindings, follow
+\ref LRelMutex "the binding-specific locking rules".
+
+\section dispatcher_mutex_callbacks Timers and shutdown
+
 The SharkSSL OpenSSL dispatcher helper uses a BaTimer with this same mutex.
 Its step and completion callbacks can run on either the socket task or the
 timer task. Both enter with the lock held. See \ref SoDispGuide.
+
+At shutdown, stop new work and finish pending callbacks before freeing
+their data. Stop the worker pool before destroying its server, and keep
+the dispatcher and mutex alive through server cleanup.
 
 \sa ThreadMutex, SoDisp::getMutex, SoDisp::mutexSet,
 SoDisp::mutexRelease,

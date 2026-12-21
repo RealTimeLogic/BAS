@@ -10,7 +10,7 @@
  ****************************************************************************
  *   PROGRAM MODULE
  *
- *   $Id: SharkSslEx.h 7195 2026-12-15 01:44:42Z wini $
+ *   $Id: SharkSslEx.h 7245 2026-12-21 18:19:10Z wini $
  *
  *   COPYRIGHT:  Real Time Logic LLC, 2013 - 2026
  *
@@ -176,8 +176,8 @@ typedef enum
  */
 
 /**
- * Return the peer's trust status and certificate. This function extends
- * #SharkSslCon_trustedCA with reference-name and optional certificate-date
+ * Return the peer's trust status and certificate. \anchor api_SharkSslCon_trusted
+ * This function extends #SharkSslCon_trustedCA with reference-name and optional certificate-date
  * checks. It returns #SharkSslConTrust_NotSSL with a NULL certificate output
  * until the current handshake completes and after connection invalidation.
  * Use a DNS name, a canonical dotted-decimal IPv4 address or an unbracketed

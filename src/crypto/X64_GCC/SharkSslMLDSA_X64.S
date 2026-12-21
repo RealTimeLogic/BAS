@@ -10,7 +10,7 @@
  ****************************************************************************
  *   PROGRAM MODULE
  *
- *   $Id: SharkSslMLDSA_X64.S 6956 2026-11-27 07:30:35Z gianluca $
+ *   $Id: SharkSslMLDSA_X64.S 7237 2026-12-20 18:36:03Z gianluca $
  *
  *   COPYRIGHT:  Real Time Logic LLC, 2026
  *
@@ -38,9 +38,9 @@
 .intel_syntax noprefix
 .text
 .p2align 4
-.globl sharkssl_mldsa_stage_avx2
-.type sharkssl_mldsa_stage_avx2, @function
-sharkssl_mldsa_stage_avx2:
+.globl sharkssl_mldsa_ntt_avx2
+.type sharkssl_mldsa_ntt_avx2, @function
+sharkssl_mldsa_ntt_avx2:
     .cfi_startproc
     mov r9, rcx
     mov r8, rdx
@@ -49,5 +49,19 @@ sharkssl_mldsa_stage_avx2:
 #include "../SharkSslMLDSA_X64.inc"
     ret
     .cfi_endproc
-.size sharkssl_mldsa_stage_avx2, .-sharkssl_mldsa_stage_avx2
+.size sharkssl_mldsa_ntt_avx2, .-sharkssl_mldsa_ntt_avx2
+
+.section .text.sharkssl_mldsa_permute4_avx2,"ax",@progbits
+.p2align 4
+.globl sharkssl_mldsa_permute4_avx2
+.type sharkssl_mldsa_permute4_avx2, @function
+sharkssl_mldsa_permute4_avx2:
+    .cfi_startproc
+    mov r8, rdx
+    mov rcx, rdi
+    mov rdx, rsi
+#include "../SharkSslMLDSAKeccak4_X64.inc"
+    ret
+    .cfi_endproc
+.size sharkssl_mldsa_permute4_avx2, .-sharkssl_mldsa_permute4_avx2
 .section .note.GNU-stack,"",@progbits

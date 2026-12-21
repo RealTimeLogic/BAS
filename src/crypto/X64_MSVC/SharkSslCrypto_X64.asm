@@ -10,7 +10,7 @@
 ;****************************************************************************
 ;*   PROGRAM MODULE
 ;*
-;*   $Id: SharkSslCrypto_X64.asm 6839 2026-11-15 20:04:52Z gianluca $
+;*   $Id: SharkSslCrypto_X64.asm 7212 2026-12-17 17:19:40Z gianluca $
 ;*
 ;*   COPYRIGHT:  Real Time Logic LLC, 2010 - 2026
 ;*
@@ -432,68 +432,73 @@ sharkssl_gcm_crypt_blocks PROC FRAME
     .pushreg r14
     push r15
     .pushreg r15
-    sub rsp, 208
-    .allocstack 208
-    .endprolog
-
-    movdqu XMMWORD PTR [rsp], xmm6
+    sub rsp, 320
+    .allocstack 320
+    movdqu XMMWORD PTR [rsp+0], xmm6
+    .savexmm128 xmm6, 0
     movdqu XMMWORD PTR [rsp+16], xmm7
+    .savexmm128 xmm7, 16
     movdqu XMMWORD PTR [rsp+32], xmm8
+    .savexmm128 xmm8, 32
+    movdqu XMMWORD PTR [rsp+176], xmm9
+    .savexmm128 xmm9, 176
+    movdqu XMMWORD PTR [rsp+192], xmm10
+    .savexmm128 xmm10, 192
+    movdqu XMMWORD PTR [rsp+208], xmm11
+    .savexmm128 xmm11, 208
+    movdqu XMMWORD PTR [rsp+224], xmm12
+    .savexmm128 xmm12, 224
+    movdqu XMMWORD PTR [rsp+240], xmm13
+    .savexmm128 xmm13, 240
+    movdqu XMMWORD PTR [rsp+256], xmm14
+    .savexmm128 xmm14, 256
+    movdqu XMMWORD PTR [rsp+272], xmm15
+    .savexmm128 xmm15, 272
+    .endprolog
 
     mov r12, rcx
     mov r13, rdx
     mov r14, r8
     mov r15, r9
-    mov rdi, QWORD PTR [rsp+304]
-    mov esi, DWORD PTR [rsp+312]
-    mov ebx, DWORD PTR [rsp+320]
+    mov rdi, QWORD PTR [rsp+416]
+    mov esi, DWORD PTR [rsp+424]
+    mov ebx, DWORD PTR [rsp+432]
 
     cmp esi, 128
     jb gcm_four_block_entry
 
+    xor r11d, r11d
 gcm_eight_block_loop:
-    mov eax, DWORD PTR [r13+12]
-    bswap eax
-    inc eax
-    mov edx, eax
-    bswap edx
-    mov DWORD PTR [r13+12], edx
-    movdqu xmm0, XMMWORD PTR [r13]
-    inc eax
-    mov edx, eax
-    bswap edx
-    mov DWORD PTR [r13+12], edx
-    movdqu xmm1, XMMWORD PTR [r13]
-    inc eax
-    mov edx, eax
-    bswap edx
-    mov DWORD PTR [r13+12], edx
-    movdqu xmm2, XMMWORD PTR [r13]
-    inc eax
-    mov edx, eax
-    bswap edx
-    mov DWORD PTR [r13+12], edx
-    movdqu xmm3, XMMWORD PTR [r13]
-    inc eax
-    mov edx, eax
-    bswap edx
-    mov DWORD PTR [r13+12], edx
-    movdqu xmm4, XMMWORD PTR [r13]
-    inc eax
-    mov edx, eax
-    bswap edx
-    mov DWORD PTR [r13+12], edx
-    movdqu xmm5, XMMWORD PTR [r13]
-    inc eax
-    mov edx, eax
-    bswap edx
-    mov DWORD PTR [r13+12], edx
-    movdqu xmm6, XMMWORD PTR [r13]
-    inc eax
-    mov edx, eax
-    bswap edx
-    mov DWORD PTR [r13+12], edx
-    movdqu xmm7, XMMWORD PTR [r13]
+    ; Reverse for inc32. Only the low word changes, even at wraparound.
+    movdqu xmm8, XMMWORD PTR [r13]
+    pshufb xmm8, XMMWORD PTR [byte_swap_mask]
+    mov eax, 1
+    movd xmm9, eax
+    paddd xmm8, xmm9
+    movdqa xmm0, xmm8
+    pshufb xmm0, XMMWORD PTR [byte_swap_mask]
+    paddd xmm8, xmm9
+    movdqa xmm1, xmm8
+    pshufb xmm1, XMMWORD PTR [byte_swap_mask]
+    paddd xmm8, xmm9
+    movdqa xmm2, xmm8
+    pshufb xmm2, XMMWORD PTR [byte_swap_mask]
+    paddd xmm8, xmm9
+    movdqa xmm3, xmm8
+    pshufb xmm3, XMMWORD PTR [byte_swap_mask]
+    paddd xmm8, xmm9
+    movdqa xmm4, xmm8
+    pshufb xmm4, XMMWORD PTR [byte_swap_mask]
+    paddd xmm8, xmm9
+    movdqa xmm5, xmm8
+    pshufb xmm5, XMMWORD PTR [byte_swap_mask]
+    paddd xmm8, xmm9
+    movdqa xmm6, xmm8
+    pshufb xmm6, XMMWORD PTR [byte_swap_mask]
+    paddd xmm8, xmm9
+    movdqa xmm7, xmm8
+    pshufb xmm7, XMMWORD PTR [byte_swap_mask]
+    movdqu XMMWORD PTR [r13], xmm7
 
     movdqu xmm8, XMMWORD PTR [r12]
     pshufb xmm8, XMMWORD PTR [reverse_key_words]
@@ -511,8 +516,51 @@ gcm_eight_block_loop:
     cmp eax, 7
     ja aes_eight_round_count_ready
     lea eax, [rax+rax+1]
-
 aes_eight_round_count_ready:
+    ; Overlap the first eight AES rounds with GHASH of the preceding ciphertext.
+    test r11d, r11d
+    jz aes_eight_rounds
+    lea r8, [rsp+48]
+    lea rdx, [r12+SHARKSSL_GCM_M0+112]
+    movdqu xmm12, XMMWORD PTR [r14]
+    pxor xmm12, XMMWORD PTR [r8]
+    movdqa XMMWORD PTR [r8], xmm12
+    pxor xmm9, xmm9
+    pxor xmm10, xmm10
+    pxor xmm11, xmm11
+    mov ecx, 8
+gcm_hash_round:
+    movdqa xmm12, XMMWORD PTR [r8]
+    pshufb xmm12, XMMWORD PTR [byte_swap_mask]
+    movdqu xmm13, XMMWORD PTR [rdx]
+    pshufd xmm14, xmm12, 04Eh
+    pshufd xmm15, xmm13, 04Eh
+    pxor xmm14, xmm12
+    pxor xmm15, xmm13
+    pclmulqdq xmm14, xmm15, 0
+    movdqa xmm15, xmm12
+    pclmulqdq xmm12, xmm13, 0
+    pclmulqdq xmm15, xmm13, 011h
+    movdqu xmm8, XMMWORD PTR [r10]
+    pshufb xmm8, XMMWORD PTR [reverse_key_words]
+    aesenc xmm0, xmm8
+    aesenc xmm1, xmm8
+    aesenc xmm2, xmm8
+    aesenc xmm3, xmm8
+    aesenc xmm4, xmm8
+    aesenc xmm5, xmm8
+    aesenc xmm6, xmm8
+    aesenc xmm7, xmm8
+    add r10, 16
+    pxor xmm9, xmm12
+    pxor xmm10, xmm15
+    pxor xmm11, xmm14
+    add r8, 16
+    sub rdx, 16
+    dec ecx
+    jnz gcm_hash_round
+    sub eax, 8
+aes_eight_rounds:
     movdqu xmm8, XMMWORD PTR [r10]
     pshufb xmm8, XMMWORD PTR [reverse_key_words]
     aesenc xmm0, xmm8
@@ -525,7 +573,7 @@ aes_eight_round_count_ready:
     aesenc xmm7, xmm8
     add r10, 16
     dec eax
-    jnz aes_eight_round_count_ready
+    jnz aes_eight_rounds
 
     movdqu xmm8, XMMWORD PTR [r10]
     pshufb xmm8, XMMWORD PTR [reverse_key_words]
@@ -583,16 +631,32 @@ aes_eight_round_count_ready:
     movdqu XMMWORD PTR [rsp+160], xmm7
 
 gcm_eight_auth_ready:
-    lea rcx, [r12+SHARKSSL_GCM_M0]
-    mov rdx, r14
-    lea r8, [rsp+48]
-    call sharkssl_gcm_gmult8_pclmul
-
+    test r11d, r11d
+    jz gcm_eight_first
+    ; Combine all eight Karatsuba products before the single reduction.
+    pxor xmm11, xmm9
+    pxor xmm11, xmm10
+    movdqa xmm6, xmm11
+    pslldq xmm6, 8
+    pxor xmm6, xmm9
+    movdqa xmm7, xmm11
+    psrldq xmm7, 8
+    pxor xmm7, xmm10
+    REDUCE_BSWAP_ACCUM
+    pshufb xmm7, XMMWORD PTR [byte_swap_mask]
+    movdqu XMMWORD PTR [r14], xmm7
+gcm_eight_first:
+    mov r11d, 1
     add r15, 128
     add rdi, 128
     sub esi, 128
     cmp esi, 128
     jae gcm_eight_block_loop
+    ; Authenticate the last eight blocks before processing any tail.
+    lea rcx, [r12+SHARKSSL_GCM_M0]
+    mov rdx, r14
+    lea r8, [rsp+48]
+    call sharkssl_gcm_gmult8_pclmul
 
 gcm_four_block_entry:
     test esi, esi
@@ -601,29 +665,24 @@ gcm_four_block_entry:
     jb gcm_block_loop
 
 gcm_four_block_loop:
-    ; Materialize four consecutive big-endian counters.
-    mov eax, DWORD PTR [r13+12]
-    bswap eax
-    inc eax
-    mov edx, eax
-    bswap edx
-    mov DWORD PTR [r13+12], edx
-    movdqu xmm0, XMMWORD PTR [r13]
-    inc eax
-    mov edx, eax
-    bswap edx
-    mov DWORD PTR [r13+12], edx
-    movdqu xmm1, XMMWORD PTR [r13]
-    inc eax
-    mov edx, eax
-    bswap edx
-    mov DWORD PTR [r13+12], edx
-    movdqu xmm2, XMMWORD PTR [r13]
-    inc eax
-    mov edx, eax
-    bswap edx
-    mov DWORD PTR [r13+12], edx
-    movdqu xmm3, XMMWORD PTR [r13]
+    ; Reverse for inc32. Only the low word changes, even at wraparound.
+    movdqu xmm4, XMMWORD PTR [r13]
+    pshufb xmm4, XMMWORD PTR [byte_swap_mask]
+    mov eax, 1
+    movd xmm5, eax
+    paddd xmm4, xmm5
+    movdqa xmm0, xmm4
+    pshufb xmm0, XMMWORD PTR [byte_swap_mask]
+    paddd xmm4, xmm5
+    movdqa xmm1, xmm4
+    pshufb xmm1, XMMWORD PTR [byte_swap_mask]
+    paddd xmm4, xmm5
+    movdqa xmm2, xmm4
+    pshufb xmm2, XMMWORD PTR [byte_swap_mask]
+    paddd xmm4, xmm5
+    movdqa xmm3, xmm4
+    pshufb xmm3, XMMWORD PTR [byte_swap_mask]
+    movdqu XMMWORD PTR [r13], xmm3
 
     movdqa xmm5, XMMWORD PTR [reverse_key_words]
     movdqu xmm4, XMMWORD PTR [r12]
@@ -760,6 +819,13 @@ gcm_blocks_done:
     movdqu xmm6, XMMWORD PTR [rsp]
     movdqu xmm7, XMMWORD PTR [rsp+16]
     movdqu xmm8, XMMWORD PTR [rsp+32]
+    movdqu xmm9, XMMWORD PTR [rsp+176]
+    movdqu xmm10, XMMWORD PTR [rsp+192]
+    movdqu xmm11, XMMWORD PTR [rsp+208]
+    movdqu xmm12, XMMWORD PTR [rsp+224]
+    movdqu xmm13, XMMWORD PTR [rsp+240]
+    movdqu xmm14, XMMWORD PTR [rsp+256]
+    movdqu xmm15, XMMWORD PTR [rsp+272]
     CLEAR_XMM0_5
     movdqu XMMWORD PTR [rsp+0], xmm0
     movdqu XMMWORD PTR [rsp+16], xmm0
@@ -774,7 +840,7 @@ gcm_blocks_done:
     movdqu XMMWORD PTR [rsp+160], xmm0
     movdqu XMMWORD PTR [rsp+176], xmm0
     movdqu XMMWORD PTR [rsp+192], xmm0
-    add rsp, 208
+    add rsp, 320
     pop r15
     pop r14
     pop r13

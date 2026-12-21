@@ -10,6 +10,10 @@ Node.js 20.19 or newer in the 20.x series, or Node.js 22.12 or newer, plus npm.
 
 ## Develop against the native server
 
+During development, Vite serves the page while the native application answers
+API requests. You can edit the interface and see the result without rebuilding
+the C++ server.
+
 Start the native example and open [its health endpoint](http://127.0.0.1:9357/api/health).
 Once it returns `{"status":"ok"}`, open a second terminal in this `client`
 directory and start the development server.
@@ -24,15 +28,15 @@ requests to the native server. If the server uses another address or port,
 set the optional URL string `BAS_REST_API_ORIGIN` before starting Vite.
 Its default is `http://127.0.0.1:9357`.
 
-PowerShell:
+Windows Command Prompt
 
-```powershell
-# Match the port used by your native server.
-$env:BAS_REST_API_ORIGIN = "http://127.0.0.1:9388"
+```bat
+rem Match the port used by your native server.
+set "BAS_REST_API_ORIGIN=http://127.0.0.1:9388"
 npm run dev
 ```
 
-POSIX shell:
+Linux and macOS
 
 ```sh
 # Match the port used by your native server.

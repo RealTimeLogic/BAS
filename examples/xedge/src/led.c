@@ -88,8 +88,8 @@ static int getLed(void)
 
 static int LED_setLed(lua_State* L)
 {
-   int on = lua_toboolean(L, 1); /* val at stack position 1 */
-   setLed(on); /* Call the LED function that is interfacing the HW */
+   luaL_checktype(L, 1, LUA_TBOOLEAN);
+   setLed(lua_toboolean(L, 1));
    return 0; /* No Lua return value */
 }
 

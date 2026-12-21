@@ -10,7 +10,7 @@
  ****************************************************************************
  *   PROGRAM MODULE
  *
- *   $Id: balua.h 7198 2026-12-16 14:29:00Z wini $
+ *   $Id: balua.h 7245 2026-12-21 18:19:10Z wini $
  *
  *   COPYRIGHT:  Real Time Logic LLC, 2008 - 2026
  *
@@ -268,9 +268,9 @@ BA_API lua_State* _balua_create(const BaLua_param* p, int version);
 BA_API void balua_close(lua_State* L);
 
 /** 
-    Install Lua bindings for the default login tracker. See one of the
-    two following C code examples for how to use this function:
-    MakoMain.c or xedge.c
+    Install Lua bindings for the default login tracker.
+    \anchor api_balua_usertracker_create
+    See MakoMain.c and xedge.c for startup examples.
     \param L the state
     \param noOfLoginTrackerNodes tracker size
     \param maxNumberOfLogins how many login attempts before user (IP

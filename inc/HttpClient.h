@@ -10,7 +10,7 @@
  ****************************************************************************
  *   PROGRAM MODULE
  *
- *   $Id: HttpClient.h 7199 2026-12-16 14:43:09Z wini $
+ *   $Id: HttpClient.h 7229 2026-12-20 02:36:22Z wini $
  *
  *   COPYRIGHT:  Real Time Logic LLC, 2009-2026
  *
@@ -97,7 +97,7 @@ typedef struct HttpClientKeyVal
 
 /** The response HTTP headers returned by HttpClient::getHeaders.
  */
-typedef struct
+typedef struct HttpClientHeader
 {
 #ifdef __cplusplus
       /** @param c Required client that supplied this header.

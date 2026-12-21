@@ -13,14 +13,15 @@
 code { overflow-wrap: anywhere; }
 pre.code { overflow-x: auto; }
 </style>
+<script src="../../doc/menu.js"></script>
 </head>
 <body>
 
 <h1>SharkTrustX Native C Example</h1>
 
-<p>This example gives a C web server its own HTTPS certificate and renews it automatically. It uses Barracuda Web Server (BWS) and SharkSSL, with no Lua runtime. A status page shows when the certificate is ready, when it expires, and when renewal is due.</p>
+<p>Give your C web server its own HTTPS certificate and let it take care of renewals. This example uses the <a target="_blank" rel="external" href="https://realtimelogic.com/products/barracuda-web-server/">Barracuda Web Server (BWS)</a> and <a target="_blank" rel="external" href="https://realtimelogic.com/products/sharkssl/">SharkSSL</a> and runs entirely in C. Open the status page to see when the certificate is ready, when it expires and when the next renewal is due.</p>
 
-<p>The default build uses the <a target="_blank" href="https://github.com/RealTimeLogic/SharkTrustX">SharkTrustX</a> portal with Let's Encrypt's staging service. The portal proves control of the device's DNS name for certificate issuance. You can also connect the example to your own <a target="_blank" href="https://github.com/RealTimeLogic/SharkCA">SharkCA</a> portal to issue private certificates.</p>
+<p>By default, the example uses <a target="_blank" href="https://github.com/RealTimeLogic/SharkTrustX">SharkTrustX</a> with the Let's Encrypt staging service. The portal proves that you control the device's domain name so Let's Encrypt can issue a test certificate. To issue private certificates on your own network, connect the example to your <a target="_blank" href="https://github.com/RealTimeLogic/SharkCA">SharkCA</a> portal.</p>
 
 <p>For protected signing keys, build with the Platform Security Architecture (PSA) Crypto API and a provider backed by a Trusted Platform Module (TPM) or another protected key store. The client can then renew certificates and rotate keys without exporting private keys. The native C build without PSA saves software keys as unencrypted PEM data and has no built-in softTPM protection. Actual key isolation depends on the PSA provider and platform, not the build flag alone.</p>
 
@@ -29,10 +30,10 @@ pre.code { overflow-x: auto; }
 </blockquote>
 
 
-<p>Use this guide to build and run the example on Windows or Linux, then use the same <code>void barracuda(void)</code> entry point with your target port, as in the other BAS examples. For certificate concepts, API details, and callback requirements, read the <a target="_blank" href="https://realtimelogic.com/ba/doc/en/C/reference/html/SharkTrustXSharkSslPublicApi.html">SharkTrustX C user manual</a>.</p>
+<p>Start on Windows or Linux. When you're ready to move to your device, use the same <code>void barracuda(void)</code> entry point with your platform's port, just as you would in the other <a target="_blank" rel="external" href="https://realtimelogic.com/products/barracuda-application-server/">Barracuda App Server (BAS)</a> examples. The <a target="_blank" href="https://realtimelogic.com/ba/doc/en/C/reference/html/SharkTrustXSharkSslPublicApi.html">SharkTrustX C user manual</a> explains the certificate process, the functions you can call and the callbacks you need to supply.</p>
 
 <blockquote>
-<p><strong>The default build uses staging certificates.</strong> Enrollment and issuance work, but the test certificates produce browser trust warnings. The device still validates the HTTPS services it connects to. See <a href="https://letsencrypt.org/docs/staging-environment/">Let's Encrypt's staging documentation</a>. After starting, browsing to the example, and accepting the warning, you may click the certificate and its chain in the browser, download the Let's Encrypt root CA staging certificate, and install it in your certificate store. The next time you start the browser, it will trust the connection.</p>
+<p><strong>The default build uses staging certificates.</strong> You can try enrollment and renewal without using up the production service's certificate limits. Expect a browser warning even when the device name is correct. Browsers don't trust these test certificates by default. The device still validates the HTTPS services it connects to. See <a href="https://letsencrypt.org/docs/staging-environment/">Let's Encrypt's staging documentation</a>.</p>
 </blockquote>
 
 <ul>
@@ -83,7 +84,7 @@ pre.code { overflow-x: auto; }
 <li><code>SharkSslPSAConsumerAES.c</code></li>
 </ul>
 
-<p>The amalgamation also contains certificate-signing-request support and the SharkTrustX client. <strong>Compile <code>src/BWS.c</code> once; do not add separate copies of these components.</strong> Add the example sources and target ports described below.</p>
+<p>The combined source file also includes support for certificate signing requests and the <a target="_blank" rel="external" href="https://realtimelogic.com/products/SharkTrustX/">SharkTrustX</a> client. <strong>Compile <code>src/BWS.c</code> just once.</strong> Then add the example sources and platform files listed below. You already have the certificate components in the combined file.</p>
 
 <p>Link your target's PSA Crypto provider, hardware/key-storage driver, entropy support, and persistent-storage implementation. Select its matching <code>psa/crypto.h</code> and dependent headers, along with the SharkSSL headers and consumer helper headers under <code>inc/psa-consumer/</code>. The consumer adapters call the provider; they do not supply it.</p>
 
@@ -98,20 +99,25 @@ pre.code { overflow-x: auto; }
 <tr><td><code>TOKENGEN_C_API</code></td><td>Define when compiling generated <code>tokengen.c</code> to select its C interface.</td></tr>
 <tr><td><code>SHARKSSL_PSA_CONSUMER</code></td><td>Integer <code>1</code> selects PSA. The default, <code>0</code>, selects native software cryptography.</td></tr>
 <tr><td><code>SHARKSSL_ENABLE_CSR_CREATION</code>, <code>SHARKSSL_ENABLE_PEM_API</code>, <code>SHARKSSL_ENABLE_CERTINFO_PARSE_API</code></td><td>Integer <code>1</code> for each. Certificate signing requests (CSRs) and certificate parsing remain necessary with PSA.</td></tr>
-<tr><td><code>SHARKSSL_ECC_USE_SECP384R1</code>, <code>SHARKSSL_USE_SHA_384</code></td><td>Integer <code>1</code> for each when using the example's ECC ISRG Root X2 trust chain. The provider also needs P-384 verification and SHA-384.</td></tr>
+<tr><td><code>SHARKSSL_ECC_USE_SECP384R1</code>, <code>SHARKSSL_USE_SHA_384</code></td><td>Set both to <code>1</code>. The provider must support P-384 key generation, signing, verification, and SHA-384.</td></tr>
+<tr><td><code>SHARKSSL_ECC_USE_SECP256R1</code>, <code>SHARKSSL_USE_SHA_256</code></td><td>Set both to <code>1</code> even on a new device. The client requires both curves at build time and uses SHA-256 for ACME thumbprints and DNS-01 challenges on either curve.</td></tr>
 <tr><td><code>SHARKSSL_PSA_CONSUMER_STANDALONE_AES</code></td><td>Integer <code>1</code> with the standard BAS/BWS configuration; supplied by its PSA defaults.</td></tr>
 <tr><td><code>SHARKSSL_PSA_CONSUMER_STRICT_IDENTITY</code></td><td>Keep integer <code>0</code>, its default. This client uses the <code>ANY_HASH</code> signing policy described below and validates saved key policy and identity itself.</td></tr>
 <tr><td><code>SHARKTRUSTX_PSA_KEY_BASE</code></td><td>Optional integer, default <code>0x23545800</code>, range <code>1</code> through <code>0x3ffffffd</code>. Reserve this ID and the next two IDs exclusively for one state store.</td></tr>
 </table>
 </div>
 
-<p>Keep client and server TLS, P-256/ECDSA, SHA-256, AES-128/GCM, and at least one supported TLS version enabled, as detailed in the manual. Select <code>SHARKTRUSTX_PRIVATE_CA</code> independently: define it for SharkCA and leave it undefined for the public profile. The example uses ECC ISRG Root X2 for outbound trust in either key-storage mode; other service chains may require additional algorithms and trust anchors.</p>
+<p><b>Which keys use P-384?</b> A new device creates two separate P-384 keys. The account key signs ACME requests with ES384. The certificate key serves HTTPS. Both the software and PSA builds use these defaults. Check that your CA accepts ES384 accounts. For a private installation, update SharkCA first.</p>
+
+<p><b>Upgrading a device?</b> Keep the <a href="#storage">existing state directory</a> and, with PSA, the provider store and key IDs. An existing P-256 account continues to use ES256. The device can serve its existing P-256 certificate while requesting a new one with a fresh P-384 key at renewal. Leave the account in place.</p>
+
+<p>Enable client and server TLS, ECDSA with P-384 and P-256, SHA-384, SHA-256, AES-128/GCM, and at least one supported TLS version. Define <code>SHARKTRUSTX_PRIVATE_CA</code> for SharkCA and leave it undefined for the public profile. The example trusts ECC ISRG Root X2 for outbound HTTPS in either key-storage mode. Other services may require additional algorithms and trust anchors.</p>
 
 <h3>Initialize the Provider and Reserve Persistent Keys</h3>
 
 <p>In your target startup, initialize the provider, hardware driver, entropy source, and persistent storage in the order required by the provider. Check that <code>psa_crypto_init()</code> returns <code>PSA_SUCCESS</code> before entering <code>barracuda()</code>. Keep the provider and its storage available through signing, renewal, and cleanup.</p>
 
-<p>The client generates persistent 256-bit <code>PSA_KEY_TYPE_ECC_KEY_PAIR(PSA_ECC_FAMILY_SECP_R1)</code> keys with <code>PSA_KEY_USAGE_SIGN_HASH</code> and <code>PSA_ALG_ECDSA(PSA_ALG_ANY_HASH)</code>, without private-key export or copy permission. ACME and CSR signatures use SHA-256. The provider must support key generation, signing by ID, attribute lookup, public-key export, and destruction, plus the selected TLS operations and PBKDF2-HMAC used by the generated provisioning code.</p>
+<p>The client generates persistent 384-bit <code>PSA_KEY_TYPE_ECC_KEY_PAIR(PSA_ECC_FAMILY_SECP_R1)</code> keys with <code>PSA_KEY_USAGE_SIGN_HASH</code> and <code>PSA_ALG_ECDSA(PSA_ALG_ANY_HASH)</code>, without private-key export or copy permission. New accounts and certificate signing requests use SHA-384. Keep SHA-256 for P-256 accounts, ACME thumbprints, and DNS-01. The provider must support key generation, signing by ID, attribute lookup, public-key export, and destruction, plus the selected TLS operations and PBKDF2-HMAC used by the generated provisioning code.</p>
 
 <p><strong>Confirm where the keys are stored.</strong> The client requests <code>PSA_KEY_LIFETIME_PERSISTENT</code>, which selects the provider's default storage location. Your provider must map it to the intended protected store. A provider requiring an explicit hardware location or a different key policy needs a corresponding C integration change.</p>
 
@@ -119,7 +125,7 @@ pre.code { overflow-x: auto; }
 
 <h2 id="sharkca">Switch to SharkCA</h2>
 
-<p>You can use this example with <a href="https://github.com/RealTimeLogic/SharkCA">SharkCA</a> to obtain private certificates for devices on your network. There is no permanent public SharkCA test portal. Set up your own portal, for example with Mako Server on your computer, using the SharkCA installation guide.</p>
+<p>To issue private certificates for devices on your network, use this example with <a href="https://github.com/RealTimeLogic/SharkCA">SharkCA</a>. You can host your own portal on your computer with <a target="_blank" rel="external" href="https://makoserver.net/">Mako Server</a>. Follow the SharkCA installation guide to set it up. SharkCA has no permanent public test portal.</p>
 
 <ol>
 <li><strong>Configure your portal.</strong> Create the administrator account and enrollment zone. For a local installation, select local network grouping. Configure the zone's portal hostname and HTTPS certificate before downloading credentials. The hostname must resolve from the device, and the portal must serve HTTPS on port <code>443</code>. If the portal runs on another computer, <code>localhost</code> refers to the device itself.</li>
@@ -324,6 +330,7 @@ make plat=posix build=debug BA_ENABLE_IPV6=1 exe</pre>
 
 <div class="table-scroll">
 <table cellpadding="4" border="1">
+<caption>Examples for SharkTrustX. See <a href="https://realtimelogic.com/ba/doc/en/Platforms.html">all supported platforms</a> for other targets.</caption>
 <tr><th scope="col">Example target</th><th scope="col">Port setup in the target build</th></tr>
 <tr><td>FreeRTOS with lwIP</td><td>Compile the FreeRTOS <code>ThreadLib.c</code> and lwIP <code>SoDisp.c</code>. Define <code>BA_FREERTOS</code>. Select matching headers and define <code>BA_LWIP</code>, <code>BA_ALLOCATOR=BA_ALLOCATOR_DLMALLOC</code>, and <code>NO_MALLINFO=1</code> consistently across the build. Compile <code>src/dlmalloc.c</code>, initialize the allocator, and add the filesystem port used by the board.</td></tr>
 <tr><td>Zephyr</td><td>Use <code>BA_ZEPHYR</code>, the Zephyr headers and <code>ThreadLib.c</code>, the generic BSD <code>SoDisp.c</code>, and a <code>DiskIo</code> implementation for the mounted filesystem.</td></tr>
@@ -332,10 +339,9 @@ make plat=posix build=debug BA_ENABLE_IPV6=1 exe</pre>
 </table>
 </div>
 
-<p>Use your SDK project, or supply a target file through the makefile's <code>tinc</code> setting for a GCC-compatible cross compiler. The example makefile's <code>lib</code> target omits shared host startup so your application can provide it. This command is a template; replace the target-file path with your compiler and SDK settings:</p>
+<p>Use your SDK project, or supply a target file through the makefile's <code>tinc</code> setting for a GCC-compatible cross compiler. The example makefile's <code>lib</code> target omits shared host startup so your application can provide it. This template works with GNU Make on Linux and Windows. Replace the sample path with the path to your target file.</p>
 
-<pre class="code"># Build the server library for the application's normal startup.
-make plat=custom tinc=/path/to/Target.mk lib</pre>
+<pre class="code">make plat=custom tinc=path/to/Target.mk lib</pre>
 
 <p>The target file sets <code>CC</code>, <code>AR</code>, <code>CPPFLAGS</code> (BAS port definitions), <code>CFLAGS</code> (compiler and ABI flags), <code>PORTINC</code> (space-separated port include directories), and <code>PORTSRC</code> (space-separated thread, dispatcher, filesystem, and optional allocator C source paths).</p>
 

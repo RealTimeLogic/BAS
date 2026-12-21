@@ -4,6 +4,8 @@ xlua runs Lua scripts from the command line and includes the Barracuda App Serve
 
 If you have the BAS SDK, xlua is in its `bin` directory. With that directory on your `PATH`, run `xlua` to open the interactive prompt, or `xlua myscript.lua` to run a script. xlua normally exits when the script finishes.
 
+During development, run `xlua myapp` from the parent directory or `xlua .` inside `myapp`. Both run `main.lua`. After packaging the directory's contents, run `xlua myapp.zip` without changing your scripts. Use `require` for modules and `appio:dofile()` or `appio:loadfile()` for scripts relative to the application root. See the [application example](https://realtimelogic.com/ba/doc/en/xlua.html#xlua_zip) for the file layout and search order.
+
 ## Serve a page from the Lua prompt {#xlua_listener}
 
 Save the following as `hello.lua` in your working directory.

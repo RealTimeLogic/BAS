@@ -2587,7 +2587,7 @@ An alternative to this design, which does not require new Lua bindings, is to in
 
 </div>
 
-In an RTOS environment, communication can be between tasks/threads and the thread running the Barracuda socket dispatcher, which in turn powers the SMQ broker. In a high-level operating system such as Linux, VxWorks, or Windows CE, communication can also be between different processes running on the same machine.
+In an RTOS environment, communication can be between tasks/threads and the thread running the Barracuda socket dispatcher, which in turn powers the SMQ broker. In a high-level operating system such as Linux or VxWorks, communication can also be between different processes running on the same machine.
 
 
 ## Browser-Based Device Management of Multiple Devices

@@ -10,7 +10,7 @@
 ; ***************************************************************************
 ;   PROGRAM MODULE
 ; 
-;   $Id: SharkSslSha256_X64.asm 7172 2026-12-13 04:19:40Z gianluca $
+;   $Id: SharkSslSha256_X64.asm 7219 2026-12-18 09:17:09Z gianluca $
 ; 
 ;   COPYRIGHT:  Real Time Logic LLC, 2026
 ; 
@@ -200,5 +200,350 @@ sha256_probe_return:
    pop rbx
    ret
 sharkssl_sha256_hw_probe ENDP
+
+;
+; Hash_DRBG Hashgen (NIST SP 800-90A Rev. 1, section 10.1.1.4) for the
+; 440-bit SHA-256 data value. RSI points to one padded block: data in
+; bytes 0..54, 80h, five zero bytes and the bit length 000001B8h. Each
+; output is SHA-256(data); data is then incremented modulo 2^440.
+; R8..R11, RAX, RBX and RBP hold the first 56 block bytes as big-endian
+; quadwords; adding 100h to the last one increments data. Two blocks are
+; compressed in parallel: XMM2/XMM3 and XMM4/XMM5 hold their states,
+; XMM6..XMM9 and XMM10..XMM13 their schedules. Only the public block
+; count controls branches. The updated block is written back.
+; RCX = output (32 * blocks bytes), RDX = block, R8 = constants, R9D = blocks;
+; the body uses RDI, RSI, RDX and ECX as the System V version does.
+;
+.const
+ALIGN 16
+hashgen_iv DWORD 09b05688ch, 0510e527fh, 0bb67ae85h, 06a09e667h
+           DWORD 05be0cd19h, 01f83d9abh, 0a54ff53ah, 03c6ef372h
+hashgen_len QWORD 01b8h, 0
+hashgen_swap QWORD 00001020304050607h, 008090a0b0c0d0e0fh
+
+.code
+HASHGEN_ROUNDS MACRO a, b, off
+   movdqu xmm1, XMMWORD PTR [rdx + off]
+   movdqa xmm0, xmm1
+   paddd xmm0, a
+   paddd xmm1, b
+   sha256rnds2 xmm3, xmm2, xmm0
+   pshufd xmm0, xmm0, 00eh
+   sha256rnds2 xmm2, xmm3, xmm0
+   movdqa xmm0, xmm1
+   sha256rnds2 xmm5, xmm4, xmm0
+   pshufd xmm0, xmm1, 00eh
+   sha256rnds2 xmm4, xmm5, xmm0
+ENDM
+
+HASHGEN_NEXT MACRO a, b, c, d, e, f, g, h, off
+   sha256msg1 a, b
+   sha256msg1 e, f
+   movdqa xmm0, d
+   movdqa xmm1, h
+   palignr xmm0, c, 4
+   palignr xmm1, g, 4
+   paddd a, xmm0
+   paddd e, xmm1
+   sha256msg2 a, d
+   sha256msg2 e, h
+   HASHGEN_ROUNDS a, e, off
+ENDM
+
+; Schedule words W0..W15 of the current data value, W0 in the low lane.
+HASHGEN_LOAD MACRO w0, w1, w2, w3
+   movq w0, r8
+   movq xmm0, r9
+   movq w1, r10
+   movq xmm1, r11
+   punpcklqdq w0, xmm0
+   punpcklqdq w1, xmm1
+   movq w2, rax
+   movq xmm0, rbx
+   movq w3, rbp
+   punpcklqdq w2, xmm0
+   punpcklqdq w3, XMMWORD PTR [hashgen_len]
+   pshufd w0, w0, 0b1h
+   pshufd w1, w1, 0b1h
+   pshufd w2, w2, 0b1h
+   pshufd w3, w3, 0b1h
+ENDM
+
+HASHGEN_INC MACRO
+   add rbp, 0100h
+   adc rbx, 0
+   adc rax, 0
+   adc r11, 0
+   adc r10, 0
+   adc r9, 0
+   adc r8, 0
+ENDM
+
+; Digest bytes A..H big-endian from the F,E,B,A and H,G,D,C lanes.
+HASHGEN_STORE MACRO lo, hi, off
+   movdqa xmm0, lo
+   punpckhqdq xmm0, hi
+   punpcklqdq lo, hi
+   pshufb xmm0, xmm14
+   pshufb lo, xmm14
+   movdqu XMMWORD PTR [rdi + off], xmm0
+   movdqu XMMWORD PTR [rdi + off + 16], lo
+ENDM
+
+; Save XMM6..XMM14 at RSP + base, as .savexmm128 records them.
+HASHGEN_SAVE MACRO base
+   movdqa XMMWORD PTR [rsp + base], xmm6
+   .savexmm128 xmm6, base
+   movdqa XMMWORD PTR [rsp + base + 16], xmm7
+   .savexmm128 xmm7, base + 16
+   movdqa XMMWORD PTR [rsp + base + 32], xmm8
+   .savexmm128 xmm8, base + 32
+   movdqa XMMWORD PTR [rsp + base + 48], xmm9
+   .savexmm128 xmm9, base + 48
+   movdqa XMMWORD PTR [rsp + base + 64], xmm10
+   .savexmm128 xmm10, base + 64
+   movdqa XMMWORD PTR [rsp + base + 80], xmm11
+   .savexmm128 xmm11, base + 80
+   movdqa XMMWORD PTR [rsp + base + 96], xmm12
+   .savexmm128 xmm12, base + 96
+   movdqa XMMWORD PTR [rsp + base + 112], xmm13
+   .savexmm128 xmm13, base + 112
+   movdqa XMMWORD PTR [rsp + base + 128], xmm14
+   .savexmm128 xmm14, base + 128
+ENDM
+
+HASHGEN_RESTORE MACRO base
+   movdqa xmm6, XMMWORD PTR [rsp + base]
+   movdqa xmm7, XMMWORD PTR [rsp + base + 16]
+   movdqa xmm8, XMMWORD PTR [rsp + base + 32]
+   movdqa xmm9, XMMWORD PTR [rsp + base + 48]
+   movdqa xmm10, XMMWORD PTR [rsp + base + 64]
+   movdqa xmm11, XMMWORD PTR [rsp + base + 80]
+   movdqa xmm12, XMMWORD PTR [rsp + base + 96]
+   movdqa xmm13, XMMWORD PTR [rsp + base + 112]
+   movdqa xmm14, XMMWORD PTR [rsp + base + 128]
+ENDM
+
+ALIGN 16
+PUBLIC SharkSslSha256_hashgenSHA
+SharkSslSha256_hashgenSHA PROC FRAME
+   push rbx
+   .pushreg rbx
+   push rbp
+   .pushreg rbp
+   push rdi
+   .pushreg rdi
+   push rsi
+   .pushreg rsi
+   sub rsp, 152
+   .allocstack 152
+   HASHGEN_SAVE 0
+   .endprolog
+   mov rdi, rcx
+   mov rsi, rdx
+   mov rdx, r8
+   mov ecx, r9d
+   test ecx, ecx
+   jz hashgen_return
+   mov r8, QWORD PTR [rsi]
+   mov r9, QWORD PTR [rsi + 8]
+   mov r10, QWORD PTR [rsi + 16]
+   mov r11, QWORD PTR [rsi + 24]
+   mov rax, QWORD PTR [rsi + 32]
+   mov rbx, QWORD PTR [rsi + 40]
+   mov rbp, QWORD PTR [rsi + 48]
+   bswap r8
+   bswap r9
+   bswap r10
+   bswap r11
+   bswap rax
+   bswap rbx
+   bswap rbp
+   movdqa xmm14, XMMWORD PTR [hashgen_swap]
+
+ALIGN 16
+hashgen_pair:
+   HASHGEN_LOAD xmm6, xmm7, xmm8, xmm9
+   HASHGEN_INC
+   HASHGEN_LOAD xmm10, xmm11, xmm12, xmm13
+   cmp ecx, 2
+   jb hashgen_single
+   HASHGEN_INC
+hashgen_single:
+   movdqa xmm2, XMMWORD PTR [hashgen_iv]
+   movdqa xmm3, XMMWORD PTR [hashgen_iv + 16]
+   movdqa xmm4, xmm2
+   movdqa xmm5, xmm3
+
+   HASHGEN_ROUNDS xmm6, xmm10,   0
+   HASHGEN_ROUNDS xmm7, xmm11,  16
+   HASHGEN_ROUNDS xmm8, xmm12,  32
+   HASHGEN_ROUNDS xmm9, xmm13,  48
+   HASHGEN_NEXT xmm6, xmm7, xmm8, xmm9, xmm10, xmm11, xmm12, xmm13,  64
+   HASHGEN_NEXT xmm7, xmm8, xmm9, xmm6, xmm11, xmm12, xmm13, xmm10,  80
+   HASHGEN_NEXT xmm8, xmm9, xmm6, xmm7, xmm12, xmm13, xmm10, xmm11,  96
+   HASHGEN_NEXT xmm9, xmm6, xmm7, xmm8, xmm13, xmm10, xmm11, xmm12, 112
+   HASHGEN_NEXT xmm6, xmm7, xmm8, xmm9, xmm10, xmm11, xmm12, xmm13, 128
+   HASHGEN_NEXT xmm7, xmm8, xmm9, xmm6, xmm11, xmm12, xmm13, xmm10, 144
+   HASHGEN_NEXT xmm8, xmm9, xmm6, xmm7, xmm12, xmm13, xmm10, xmm11, 160
+   HASHGEN_NEXT xmm9, xmm6, xmm7, xmm8, xmm13, xmm10, xmm11, xmm12, 176
+   HASHGEN_NEXT xmm6, xmm7, xmm8, xmm9, xmm10, xmm11, xmm12, xmm13, 192
+   HASHGEN_NEXT xmm7, xmm8, xmm9, xmm6, xmm11, xmm12, xmm13, xmm10, 208
+   HASHGEN_NEXT xmm8, xmm9, xmm6, xmm7, xmm12, xmm13, xmm10, xmm11, 224
+   HASHGEN_NEXT xmm9, xmm6, xmm7, xmm8, xmm13, xmm10, xmm11, xmm12, 240
+
+   paddd xmm2, XMMWORD PTR [hashgen_iv]
+   paddd xmm3, XMMWORD PTR [hashgen_iv + 16]
+   paddd xmm4, XMMWORD PTR [hashgen_iv]
+   paddd xmm5, XMMWORD PTR [hashgen_iv + 16]
+   HASHGEN_STORE xmm2, xmm3, 0
+   cmp ecx, 2
+   jb hashgen_done
+   HASHGEN_STORE xmm4, xmm5, 32
+   add rdi, 64
+   sub ecx, 2
+   jnz hashgen_pair
+
+hashgen_done:
+   bswap r8
+   bswap r9
+   bswap r10
+   bswap r11
+   bswap rax
+   bswap rbx
+   bswap rbp
+   mov QWORD PTR [rsi], r8
+   mov QWORD PTR [rsi + 8], r9
+   mov QWORD PTR [rsi + 16], r10
+   mov QWORD PTR [rsi + 24], r11
+   mov QWORD PTR [rsi + 32], rax
+   mov QWORD PTR [rsi + 40], rbx
+   mov QWORD PTR [rsi + 48], rbp
+   xor r8d, r8d
+   xor r9d, r9d
+   xor r10d, r10d
+   xor r11d, r11d
+   xor eax, eax
+   pxor xmm0, xmm0
+   pxor xmm1, xmm1
+   pxor xmm2, xmm2
+   pxor xmm3, xmm3
+   pxor xmm4, xmm4
+   pxor xmm5, xmm5
+hashgen_return:
+   HASHGEN_RESTORE 0
+   add rsp, 152
+   pop rsi
+   pop rdi
+   pop rbp
+   pop rbx
+   ret
+SharkSslSha256_hashgenSHA ENDP
+
+;
+; Two SHA-256 messages of equal length, compressed in parallel with the
+; HASHGEN_ROUNDS schedule. RSI points to the first padded message and the
+; second follows it after 64 * blocks bytes. The 32-byte digests of both
+; are stored at RDI and RDI + 32. Only the public block count controls
+; branches. The chaining values saved on the stack are erased.
+; RCX = output (64 bytes), RDX = messages, R8 = constants, R9D = blocks.
+;
+ALIGN 16
+PUBLIC SharkSslSha256_pairSHA
+SharkSslSha256_pairSHA PROC FRAME
+   push rdi
+   .pushreg rdi
+   push rsi
+   .pushreg rsi
+   sub rsp, 216
+   .allocstack 216
+   HASHGEN_SAVE 64
+   .endprolog
+   mov rdi, rcx
+   mov rsi, rdx
+   mov rdx, r8
+   mov ecx, r9d
+   test ecx, ecx
+   jz pair_return
+   mov eax, ecx
+   shl rax, 6
+   movdqa xmm14, XMMWORD PTR [sha256_swap]
+   movdqa xmm2, XMMWORD PTR [hashgen_iv]
+   movdqa xmm3, XMMWORD PTR [hashgen_iv + 16]
+   movdqa xmm4, xmm2
+   movdqa xmm5, xmm3
+
+ALIGN 16
+pair_block:
+   movdqu XMMWORD PTR [rsp], xmm2
+   movdqu XMMWORD PTR [rsp + 16], xmm3
+   movdqu XMMWORD PTR [rsp + 32], xmm4
+   movdqu XMMWORD PTR [rsp + 48], xmm5
+   movdqu xmm6, XMMWORD PTR [rsi]
+   movdqu xmm7, XMMWORD PTR [rsi + 16]
+   movdqu xmm8, XMMWORD PTR [rsi + 32]
+   movdqu xmm9, XMMWORD PTR [rsi + 48]
+   movdqu xmm10, XMMWORD PTR [rsi + rax]
+   movdqu xmm11, XMMWORD PTR [rsi + rax + 16]
+   movdqu xmm12, XMMWORD PTR [rsi + rax + 32]
+   movdqu xmm13, XMMWORD PTR [rsi + rax + 48]
+   pshufb xmm6, xmm14
+   pshufb xmm7, xmm14
+   pshufb xmm8, xmm14
+   pshufb xmm9, xmm14
+   pshufb xmm10, xmm14
+   pshufb xmm11, xmm14
+   pshufb xmm12, xmm14
+   pshufb xmm13, xmm14
+
+   HASHGEN_ROUNDS xmm6, xmm10,   0
+   HASHGEN_ROUNDS xmm7, xmm11,  16
+   HASHGEN_ROUNDS xmm8, xmm12,  32
+   HASHGEN_ROUNDS xmm9, xmm13,  48
+   HASHGEN_NEXT xmm6, xmm7, xmm8, xmm9, xmm10, xmm11, xmm12, xmm13,  64
+   HASHGEN_NEXT xmm7, xmm8, xmm9, xmm6, xmm11, xmm12, xmm13, xmm10,  80
+   HASHGEN_NEXT xmm8, xmm9, xmm6, xmm7, xmm12, xmm13, xmm10, xmm11,  96
+   HASHGEN_NEXT xmm9, xmm6, xmm7, xmm8, xmm13, xmm10, xmm11, xmm12, 112
+   HASHGEN_NEXT xmm6, xmm7, xmm8, xmm9, xmm10, xmm11, xmm12, xmm13, 128
+   HASHGEN_NEXT xmm7, xmm8, xmm9, xmm6, xmm11, xmm12, xmm13, xmm10, 144
+   HASHGEN_NEXT xmm8, xmm9, xmm6, xmm7, xmm12, xmm13, xmm10, xmm11, 160
+   HASHGEN_NEXT xmm9, xmm6, xmm7, xmm8, xmm13, xmm10, xmm11, xmm12, 176
+   HASHGEN_NEXT xmm6, xmm7, xmm8, xmm9, xmm10, xmm11, xmm12, xmm13, 192
+   HASHGEN_NEXT xmm7, xmm8, xmm9, xmm6, xmm11, xmm12, xmm13, xmm10, 208
+   HASHGEN_NEXT xmm8, xmm9, xmm6, xmm7, xmm12, xmm13, xmm10, xmm11, 224
+   HASHGEN_NEXT xmm9, xmm6, xmm7, xmm8, xmm13, xmm10, xmm11, xmm12, 240
+
+   movdqu xmm0, XMMWORD PTR [rsp]
+   movdqu xmm1, XMMWORD PTR [rsp + 16]
+   paddd xmm2, xmm0
+   paddd xmm3, xmm1
+   movdqu xmm0, XMMWORD PTR [rsp + 32]
+   movdqu xmm1, XMMWORD PTR [rsp + 48]
+   paddd xmm4, xmm0
+   paddd xmm5, xmm1
+   add rsi, 64
+   dec ecx
+   jnz pair_block
+
+   movdqa xmm14, XMMWORD PTR [hashgen_swap]
+   HASHGEN_STORE xmm2, xmm3, 0
+   HASHGEN_STORE xmm4, xmm5, 32
+   pxor xmm0, xmm0
+   movdqu XMMWORD PTR [rsp], xmm0
+   movdqu XMMWORD PTR [rsp + 16], xmm0
+   movdqu XMMWORD PTR [rsp + 32], xmm0
+   movdqu XMMWORD PTR [rsp + 48], xmm0
+   pxor xmm1, xmm1
+   pxor xmm2, xmm2
+   pxor xmm3, xmm3
+   pxor xmm4, xmm4
+   pxor xmm5, xmm5
+pair_return:
+   HASHGEN_RESTORE 64
+   add rsp, 216
+   pop rsi
+   pop rdi
+   ret
+SharkSslSha256_pairSHA ENDP
 
 END

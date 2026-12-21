@@ -11,7 +11,7 @@
  ****************************************************************************
  *   PROGRAM MODULE
  *
- *   $Id: SharkSslX25519_X64.S 7194 2026-12-14 22:13:30Z gianluca $
+ *   $Id: SharkSslX25519_X64.S 7212 2026-12-17 17:19:40Z gianluca $
  *
  *   COPYRIGHT:  Real Time Logic LLC, 2010 - 2026
  *
@@ -346,8 +346,7 @@ sharkssl_x25519_adx_available:
     mov QWORD PTR [rcx+24], r8
 .endm
 
-#ifdef SHARKSSL_X25519_TEST
-/* Test entries: SysV (out, a, b); rdi and rsi are scratch in this ABI. */
+    /* Four-word field operations shared with Ed25519. */
 .globl sharkssl_x25519_mul4_adx
 .type sharkssl_x25519_mul4_adx, @function
 .p2align 4
@@ -452,6 +451,7 @@ sharkssl_x25519_sq4_adx:
     ret
 .cfi_endproc
 .size sharkssl_x25519_sq4_adx, .-sharkssl_x25519_sq4_adx
+#ifdef SHARKSSL_X25519_TEST
 .globl sharkssl_x25519_scale4_adx
 .type sharkssl_x25519_scale4_adx, @function
 .p2align 4
@@ -470,6 +470,7 @@ sharkssl_x25519_scale4_adx:
     ret
 .cfi_endproc
 .size sharkssl_x25519_scale4_adx, .-sharkssl_x25519_scale4_adx
+#endif
 .globl sharkssl_x25519_add4_adx
 .type sharkssl_x25519_add4_adx, @function
 .p2align 4
@@ -494,7 +495,6 @@ sharkssl_x25519_sub4_adx:
     ret
 .cfi_endproc
 .size sharkssl_x25519_sub4_adx, .-sharkssl_x25519_sub4_adx
-#endif
 
 /* Fixed inversion chain from SharkSSL C: 254 squarings and 11 multiplies. */
 /* void sharkssl_x25519_inv4_adx(U64 out[4], const U64 in[4]) */
@@ -719,15 +719,7 @@ sharkssl_x25519_inv4_adx:
 .cfi_endproc
 .size .Lsharkssl_x25519_inv4_adx, .-.Lsharkssl_x25519_inv4_adx
 
-.macro FIELD_RESULT outptr
-    lea rcx, [rsp+96]
-    lea rdx, [rsp+96]
-    call .Lsharkssl_x25519_inv4_adx
-    mov rcx, QWORD PTR [rsp+\outptr]
-    lea rdx, [rsp+64]
-    lea r8, [rsp+96]
-    FIELD_MUL
-    mov rcx, QWORD PTR [rsp+\outptr]
+.macro FIELD_CANONICAL
     mov r9, QWORD PTR [rcx+0]
     mov r10, QWORD PTR [rcx+8]
     mov r11, QWORD PTR [rcx+16]
@@ -765,6 +757,29 @@ sharkssl_x25519_inv4_adx:
     mov QWORD PTR [rcx+8], r10
     mov QWORD PTR [rcx+16], r11
     mov QWORD PTR [rcx+24], r8
+.endm
+
+.globl sharkssl_ed25519_reduce_adx
+.type sharkssl_ed25519_reduce_adx, @function
+.p2align 4
+sharkssl_ed25519_reduce_adx:
+.cfi_startproc
+    mov rcx, rdi
+    FIELD_CANONICAL
+    ret
+.cfi_endproc
+.size sharkssl_ed25519_reduce_adx, .-sharkssl_ed25519_reduce_adx
+
+.macro FIELD_RESULT outptr
+    lea rcx, [rsp+96]
+    lea rdx, [rsp+96]
+    call .Lsharkssl_x25519_inv4_adx
+    mov rcx, QWORD PTR [rsp+\outptr]
+    lea rdx, [rsp+64]
+    lea r8, [rsp+96]
+    FIELD_MUL
+    mov rcx, QWORD PTR [rsp+\outptr]
+    FIELD_CANONICAL
 .endm
 
 /* void sharkssl_x25519_adx(U8 out[32], const U8 scalar[32], const U8 u[32]) */
@@ -1118,6 +1133,17 @@ sharkssl_x25519_base_available:
 .cfi_endproc
 .size sharkssl_x25519_base_available, .-sharkssl_x25519_base_available
 
+    /* Bit 8 requests the Edwards coordinates before the conversion to u. */
+.globl sharkssl_ed25519_base_adx
+.type sharkssl_ed25519_base_adx, @function
+.p2align 4
+sharkssl_ed25519_base_adx:
+.cfi_startproc
+    or ecx, 256
+    jmp sharkssl_x25519_base_adx
+.cfi_endproc
+.size sharkssl_ed25519_base_adx, .-sharkssl_ed25519_base_adx
+
     /* void sharkssl_x25519_base_adx(out, scalar, table, level) */
     /* Stack offsets 32, 64, 96 and 128 hold X, Y, Z and T. */
     /* 160..287 hold H, E, G and F, 288..383 the selected point. */
@@ -1170,6 +1196,8 @@ sharkssl_x25519_base_adx:
 .cfi_adjust_cfa_offset 472
     mov QWORD PTR [rsp+424], rcx
     mov QWORD PTR [rsp+432], r8
+    mov DWORD PTR [rsp+468], r9d
+    and r9d, 255
     mov DWORD PTR [rsp+464], r9d
     mov rdi, rdx
 
@@ -1393,10 +1421,25 @@ sharkssl_x25519_base_adx:
     jnz .Lxb_col
     dec DWORD PTR [rsp+448]
     jns .Lxb_double
+    test DWORD PTR [rsp+468], 256
+    jz .Lxb_montgomery
+    mov rax, QWORD PTR [rsp+424]
+    vmovdqu ymm0, YMMWORD PTR [rsp+32]
+    vmovdqu ymm1, YMMWORD PTR [rsp+64]
+    vmovdqu ymm2, YMMWORD PTR [rsp+96]
+    vmovdqu ymm3, YMMWORD PTR [rsp+128]
+    vmovdqu YMMWORD PTR [rax], ymm0
+    vmovdqu YMMWORD PTR [rax+32], ymm1
+    vmovdqu YMMWORD PTR [rax+64], ymm2
+    vmovdqu YMMWORD PTR [rax+96], ymm3
+    vzeroupper
+    jmp .Lxb_clear
+.Lxb_montgomery:
     vzeroupper
     /* Return u = (Z+Y)/(Z-Y). */
     FIELD_SUMDIFF 64, 96, 96, 64
     FIELD_RESULT 424
+.Lxb_clear:
     /* Erase the fixed scratch frame, including field intermediates. */
     xor eax, eax
     mov ecx, 59

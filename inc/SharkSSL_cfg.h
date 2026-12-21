@@ -10,7 +10,7 @@
  ****************************************************************************
  *   PROGRAM MODULE
  *
- *   $Id: SharkSSL_cfg.h 7204 2026-12-16 21:42:04Z gianluca $
+ *   $Id: SharkSSL_cfg.h 7238 2026-12-20 18:43:41Z gianluca $
  *
  *   COPYRIGHT:  Real Time Logic LLC, 2010 - 2026
  *
@@ -104,6 +104,19 @@
 
 
 /**
+ * The optional MCXN947 provider port requires SharkSslPSANXP.c and the
+ * NXP MCUXCl library. Select these switches only in the provider build.
+ * The application must initialize and serialize access to ELS and PKC.
+ * ELS accelerates one-shot AES-GCM and SHA-384. PKC selects X25519.
+ */
+#ifndef SHARKSSL_PSA_NXP_ELS
+#define SHARKSSL_PSA_NXP_ELS                             0
+#endif
+#ifndef SHARKSSL_PSA_NXP_PKC
+#define SHARKSSL_PSA_NXP_PKC                             0
+#endif
+
+/**
  * \defgroup SharkSslCfgPsa PSA consumer
  * \ingroup SharkSslCfg
  * @{
@@ -111,6 +124,10 @@
 
 /**
  * Select 1 to use an external PSA Crypto provider for TLS operations.
+ * X.509 parsing and optional ML-DSA certificate verification and signing
+ * remain native. For ML-DSA, link SharkSslCryptoMLDSA.c and the shared
+ * Keccak code in SharkSslCryptoMLKEM.c. TLS ML-KEM still requires the
+ * selected provider's PSA ML-KEM interface.
  */
 #ifndef SHARKSSL_PSA_CONSUMER
 #define SHARKSSL_PSA_CONSUMER                            0
@@ -227,10 +244,12 @@
 #endif
 
 /**
- * Select the Cortex-M4/M7/M85 GHASH helper for software CT AES-GCM.
+ * Select the scalar GHASH helper for software AES-GCM on little-endian
+ * Cortex-M4, M7, M85 or Cortex-M33 with DSP (GNU assembly only on M33).
+ * The helper requires fixed-latency UMULL. On M33, verify that timing
+ * is independent of the operands before enabling this option.
  * Compile crypto/Cortex-M_GCC/SharkSslAesGcmCT_M4.S (GCC) or
  * crypto/Cortex-M_IAR/SharkSslAesGcmCT_M4.s (IAR) with the same options.
- * This uses fixed-latency UMULL on the supported little-endian cores.
  * Cortex-M3 is not supported. The public AES-GCM context is unchanged.
  */
 #ifndef SHARKSSL_AES_GCM_CT_M4_ASM
@@ -251,8 +270,8 @@
 
 /**
  * Use RXv3 EMULU for the software AES-GCM GHASH on little-endian Renesas RX.
- * GNU RX and IAR compile the helper from C. The RX72N has been measured for
- * operand-independent EMULU latency; verify timing on each other RXv3 core.
+ * GNU RX and IAR compile the helper from C. Verify operand-independent
+ * EMULU latency on the target before enabling the helper.
  * The public AES-GCM context is unchanged.
  */
 #ifndef SHARKSSL_AES_GCM_CT_RX_EMULU
@@ -412,6 +431,7 @@
 /**
  * Enable native ML-DSA-44/65/87 signing, including TLS 1.3 CertificateVerify.
  * Requires native ML-DSA certificate support. TLS builds require TLS 1.3.
+ * A local native signing key is incompatible with PSA strict identity.
  * Standalone composite signing requires \ref shark_config_mldsa_composite_cert.
  */
 #ifndef SHARKSSL_ENABLE_MLDSA_SIGN
@@ -539,9 +559,12 @@
 #endif
 
 /**
- * Link SharkSslMLDSA_X64 for AVX2 forward and inverse transforms and
- * use four-way SHAKE128 for ML-DSA matrix expansion and multiplication.
- * The CPU and OS are checked at runtime. MSVC also needs SharkSslCrypto_X64_CPUID.c.
+ * Link SharkSslMLDSA_X64 for AVX2 forward and inverse transforms.
+ * This option also selects parallel SHAKE128 matrix expansion and
+ * polynomial products. With signing enabled, it accelerates SHAKE256
+ * mask generation and decoding with either matrix cache setting.
+ * MSVC also needs SharkSslCrypto_X64_CPUID.c. SharkSSL uses C if the
+ * CPU or operating system lacks AVX2 support.
  */
 #ifndef SHARKSSL_OPTIMIZED_MLDSA_ASM
 #define SHARKSSL_OPTIMIZED_MLDSA_ASM                     0
@@ -566,7 +589,8 @@
 
 /**
  * Link SharkSslMLDSA_M4 for the ML-DSA transforms, SHAKE128 public
- * matrix expansion and row multiplication on little-endian Cortex-M4/M7.
+ * matrix expansion and row multiplication on little-endian Cortex-M4/M7
+ * or Cortex-M33 with DSP (GNU assembly).
  * The GNU and IAR assembly uses FP registers if enabled for that object.
  */
 #ifndef SHARKSSL_MLDSA_M4_ASM
@@ -574,10 +598,21 @@
 #endif
 
 /**
- * Expand the ML-DSA public matrix once per signature instead of once per
- * rejection iteration. The signing workspace grows by 16, 30 or 56 KB for
- * ML-DSA-44, ML-DSA-65 and ML-DSA-87; key generation and verification are
- * unchanged. Signatures are identical with either setting.
+ * Use two polynomials for ML-DSA verification. Recompute the challenge and
+ * the transformed response for each matrix row to reduce temporary memory.
+ * Signing and key generation are unchanged.
+ */
+#ifndef SHARKSSL_MLDSA_SMALL_MEMORY_VERIFY
+#define SHARKSSL_MLDSA_SMALL_MEMORY_VERIFY               0
+#endif
+
+/**
+ * Set to 1 to expand the public matrix once per signing call and reuse
+ * it across attempts. Budget 16 KiB for ML-DSA-44, 30 KiB for ML-DSA-65
+ * or 56 KiB for ML-DSA-87 for the matrix in the signing workspace.
+ * The default (0) expands rows on demand. For identical inputs, including
+ * signing randomness, both settings produce the same signature. Key
+ * generation and verification are unchanged.
  */
 #ifndef SHARKSSL_MLDSA_SIGN_CACHE_MATRIX
 #define SHARKSSL_MLDSA_SIGN_CACHE_MATRIX                 0
@@ -1145,6 +1180,33 @@
 #endif
 
 /**
+ * Use stack space for the fixed-base comb used by key generation and
+ * ECDSA signing. Size the stack for the largest enabled comb, 768 bytes
+ * for P-256 or 1152 for P-384, plus compiler frame overhead. With
+ * SHARKSSL_ECC_SMALL_FOOTPRINT these sizes are 608 and 912 bytes.
+ * The default uses the heap.
+ */
+#ifndef SHARKSSL_ECC_COMB_STACK
+#define SHARKSSL_ECC_COMB_STACK                          0
+#endif
+
+/**
+ * Split the full-size P-256 fixed-base comb. On x64 with
+ * #SHARKSSL_ECC_P256_ASM the two tables add 12,288 bytes of read-only
+ * data. BMI2 with ADX uses 11 point doublings and BMI2 alone uses 13.
+ * Without BMI2 the 52-column comb is used. On other
+ * targets the split adds 2048 bytes and reduces the doublings to 26.
+ * Enabled by default with P-256 ASM on x64. Set to 0 to save ROM.
+ */
+#ifndef SHARKSSL_ECC_P256_COMB_SPLIT
+#if (defined(__x86_64__) || defined(_M_X64)) && !defined(_M_ARM64EC)
+#define SHARKSSL_ECC_P256_COMB_SPLIT                     SHARKSSL_ECC_P256_ASM
+#else
+#define SHARKSSL_ECC_P256_COMB_SPLIT                     0
+#endif
+#endif
+
+/**
  * Compute k*Q for any other point Q of SECP256R1, SECP384R1 and
  * SECP521R1 (ECDH shared secret) with a fixed window of this many bits
  * and the same timing resistance as generic multiplication. The window
@@ -1161,9 +1223,10 @@
  * Cache doubled points in the optimized P-256/P-384 variable-base window
  * with native field ASM on Cortex-M, AArch64, RX and x64, and P-256 on
  * RV32IM. With window 4, this uses 864/1296 extra temporary heap bytes
- * respectively. On Cortex-M with 32-bit words, mandatory point validation
- * and a window of at least 2 bits, P-256 in C and ASM always omits this
- * cache. Only the final digit can require a complete addition.
+ * respectively. The full-size validated window omits the cache for
+ * P-256 and P-384 on Cortex-M (C and ASM) and P-256 on x64 (ASM).
+ * This requires 32-bit words, mandatory point validation and a window
+ * of at least 2 bits.
  * On the other paths set to 0 to omit the doubled table
  * and selected double; complete additions then double unconditionally
  * and select with masks. Both settings retain timing resistance and the
@@ -1173,6 +1236,20 @@
  */
 #ifndef SHARKSSL_ECC_WINDOW_CACHE_DOUBLES
 #define SHARKSSL_ECC_WINDOW_CACHE_DOUBLES                1
+#endif
+
+/**
+ * Set to 1 when the stack is faster than the heap and has room for
+ * the P-256 variable-base window on Cortex-M or x64 (ASM). The x64
+ * BMI2/ADX point engine uses its own stack buffer regardless of this
+ * option. With 32-bit words,
+ * full footprint, point validation and a window W in 2..6, this moves
+ * 612 + 96 * 2^(W-1) bytes from heap to stack (1380 bytes for W = 4).
+ * The default keeps the existing stack budget. If both P-256 and P-384
+ * windows use the stack, allow for the larger P-384 frame on both curves.
+ */
+#ifndef SHARKSSL_ECC_P256_WINDOW_STACK
+#define SHARKSSL_ECC_P256_WINDOW_STACK                   0
 #endif
 
 /**
@@ -1190,10 +1267,15 @@
 #endif
 
 /**
- * Interleaved P-256 verification on Cortex-M. Requires 32-bit words,
- * public point validation, the fixed-base comb and the fixed window.
- * Uses about 2 KiB of temporary heap space and 4032 bytes of additional
- * generator data. Set to 0 for the generic verifier. Either fast verify
+ * Select interleaved P-256 signature verification. Enabled by default on
+ * Cortex-M and on x64 with #SHARKSSL_ECC_P256_ASM enabled.
+ * The fast verifier requires ECDSA, P-256, 32-bit words, public point
+ * validation, the fixed-base comb, a nonzero fixed window and
+ * <code>SHARKSSL_ECC_SMALL_FOOTPRINT=0</code>. It uses about 2 KiB of
+ * temporary storage and 4,032 bytes of additional generator data.
+ * The x64 assembly build also includes a 4,096-byte generator table
+ * for BMI2 with ADX. Allow about 2.6 KiB of stack on that path.
+ * Set to 0 for the generic verifier. Either fast verification
  * or the Cortex-M P-256 window for validated points (2 to 6 bits, full
  * footprint, 32-bit words) enables the fixed-width C field with ASM off.
  * Signing and key agreement never use the public recoding or inversion.
@@ -1201,9 +1283,52 @@
 #ifndef SHARKSSL_ECC_P256_FAST_VERIFY
 #if defined(__ARM_ARCH_PROFILE) && (__ARM_ARCH_PROFILE == 'M')
 #define SHARKSSL_ECC_P256_FAST_VERIFY                    1
+#elif (defined(__x86_64__) || defined(_M_X64)) && !defined(_M_ARM64EC)
+#define SHARKSSL_ECC_P256_FAST_VERIFY                    SHARKSSL_ECC_P256_ASM
 #else
 #define SHARKSSL_ECC_P256_FAST_VERIFY                    0
 #endif
+#endif
+
+/**
+ * Move the fast P-256 verifier's temporary table and digits to the
+ * stack. Allow 1988 bytes plus compiler frame overhead. This includes
+ * verification during TLS handshakes. The default uses the heap.
+ * The x64 BMI2/ADX verifier uses its own stack buffer regardless of this option.
+ * If both verifiers use the stack, allow 2980 bytes on either curve.
+ */
+#ifndef SHARKSSL_ECC_P256_VERIFY_STACK
+#define SHARKSSL_ECC_P256_VERIFY_STACK                   0
+#endif
+
+/**
+ * Interleave both scalar products for ECDSA P-384 verification. The
+ * prerequisites are the same as for P-256, with P-384 enabled. Allow
+ * 2976 bytes for 31 affine generator points and 2980 bytes for scratch
+ * space. The signed digits and variable-time inverse are public only.
+ * On Cortex-M the full fixed window for validated points or fast
+ * verification selects the fixed-width C field when assembly is off.
+ */
+#ifndef SHARKSSL_ECC_P384_FAST_VERIFY
+#if defined(__ARM_ARCH_PROFILE) && (__ARM_ARCH_PROFILE == 'M')
+#define SHARKSSL_ECC_P384_FAST_VERIFY                    1
+#else
+#define SHARKSSL_ECC_P384_FAST_VERIFY                    0
+#endif
+#endif
+
+/** Use the stack for the P-384 public verifier workspace, including TLS. */
+#ifndef SHARKSSL_ECC_P384_VERIFY_STACK
+#define SHARKSSL_ECC_P384_VERIFY_STACK                   0
+#endif
+
+/**
+ * Use stack storage for the validated Cortex-M P-384 fixed window.
+ * Allow 916 + 144 * 2^(W-1) bytes plus the compiler frame
+ * (2068 bytes at width 4).
+ */
+#ifndef SHARKSSL_ECC_P384_WINDOW_STACK
+#define SHARKSSL_ECC_P384_WINDOW_STACK                   0
 #endif
 
 /**
@@ -1373,7 +1498,7 @@
  * Thumb-2 targets using SharkSslP256_M4 with #SHARKSSL_ECC_P256_ASM:
  * select 1 for the compact
  * P-256 multiplication of SharkSslP256_M4 (on DSP cores the field functions
- * take about 0.9 KB instead of 1.5 KB), 0 for the unrolled one. The compact code
+ * take about 0.9 KB instead of 1.9 KB), 0 for the unrolled one. The compact code
  * executes more cycles, but it stays in a small flash instruction cache
  * (about 1 KB on STM32 parts with the ART accelerator), so it is the faster
  * one where instruction fetch from flash is the limit, and the slower one
@@ -2003,13 +2128,19 @@
 #if (SHARKSSL_MLDSA_MVE && ((!defined(__ARM_FEATURE_MVE)) || (!(__ARM_FEATURE_MVE & 1)) || defined(__ARMEB__) || (SHARKSSL_MLDSA_MVE != 1)))
 #error SHARKSSL_MLDSA_MVE requires little-endian Arm with integer MVE and a value of 0 or 1
 #endif
+#if (defined(__GNUC__) && defined(__thumb__) && defined(__ARM_ARCH_8M_MAIN__) && defined(__ARM_FEATURE_DSP) && (!defined(__ICCARM__)))
+#define SHARKSSL_GNU_ARMV8M_MAIN_DSP 1
+#else
+#define SHARKSSL_GNU_ARMV8M_MAIN_DSP 0
+#endif
+
 #if SHARKSSL_MLDSA_M4_ASM
 #if (defined(__ICCARM__) || defined(__IAR_SYSTEMS_ASM__))
 #if ((((!defined(__ARM_PROFILE_M__)) || (__CORE__ != __ARM7EM__)) && (!SHARKSSL_ARM_A_THUMB2_DSP)) || (BA_BYTE_ORDER != BA_BYTE_ORDER_LITTLE_ENDIAN) || (SHARKSSL_MLDSA_M4_ASM != 1))
 #error SHARKSSL_MLDSA_M4_ASM requires little-endian Cortex-M4/M7 or Cortex-A, and a value of 0 or 1
 #endif
-#elif (((!defined(__ARM_ARCH_7EM__)) && (!SHARKSSL_ARM_A_THUMB2_DSP)) || ((!defined(__thumb__)) && (!SHARKSSL_ARM_A_THUMB2_DSP)) || (BA_BYTE_ORDER != BA_BYTE_ORDER_LITTLE_ENDIAN) || (SHARKSSL_MLDSA_M4_ASM != 1))
-#error SHARKSSL_MLDSA_M4_ASM requires little-endian Cortex-M4/M7 or Thumb-2 Cortex-A, and a value of 0 or 1
+#elif (((!defined(__ARM_ARCH_7EM__)) && (!SHARKSSL_GNU_ARMV8M_MAIN_DSP) && (!SHARKSSL_ARM_A_THUMB2_DSP)) || ((!defined(__thumb__)) && (!SHARKSSL_ARM_A_THUMB2_DSP)) || (BA_BYTE_ORDER != BA_BYTE_ORDER_LITTLE_ENDIAN) || (SHARKSSL_MLDSA_M4_ASM != 1))
+#error SHARKSSL_MLDSA_M4_ASM requires little-endian Cortex-M4/M7, Cortex-M33 with DSP (GNU) or Thumb-2 Cortex-A, and a value of 0 or 1
 #endif
 #endif
 #if (SHARKSSL_MLDSA_P4_PIE && ((__riscv_xlen != 32) || (__riscv_xespv < 2001000) || defined(__riscv_abi_rve) || (SHARKSSL_MLDSA_P4_PIE != 1)))
@@ -2033,6 +2164,23 @@
 #if (SHARKSSL_MLDSA_RV32_ASM && SHARKSSL_MLDSA_P4_PIE)
 #error Select one ML-DSA backend for RISC-V
 #endif
+#if ((SHARKSSL_PSA_NXP_ELS != 0) && (SHARKSSL_PSA_NXP_ELS != 1))
+#error SHARKSSL_PSA_NXP_ELS must be 0 or 1
+#endif
+#if ((SHARKSSL_PSA_NXP_PKC != 0) && (SHARKSSL_PSA_NXP_PKC != 1))
+#error SHARKSSL_PSA_NXP_PKC must be 0 or 1
+#endif
+#if (SHARKSSL_PSA_NXP_ELS || SHARKSSL_PSA_NXP_PKC)
+#if SHARKSSL_PSA_CONSUMER
+#error Select the NXP accelerators in the PSA provider build only
+#endif
+#if ((!defined(SHARKSSL_PSA_SINGLE_THREAD)) || (!SHARKSSL_PSA_SINGLE_THREAD))
+#error The NXP provider requires serialized access with SHARKSSL_PSA_SINGLE_THREAD
+#endif
+#endif
+#if ((SHARKSSL_MLDSA_SMALL_MEMORY_VERIFY != 0) && (SHARKSSL_MLDSA_SMALL_MEMORY_VERIFY != 1))
+#error SHARKSSL_MLDSA_SMALL_MEMORY_VERIFY must be 0 or 1
+#endif
 #if ((SHARKSSL_MLDSA_SIGN_CACHE_MATRIX != 0) && (SHARKSSL_MLDSA_SIGN_CACHE_MATRIX != 1))
 #error SHARKSSL_MLDSA_SIGN_CACHE_MATRIX must be 0 or 1
 #endif
@@ -2054,12 +2202,18 @@
 #if (SHARKSSL_PSA_ENABLE_MLDSA_SIGN && ((!SHARKSSL_USE_MLDSA) || SHARKSSL_PSA_CONSUMER))
 #error SHARKSSL_PSA_ENABLE_MLDSA_SIGN requires native SHARKSSL_USE_MLDSA
 #endif
-#if (SHARKSSL_ENABLE_MLDSA_SIGN && ((!SHARKSSL_ENABLE_MLDSA_CERT) || (!SHARKSSL_USE_MLDSA) || SHARKSSL_PSA_CONSUMER || \
+#if (SHARKSSL_ENABLE_MLDSA_SIGN && SHARKSSL_PSA_CONSUMER_STRICT_IDENTITY)
+#error Native ML-DSA signing is incompatible with SHARKSSL_PSA_CONSUMER_STRICT_IDENTITY
+#endif
+#if (SHARKSSL_ENABLE_MLDSA_COMPOSITE_CERT && SHARKSSL_PSA_CONSUMER)
+#error SHARKSSL_ENABLE_MLDSA_COMPOSITE_CERT requires native classical signature algorithms
+#endif
+#if (SHARKSSL_ENABLE_MLDSA_SIGN && ((!SHARKSSL_ENABLE_MLDSA_CERT) || (!SHARKSSL_USE_MLDSA) || \
      ((SHARKSSL_SSL_CLIENT_CODE || SHARKSSL_SSL_SERVER_CODE) && (!SHARKSSL_TLS_1_3)) || \
      ((!SHARKSSL_SSL_CLIENT_CODE) && (!SHARKSSL_SSL_SERVER_CODE) && (!SHARKSSL_ENABLE_MLDSA_COMPOSITE_CERT))))
 #error SHARKSSL_ENABLE_MLDSA_SIGN requires native ML-DSA certificates and either TLS 1.3 or standalone composite signing
 #endif
-#if (SHARKSSL_ENABLE_MLDSA_CERT && ((!SHARKSSL_USE_MLDSA) || SHARKSSL_PSA_CONSUMER))
+#if (SHARKSSL_ENABLE_MLDSA_CERT && (!SHARKSSL_USE_MLDSA))
 #error SHARKSSL_ENABLE_MLDSA_CERT requires native ML-DSA and the native X.509 parser
 #endif
 #if (SHARKSSL_PQC_ONLY && (SHARKSSL_PSA_CONSUMER || SHARKSSL_RFC_9846_CONFORMANCE_PROFILE))
@@ -2099,12 +2253,64 @@
 #endif
 #endif
 
+#if ((SHARKSSL_ECC_P256_ASM != 0) && (SHARKSSL_ECC_P256_ASM != 1))
+#error SHARKSSL_ECC_P256_ASM must be 0 or 1
+#endif
+
+#if ((SHARKSSL_ECC_P256_ASM_COMPACT != 0) && (SHARKSSL_ECC_P256_ASM_COMPACT != 1))
+#error SHARKSSL_ECC_P256_ASM_COMPACT must be 0 or 1
+#endif
+
+#if ((SHARKSSL_ECC_P384_ASM != 0) && (SHARKSSL_ECC_P384_ASM != 1))
+#error SHARKSSL_ECC_P384_ASM must be 0 or 1
+#endif
+
 #if ((SHARKSSL_ECC_P384_ASM_COMPACT != 0) && (SHARKSSL_ECC_P384_ASM_COMPACT != 1))
 #error SHARKSSL_ECC_P384_ASM_COMPACT must be 0 or 1
 #endif
 
+#if ((SHARKSSL_ECC_FIXED_BASE_COMB != 0) && (SHARKSSL_ECC_FIXED_BASE_COMB != 1))
+#error SHARKSSL_ECC_FIXED_BASE_COMB must be 0 or 1
+#endif
+
+#if ((SHARKSSL_ECC_SMALL_FOOTPRINT != 0) && (SHARKSSL_ECC_SMALL_FOOTPRINT != 1))
+#error SHARKSSL_ECC_SMALL_FOOTPRINT must be 0 or 1
+#endif
+
 #if ((SHARKSSL_ECC_WINDOW_CACHE_DOUBLES != 0) && (SHARKSSL_ECC_WINDOW_CACHE_DOUBLES != 1))
 #error SHARKSSL_ECC_WINDOW_CACHE_DOUBLES must be 0 or 1
+#endif
+
+#if ((SHARKSSL_ECC_P384_WINDOW_STACK != 0) && (SHARKSSL_ECC_P384_WINDOW_STACK != 1))
+#error SHARKSSL_ECC_P384_WINDOW_STACK must be 0 or 1
+#endif
+
+#if ((SHARKSSL_ECC_P256_WINDOW_STACK != 0) && (SHARKSSL_ECC_P256_WINDOW_STACK != 1))
+#error SHARKSSL_ECC_P256_WINDOW_STACK must be 0 or 1
+#endif
+
+#if ((SHARKSSL_ECC_COMB_STACK != 0) && (SHARKSSL_ECC_COMB_STACK != 1))
+#error SHARKSSL_ECC_COMB_STACK must be 0 or 1
+#endif
+
+#if ((SHARKSSL_ECC_P256_COMB_SPLIT != 0) && (SHARKSSL_ECC_P256_COMB_SPLIT != 1))
+#error SHARKSSL_ECC_P256_COMB_SPLIT must be 0 or 1
+#endif
+
+#if ((SHARKSSL_ECC_P384_FAST_VERIFY != 0) && (SHARKSSL_ECC_P384_FAST_VERIFY != 1))
+#error SHARKSSL_ECC_P384_FAST_VERIFY must be 0 or 1
+#endif
+
+#if ((SHARKSSL_ECC_P256_FAST_VERIFY != 0) && (SHARKSSL_ECC_P256_FAST_VERIFY != 1))
+#error SHARKSSL_ECC_P256_FAST_VERIFY must be 0 or 1
+#endif
+
+#if ((SHARKSSL_ECC_P384_VERIFY_STACK != 0) && (SHARKSSL_ECC_P384_VERIFY_STACK != 1))
+#error SHARKSSL_ECC_P384_VERIFY_STACK must be 0 or 1
+#endif
+
+#if ((SHARKSSL_ECC_P256_VERIFY_STACK != 0) && (SHARKSSL_ECC_P256_VERIFY_STACK != 1))
+#error SHARKSSL_ECC_P256_VERIFY_STACK must be 0 or 1
 #endif
 
 #if ((SHARKSSL_MAX_HANDSHAKE_LENGTH == 0) || (SHARKSSL_MAX_HANDSHAKE_LENGTH > 0x00FFFFFFUL))
@@ -2217,6 +2423,10 @@
 #error TinyMT and Fortuna have been removed; native SharkSSL uses SHA-256 Hash_DRBG
 #endif
 
+#if ((SHARKSSL_X25519_DEDICATED != 0) && (SHARKSSL_X25519_DEDICATED != 1))
+#error SHARKSSL_X25519_DEDICATED must be 0 or 1
+#endif
+
 #if SHARKSSL_X25519_MVE
 #if ((SHARKSSL_X25519_MVE != 1) || (!SHARKSSL_X25519_ASM) || (!SHARKSSL_X25519_DEDICATED) || (!SHARKSSL_ECC_USE_CURVE25519))
 #error SHARKSSL_X25519_MVE requires X25519 assembly and a value of 0 or 1
@@ -2280,8 +2490,8 @@
 #if ((((!defined(__ARM_PROFILE_M__)) || ((__CORE__ != __ARM7EM__) && ((__CORE__ != __ARM8EM_MAINLINE__) || (!defined(__ARM_FEATURE_BTI))))) && (!SHARKSSL_ARM_A_THUMB2_DSP)) || (BA_BYTE_ORDER != BA_BYTE_ORDER_LITTLE_ENDIAN))
 #error SHARKSSL_AES_GCM_CT_M4_ASM requires little-endian Cortex-M4/M7/M85 or Cortex-A, and GCC or IAR (Thumb on Cortex-M)
 #endif
-#elif (((!defined(__ARM_ARCH_7EM__)) && (((!defined(__ARM_ARCH_8M_MAIN__)) && (!defined(__ARM_ARCH_8_1M_MAIN__))) || (!defined(__ARM_FEATURE_BTI))) && (!SHARKSSL_ARM_A_THUMB2_DSP)) || (!defined(__GNUC__)) || ((!defined(__thumb__)) && (!SHARKSSL_ARM_A_THUMB2_DSP)) || (BA_BYTE_ORDER != BA_BYTE_ORDER_LITTLE_ENDIAN))
-#error SHARKSSL_AES_GCM_CT_M4_ASM requires little-endian Cortex-M4/M7/M85 or Cortex-A, and GCC or IAR (Thumb on Cortex-M)
+#elif (((!defined(__ARM_ARCH_7EM__)) && (!SHARKSSL_GNU_ARMV8M_MAIN_DSP) && (((!defined(__ARM_ARCH_8M_MAIN__)) && (!defined(__ARM_ARCH_8_1M_MAIN__))) || (!defined(__ARM_FEATURE_BTI))) && (!SHARKSSL_ARM_A_THUMB2_DSP)) || (!defined(__GNUC__)) || ((!defined(__thumb__)) && (!SHARKSSL_ARM_A_THUMB2_DSP)) || (BA_BYTE_ORDER != BA_BYTE_ORDER_LITTLE_ENDIAN))
+#error SHARKSSL_AES_GCM_CT_M4_ASM requires little-endian Cortex-M4/M7/M85, Cortex-M33 with DSP (GNU) or Cortex-A
 #endif
 #endif
 #if SHARKSSL_AES_GCM_CT_MVE_ASM

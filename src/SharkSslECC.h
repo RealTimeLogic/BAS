@@ -10,7 +10,7 @@
  ****************************************************************************
  *   PROGRAM MODULE
  *
- *   $Id: SharkSslECC.h 7200 2026-12-16 17:55:12Z gianluca $
+ *   $Id: SharkSslECC.h 7218 2026-12-18 09:01:21Z gianluca $
  *
  *   COPYRIGHT:  Real Time Logic LLC, 2010 - 2026
  *
@@ -136,12 +136,14 @@ int     SharkSslECCurve_multiply_ED(SharkSslECCurve *o, SharkSslBigInt *k,
 int SharkSslECCurve_addP256(SharkSslECCurve *curve, SharkSslECPoint *addend, SharkSslECPoint *result);
 #endif
 
-#define SHARKSSL_ECC_VERIFY_P256 (SHARKSSL_ECC_P256_FAST_VERIFY && SHARKSSL_ENABLE_ECDSA && SHARKSSL_ECC_USE_SECP256R1 && \
-                                  SHARKSSL_ECC_VERIFY_POINT_REQUIRED && (SHARKSSL_BIGINT_WORDSIZE == 32) && \
-                                  SHARKSSL_ECC_FIXED_BASE_COMB && (SHARKSSL_ECC_MULT_FIXED_WINDOW > 0) && (!SHARKSSL_ECC_SMALL_FOOTPRINT))
-#if SHARKSSL_ECC_VERIFY_P256
+#define SHARKSSL_ECC_VERIFY_JOINT (SHARKSSL_ENABLE_ECDSA && SHARKSSL_ECC_VERIFY_POINT_REQUIRED && (SHARKSSL_BIGINT_WORDSIZE == 32) && \
+                                   SHARKSSL_ECC_FIXED_BASE_COMB && (SHARKSSL_ECC_MULT_FIXED_WINDOW > 0) && (!SHARKSSL_ECC_SMALL_FOOTPRINT))
+#define SHARKSSL_ECC_VERIFY_P256 (SHARKSSL_ECC_VERIFY_JOINT && SHARKSSL_ECC_P256_FAST_VERIFY && SHARKSSL_ECC_USE_SECP256R1)
+#define SHARKSSL_ECC_VERIFY_P384 (SHARKSSL_ECC_VERIFY_JOINT && SHARKSSL_ECC_P384_FAST_VERIFY && SHARKSSL_ECC_USE_SECP384R1)
+#define SHARKSSL_ECC_VERIFY_NIST (SHARKSSL_ECC_VERIFY_P256 || SHARKSSL_ECC_VERIFY_P384)
+#if SHARKSSL_ECC_VERIFY_NIST
 void SharkSslECC_verifyInverse(SharkSslBigInt *w, const SharkSslBigInt *mod);
-int SharkSslECCurve_verifyP256(SharkSslECCurve *base, const SharkSslBigInt *u, SharkSslECCurve *key,
+int SharkSslECCurve_verifyNIST(SharkSslECCurve *base, const SharkSslBigInt *u, SharkSslECCurve *key,
                                const SharkSslBigInt *v, const SharkSslBigInt *r);
 #endif
 
