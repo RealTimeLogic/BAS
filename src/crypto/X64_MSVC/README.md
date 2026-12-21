@@ -12,7 +12,7 @@
  ***************************************************************************
    PROGRAM MODULE
 
-   $Id: README.md 7237 2026-12-20 18:36:03Z gianluca $
+   $Id: README.md 7252 2026-12-21 22:32:21Z gianluca $
 
    COPYRIGHT:  Real Time Logic LLC, 2026
 
@@ -56,6 +56,9 @@ signatures. For the arithmetic and build terms in the tables, see \ref shark_acc
 
 ## Build integration
 
+Keep `src/crypto/X64` alongside `X64_MSVC`. The GCC, Clang and MSVC builds
+share the x64 headers and assembly includes in this directory.
+
 Keep the normal SharkSSL C sources, including `SharkSslCrypto.c`,
 `SharkSslBigInt.c` and `SharkSslECC.c` when elliptic curves are enabled.
 Add the files for each selected row and set its switches to `1`.
@@ -82,21 +85,21 @@ For ML-DSA-44, -65 and -87, set `SHARKSSL_USE_MLDSA=1` and
 `SHARKSSL_OPTIMIZED_MLDSA_ASM=1`. Compile `SharkSslCryptoMLDSA.c` and
 `SharkSslCryptoMLKEM.c`, then link the files in the ML-DSA row above.
 `SharkSslCryptoMLKEM.c` provides the shared Keccak implementation. Keep
-`SharkSslMLDSAMatrix_X64.h` and `SharkSslKeccak4_X64.h` in `src/crypto`.
-Add `src/crypto` to the MASM include path for `SharkSslMLDSA_X64.inc`
+`SharkSslMLDSAMatrix_X64.h` and `SharkSslKeccak4_X64.h` in `src/crypto/X64`.
+Add `src/crypto/X64` to the MASM include path for `SharkSslMLDSA_X64.inc`
 and `SharkSslMLDSAKeccak4_X64.inc`.
 
 For ML-KEM, enable `SHARKSSL_USE_MLKEM=1` and `SHARKSSL_OPTIMIZED_MLKEM_ASM=1`.
 The AVX2 backend accelerates the forward and inverse transforms, polynomial
 products and accumulation, public matrix expansion and noise sampling for
 eta = 2. ML-KEM and ML-DSA share `SharkSslKeccak4_X64.h` for parallel SHAKE128.
-Add `src/crypto` to the MASM include path for `SharkSslMLKEM_X64.inc`.
+Add `src/crypto/X64` to the MASM include path for `SharkSslMLKEM_X64.inc`.
 
 The single-state Keccak permutation checks for BMI1 and BMI2 at runtime.
 It uses `ANDN` and `RORX` when both are available and baseline x64 integer
 instructions otherwise. Both paths use SSE2 to clear the 200-byte scratch
 space. Set `SHARKSSL_OPTIMIZED_KECCAK_ASM=0` for the C permutation.
-Add `src/crypto` to the MASM include path for `SharkSslKeccak_X64.inc`.
+Add `src/crypto/X64` to the MASM include path for `SharkSslKeccak_X64.inc`.
 For post-quantum key exchange in TLS, enable `SHARKSSL_ENABLE_PQC=1`.
 
 The X25519 adapter needs `src`, `inc` and the selected target configuration
@@ -145,19 +148,26 @@ Do not combine `SHARKSSL_OPTIMIZED_AES_ASM` with
 
 ### ML-DSA
 
-AVX2 accelerates the forward and inverse number-theoretic transforms
-and expands up to four public matrix entries in parallel with SHAKE128.
-If the CPU or operating system lacks AVX2 support, SharkSSL uses C.
+Keep `SharkSslMLDSA512_X64.h` with the other private headers in
+`src/crypto/X64`. MSVC 2019 and later can compile the AVX-512
+kernels with the baseline x64 target. Set `SHARKSSL_MLDSA_AVX512=0`
+when compiling `SharkSslCryptoMLDSA.c` to omit them.
+
+On an AVX2 system, SharkSSL selects AVX-512 for the forward and inverse
+transforms, polynomial products, cached matrix rows and four-way Keccak
+when the CPU supports AVX-512F and AVX-512VL and the operating system
+saves the ZMM and mask registers. Otherwise these operations use AVX2.
+Without AVX2 support, SharkSSL uses C.
 
 For [native signing](@ref shark_config_mldsa_sign) or
 [PSA signing](@ref shark_psa_mldsa_signatures), enable the corresponding
-signing option separately. On supported systems, both paths use AVX2
-for polynomial products and for generating and decoding up to four
-mask polynomials at a time with SHAKE256.
+signing option separately. Both paths can use four-way SHAKE256 to
+generate masks while computing the challenge for the current attempt.
 
 By default, SharkSSL multiplies each matrix row as it expands it.
 Set \ref SHARKSSL_MLDSA_SIGN_CACHE_MATRIX to `1` to reuse the expanded
-matrix across attempts within one signing call. Both settings support AVX2.
+matrix across attempts within one signing call. Both settings support
+AVX2 and AVX-512.
 
 ### X25519
 
@@ -176,7 +186,7 @@ With `SHARKSSL_X25519_ASM_HOOK=1`, select the table for the base point
 | 1 | Edwards comb, four columns | 6 KiB |
 | 2 (default) | Edwards comb, six columns | 18 KiB |
 
-The adapter includes the selected table from `../SharkSslX25519_X64.h`.
+The adapter includes the selected table from `../X64/SharkSslX25519_X64.h`.
 Keep this header with the sources. The comb reads every entry in each
 column. Other input points use the ladder. Without AVX2 or OS support
 for XMM and YMM state the ladder also handles the base point.
@@ -189,7 +199,7 @@ table and comb code.
 ### Ed25519
 
 The Ed25519 component of composite signatures shares the X25519 comb
-and field operations. Keep `../SharkSslEd25519_X64.h` with the sources
+and field operations. Keep `../X64/SharkSslEd25519_X64.h` with the sources
 and rebuild the X25519 adapter and assembly together. No second table
 is required. Both table sizes work. Selecting the ladder alone leaves
 Ed25519 on its portable path.

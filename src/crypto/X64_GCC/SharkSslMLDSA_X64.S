@@ -10,7 +10,7 @@
  ****************************************************************************
  *   PROGRAM MODULE
  *
- *   $Id: SharkSslMLDSA_X64.S 7237 2026-12-20 18:36:03Z gianluca $
+ *   $Id: SharkSslMLDSA_X64.S 7247 2026-12-21 20:34:02Z gianluca $
  *
  *   COPYRIGHT:  Real Time Logic LLC, 2026
  *
@@ -46,7 +46,7 @@ sharkssl_mldsa_ntt_avx2:
     mov r8, rdx
     mov edx, esi
     mov rcx, rdi
-#include "../SharkSslMLDSA_X64.inc"
+#include "../X64/SharkSslMLDSA_X64.inc"
     ret
     .cfi_endproc
 .size sharkssl_mldsa_ntt_avx2, .-sharkssl_mldsa_ntt_avx2
@@ -60,7 +60,7 @@ sharkssl_mldsa_permute4_avx2:
     mov r8, rdx
     mov rcx, rdi
     mov rdx, rsi
-#include "../SharkSslMLDSAKeccak4_X64.inc"
+#include "../X64/SharkSslMLDSAKeccak4_X64.inc"
     ret
     .cfi_endproc
 .size sharkssl_mldsa_permute4_avx2, .-sharkssl_mldsa_permute4_avx2

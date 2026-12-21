@@ -10,7 +10,7 @@
  ****************************************************************************
  *   PROGRAM MODULE
  *
- *   $Id: SharkSslKeccak4_X64.h 7212 2026-12-17 17:19:40Z gianluca $
+ *   $Id: SharkSslKeccak4_X64.h 7247 2026-12-21 20:34:02Z gianluca $
  *
  *   COPYRIGHT:  Real Time Logic LLC, 2026
  *
@@ -59,7 +59,7 @@
  */
 static SHARKSSL_X64_AVX2 void sharkssl_keccak_seed4(__m256i state[25], const U8 *rho, __m256i tails)
 {
-   unsigned i;
+   U32 i;
    for (i = 0; i < 4; ++i)
    {
       U64 word;
@@ -72,10 +72,11 @@ static SHARKSSL_X64_AVX2 void sharkssl_keccak_seed4(__m256i state[25], const U8 
 }
 
 
+#ifndef SHARKSSL_KECCAK4_SEED_ONLY
 #define KECCAK_RC(v) UINT64_C(v)
 static const U64 sharkssl_keccak_iota4[24] =
 {
-   #include "SharkSslKeccakIota.inc"
+   #include "../SharkSslKeccakIota.inc"
 };
 #undef KECCAK_RC
 
@@ -97,7 +98,7 @@ static SHARKSSL_X64_AVX2 void sharkssl_keccak_permute4_work(__m256i state[25], _
 {
    __m256i *parity = bank + 25, *delta = bank + 30;
    __m256i *input = state, *output = bank, *swap;
-   unsigned round, x;
+   U32 round, x;
 
    for (round = 0; round < 24; ++round)
    {
@@ -136,6 +137,8 @@ static SHARKSSL_X64_AVX2 void sharkssl_keccak_permute4(__m256i state[25])
    __m256i bank[35];
    sharkssl_keccak_permute4_work(state, bank);
 }
+
+#endif  /* SHARKSSL_KECCAK4_SEED_ONLY */
 
 
 #endif  /* SHARKSSL_KECCAK4_X64_H */

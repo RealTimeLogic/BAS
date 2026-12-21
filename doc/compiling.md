@@ -224,7 +224,7 @@ On supported x64 ELF targets, make adds `SharkSslKeccak_X64.S` and sets
 An explicit `SHARKSSL_OPTIMIZED_KECCAK_ASM=0`, `SHARKSSL_KECCAK_FAST_C=1`, or
 `SHARKSSL_ASM=off` selects C. FAST_C and the assembly hook cannot both be 1.
 The Keccak kernel uses baseline x64 instructions and needs no AVX2 check.
-Both assembler variants require the packaged `src/crypto/SharkSslKeccak_X64.inc`.
+Both assembler variants require the packaged `src/crypto/X64/SharkSslKeccak_X64.inc`.
 
 The native x64 backend selected by `mako.mk` defaults to
 `SHARKSSL_USE_MLDSA=1` and `SHARKSSL_OPTIMIZED_MLDSA_ASM=1`.
@@ -233,11 +233,18 @@ or `SHARKSSL_OPTIMIZED_MLDSA_ASM=0` for its portable C implementation.
 `SHARKSSL_ASM=off` adds no assembly or primitive defaults; select ML-DSA
 explicitly if required in that mode. Other architectures retain header defaults.
 
-The x64 ML-DSA kernel selects AVX2 at runtime and falls back to C when unavailable.
-Keep common C flags at baseline x64; do not add `-mavx2` or `/arch:AVX2`.
+Keep common C flags at baseline x64. Leave global AVX2 and AVX-512 options disabled.
+With ML-DSA assembly enabled, SharkSSL selects AVX-512 for supported
+operations when the CPU and operating system support AVX-512F and AVX-512VL.
+Other systems use AVX2 or portable C. Define `SHARKSSL_MLDSA_AVX512=0` to
+omit the AVX-512 code while retaining AVX2 support. The new code requires
+no additional object file.
+
 GCC/Clang System V AMD64 ELF (LP64) builds use `SharkSslMLDSA_X64.S`;
 MSVC uses `SharkSslMLDSA_X64.asm` with `ml64`. Both require
-`src/crypto/SharkSslMLDSA_X64.inc`. The matrix header compiles into the existing
+`src/crypto/X64/SharkSslMLDSA_X64.inc` and
+`src/crypto/X64/SharkSslMLDSAKeccak4_X64.inc`. Keep the target header
+`TargConfig.h` on the compiler include path. The matrix header compiles into the existing
 aggregate, and `src/crypto/SharkSslKeccakIota.inc` must ship in portable and
 embedded packages too. The make dependencies rebuild the aggregate when the
 constants change. The shared Keccak interface is available when any of
@@ -296,7 +303,7 @@ enable the algorithms themselves. The x64 project also defaults `SharkSslUseMlds
 the primitive and its assembly hook; set the latter to 0 for C, or both to 0
 to omit ML-DSA. The project compiles the x64 CPUID helper once.
 Custom MASM projects must include
-`src/crypto` in their assembler include paths.
+`src/crypto/X64` in their assembler include paths.
 
 The project assembles the packaged files in `src/crypto/X86_MSVC` or
 `src/crypto/X64_MSVC` using the MASM tools included with the Visual Studio C++

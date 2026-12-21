@@ -145,12 +145,12 @@
     <MASM Include="..\..\..\src\crypto\X64_MSVC\SharkSslP384_X64.asm" />
     <MASM Include="..\..\..\src\crypto\X64_MSVC\SharkSslBigInt_X64.asm" />
     <MASM Include="..\..\..\src\crypto\X64_MSVC\SharkSslKeccak_X64.asm" >
-      <IncludePaths>..\..\..\src\crypto\;%(IncludePaths)</IncludePaths>
-      <AdditionalDependencies>..\..\..\src\crypto\SharkSslKeccak_X64.inc;%(AdditionalDependencies)</AdditionalDependencies>
+      <IncludePaths>..\..\..\src\crypto\X64;%(IncludePaths)</IncludePaths>
+      <AdditionalDependencies>..\..\..\src\crypto\X64\SharkSslKeccak_X64.inc;%(AdditionalDependencies)</AdditionalDependencies>
     </MASM>
     <MASM Condition="'$(SharkSslUseMldsa)'=='1' And '$(SharkSslMldsaAsm)'=='1'" Include="..\..\..\src\crypto\X64_MSVC\SharkSslMLDSA_X64.asm" >
-      <IncludePaths>..\..\..\src\crypto\;%(IncludePaths)</IncludePaths>
-      <AdditionalDependencies>..\..\..\src\crypto\SharkSslMLDSA_X64.inc;%(AdditionalDependencies)</AdditionalDependencies>
+      <IncludePaths>..\..\..\src\crypto\X64;%(IncludePaths)</IncludePaths>
+      <AdditionalDependencies>..\..\..\src\crypto\X64\SharkSslMLDSA_X64.inc;..\..\..\src\crypto\X64\SharkSslMLDSAKeccak4_X64.inc;%(AdditionalDependencies)</AdditionalDependencies>
     </MASM>
     <ClCompile Include="..\..\..\src\crypto\X64_MSVC\SharkSslCrypto_X64_CPUID.c" />
   </ItemGroup>

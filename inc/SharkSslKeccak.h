@@ -1,4 +1,4 @@
-/*
+/**
  *     ____             _________                __                _
  *    / __ \___  ____ _/ /_  __(_)___ ___  ___  / /   ____  ____ _(_)____
  *   / /_/ / _ \/ __ `/ / / / / / __ `__ \/ _ \/ /   / __ \/ __ `/ / ___/
@@ -10,7 +10,7 @@
  ****************************************************************************
  *   PROGRAM MODULE
  *
- *   $Id: SharkSslKeccak.h 7195 2026-12-15 01:44:42Z wini $
+ *   $Id: SharkSslKeccak.h 7247 2026-12-21 20:34:02Z gianluca $
  *
  *   COPYRIGHT:  Real Time Logic LLC, 2010 - 2026
  *
@@ -97,7 +97,7 @@ enum
  * SHARKSSL_KECCAK_RATE_SHA3_512. There is no default.
  * \note This function returns no status.
  */
-void SharkSslKeccak_init(SharkSslKeccak *o, unsigned rate);
+void SharkSslKeccak_init(SharkSslKeccak *o, U32 rate);
 /**
  * Append message bytes before finalization.
  * \ingroup SharkSslKeccakApi

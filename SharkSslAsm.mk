@@ -118,8 +118,9 @@ SHARKSSL_SHA2_C_OBJS := $(addprefix $(ODIR)/,$(addsuffix $(O),$(basename $(SHARK
 $(SHARKSSL_SHA2_C_OBJS): CFLAGS += $(SHARKSSL_SHA2_CFLAGS)
 SHARKSSL_ASM_NAMES := $(basename $(SHARKSSL_SELECTED_ASM))
 SHARKSSL_ASM_OBJS := $(addprefix $(ODIR)/sharkssl_,$(addsuffix $(O),$(SHARKSSL_ASM_NAMES)))
-$(filter %sharkssl_SharkSslKeccak_X64$(O),$(SHARKSSL_ASM_OBJS)): $(SHARKSSL_CRYPTO_DIR)/SharkSslKeccak_X64.inc
-$(filter %sharkssl_SharkSslMLDSA_X64$(O),$(SHARKSSL_ASM_OBJS)): $(SHARKSSL_CRYPTO_DIR)/SharkSslMLDSA_X64.inc
+$(filter %sharkssl_SharkSslKeccak_X64$(O),$(SHARKSSL_ASM_OBJS)): $(SHARKSSL_CRYPTO_DIR)/X64/SharkSslKeccak_X64.inc
+$(filter %sharkssl_SharkSslMLDSA_X64$(O),$(SHARKSSL_ASM_OBJS)): $(SHARKSSL_CRYPTO_DIR)/X64/SharkSslMLDSA_X64.inc \
+    $(SHARKSSL_CRYPTO_DIR)/X64/SharkSslMLDSAKeccak4_X64.inc
 ifeq ($(SHARKSSL_$(SHARKSSL_BACKEND)_DRIVER),cc)
 $(SHARKSSL_ASM_OBJS): $(ODIR)/sharkssl_%$(O): $(SHARKSSL_BACKEND_DIR)/%.S
 	$(CC) $(CFLAGS) $(SHARKSSL_ASFLAGS) -c -o $@ $<
@@ -163,4 +164,9 @@ endif
 # Shared constants also feed the AVX2 matrix code inside the ML-DSA C object.
 # Cover direct-source builds and both SDK/public aggregate layouts, even in C mode.
 $(ODIR)/SharkSslCryptoMLKEM$(O) $(ODIR)/SharkSslCryptoMLDSA$(O) $(ODIR)/BAS$(O) $(ODIR)/BWS$(O): $(SHARKSSL_CRYPTO_DIR)/SharkSslKeccakIota.inc
-$(ODIR)/SharkSslCryptoMLDSA$(O) $(ODIR)/BAS$(O) $(ODIR)/BWS$(O): $(SHARKSSL_CRYPTO_DIR)/SharkSslMLDSAMatrix_X64.h
+$(ODIR)/SharkSslCryptoMLDSA$(O) $(ODIR)/BAS$(O) $(ODIR)/BWS$(O): $(SHARKSSL_CRYPTO_DIR)/X64/SharkSslMLDSAMatrix_X64.h \
+    $(SHARKSSL_CRYPTO_DIR)/X64/SharkSslMLDSA512_X64.h
+$(ODIR)/SharkSslCryptoMLKEM$(O) $(ODIR)/BAS$(O) $(ODIR)/BWS$(O): $(SHARKSSL_CRYPTO_DIR)/X64/SharkSslMLKEMMatrix_X64.h
+$(ODIR)/SharkSslCryptoMLKEM$(O) $(ODIR)/SharkSslCryptoMLDSA$(O) $(ODIR)/BAS$(O) $(ODIR)/BWS$(O): $(SHARKSSL_CRYPTO_DIR)/X64/SharkSslKeccak4_X64.h
+$(ODIR)/SharkSslECC$(O) $(ODIR)/BAS$(O) $(ODIR)/BWS$(O): $(SHARKSSL_CRYPTO_DIR)/X64/SharkSslEd25519_X64.h
+$(ODIR)/SharkSslX25519_X64_Adapter$(O): $(SHARKSSL_CRYPTO_DIR)/X64/SharkSslX25519_X64.h

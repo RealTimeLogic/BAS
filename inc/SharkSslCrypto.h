@@ -10,7 +10,7 @@
  ****************************************************************************
  *   PROGRAM MODULE
  *
- *   $Id: SharkSslCrypto.h 7225 2026-12-19 22:36:09Z gianluca $
+ *   $Id: SharkSslCrypto.h 7250 2026-12-21 22:16:11Z wini $
  *
  *   COPYRIGHT:  Real Time Logic LLC, 2010 - 2026
  *
@@ -400,7 +400,7 @@ SHARKSSL_API int sharkssl_mldsa_sign_private(U8 *signature, size_t signatureCapa
                                              const U8 *publicKey, size_t publicKeyLen,
                                              const U8 *message, size_t messageLen,
                                              const U8 *context, size_t contextLen);
-#if SHARKSSL_MLDSA_SIGN_CACHE_MATRIX
+#if SHARKSSL_MLDSA_SIGN_CACHE_MATRIX || defined(__DOXYGEN__)
 /* Opaque ML-DSA signing key. Release with sharkssl_mldsa_free_key(). */
 typedef struct SharkSslMldsaSigningKey SharkSslMldsaSigningKey;
 

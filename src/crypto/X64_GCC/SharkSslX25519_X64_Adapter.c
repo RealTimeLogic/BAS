@@ -10,7 +10,7 @@
  ****************************************************************************
  *   PROGRAM MODULE
  *
- *   $Id: SharkSslX25519_X64_Adapter.c 7212 2026-12-17 17:19:40Z gianluca $
+ *   $Id: SharkSslX25519_X64_Adapter.c 7247 2026-12-21 20:34:02Z gianluca $
  *
  *   COPYRIGHT:  Real Time Logic LLC, 2010 - 2026
  *
@@ -58,7 +58,7 @@ extern int sharkssl_x25519_adx_available(void);
 extern void sharkssl_x25519_adx(U8 out[32], const U8 scalar[32], const U8 u[32]);
 
 #if SHARKSSL_X25519_FIXED_BASE
-#include "../SharkSslX25519_X64.h"
+#include "../X64/SharkSslX25519_X64.h"
 extern int sharkssl_x25519_base_available(void);
 extern void sharkssl_x25519_base_adx(U8 out[32], const U8 scalar[32], const U64 *table, U32 level);
 #endif

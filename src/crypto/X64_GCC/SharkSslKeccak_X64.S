@@ -10,7 +10,7 @@
  ****************************************************************************
  *   PROGRAM MODULE
  *
- *   $Id: SharkSslKeccak_X64.S 7179 2026-12-13 20:19:07Z gianluca $
+ *   $Id: SharkSslKeccak_X64.S 7247 2026-12-21 20:34:02Z gianluca $
  *
  *   COPYRIGHT:  Real Time Logic LLC, 2026
  *
@@ -143,9 +143,9 @@ sharkssl_keccak_f1600:
 #define ENDIF .endif
 #define KCPU rip+.LkeccakCpu
 .set K_BMI, 1
-#include "../SharkSslKeccak_X64.inc"
+#include "../X64/SharkSslKeccak_X64.inc"
 .set K_BMI, 0
-#include "../SharkSslKeccak_X64.inc"
+#include "../X64/SharkSslKeccak_X64.inc"
 #undef KCPU
 #undef ENDIF
 #undef ELSE

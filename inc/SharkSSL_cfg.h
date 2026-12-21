@@ -10,7 +10,7 @@
  ****************************************************************************
  *   PROGRAM MODULE
  *
- *   $Id: SharkSSL_cfg.h 7238 2026-12-20 18:43:41Z gianluca $
+ *   $Id: SharkSSL_cfg.h 7251 2026-12-21 22:27:54Z gianluca $
  *
  *   COPYRIGHT:  Real Time Logic LLC, 2010 - 2026
  *
@@ -107,7 +107,8 @@
  * The optional MCXN947 provider port requires SharkSslPSANXP.c and the
  * NXP MCUXCl library. Select these switches only in the provider build.
  * The application must initialize and serialize access to ELS and PKC.
- * ELS accelerates one-shot AES-GCM and SHA-384. PKC selects X25519.
+ * ELS accelerates AES blocks, one-shot GCM and SHA-2 compression.
+ * PKC accelerates X25519, P-256, P-384 and RSA operations.
  */
 #ifndef SHARKSSL_PSA_NXP_ELS
 #define SHARKSSL_PSA_NXP_ELS                             0
