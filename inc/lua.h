@@ -13,7 +13,9 @@
 #include <stddef.h>
 
 
-#define LUA_COPYRIGHT	LUA_RELEASE "  Copyright (C) 1994-2026 Lua.org, PUC-Rio"
+#define LUA_COPYRIGHT \
+	LUA_RELEASE "  Copyright (C) 1994-2026 Lua.org, PUC-Rio\n" \
+	"Portions   Copyright (C) 2015-2026 Real Time Logic LLC"
 #define LUA_AUTHORS	"R. Ierusalimschy, L. H. de Figueiredo, W. Celes"
 
 
