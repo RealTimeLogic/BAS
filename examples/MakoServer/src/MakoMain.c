@@ -263,10 +263,20 @@ static int lSetTraceFile(lua_State *L)
 #define va_copy(d,s) ((d) = (s))
 #endif
 
+/* Define MAKO_SYSTEM_LOG to select another system log file. The file is then
+   opened in append mode, so that tools such as logrotate can manage it.
+*/
+#ifndef MAKO_SYSTEM_LOG
+#define MAKO_SYSTEM_LOG "/var/log/mako.log"
+#define MAKO_SYSTEM_LOG_MODE "wb"
+#else
+#define MAKO_SYSTEM_LOG_MODE "ab"
+#endif
+
 static int
-tryTraceFile(const char* name)
+tryTraceFile(const char* name, const char* mode)
 {
-   logFp=fopen(name,"wb");
+   logFp=fopen(name,mode);
    if(logFp)
    {
       time_t t = time(0);
@@ -288,10 +298,10 @@ openTraceFile(const char* name)
    if(!logFp)
    {
 #ifdef BA_POSIX
-      if( ! tryTraceFile("/var/log/mako.log") )
+      if( ! tryTraceFile(MAKO_SYSTEM_LOG, MAKO_SYSTEM_LOG_MODE) )
          return;
 #endif
-      if(tryTraceFile(name ? name : "mako.log"))
+      if(tryTraceFile(name ? name : "mako.log", "wb"))
       {
          char* tmp=getenv("TMP");
          if(!tmp)
@@ -302,7 +312,7 @@ openTraceFile(const char* name)
             if(ptr)
             {
                sprintf(ptr,"%s/mako.log",tmp);
-               tryTraceFile(ptr);
+               tryTraceFile(ptr, "wb");
                free(ptr);
             }
          }
@@ -978,12 +988,17 @@ openAndLoadConfUsingExecPath(
    MakoServerConfig* cfg, const char* argv0, char** execpath)
 {
    *execpath=findExecPath(argv0);
+#ifdef MAKO_SYSTEM_CONF_DIR
+   /* Load mako.conf from a fixed directory, such as /etc/mako-server */
+   return openAndLoadConf(MAKO_SYSTEM_CONF_DIR,cfg,TRUE);
+#else
    if(*execpath)
    {
       char* cfgfname=openAndLoadConf(*execpath,cfg,TRUE);
       return cfgfname;
    }
    return NULL;
+#endif
 }
 
 
