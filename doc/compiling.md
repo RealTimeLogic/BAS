@@ -477,6 +477,12 @@ gcc -o examples/MakoServer/mako -fmerge-all-constants -Os\
     -lpthread -lm -ldl
 ```
 
+On Linux and other POSIX systems, `mako.mk` can link with an installed SQLite library instead. Install the SQLite development files, make sure that `src/sqlite3.c` is absent, and set `USE_SYSTEM_SQLITE`:
+
+```sh
+make -f mako.mk USE_SYSTEM_SQLITE=1
+```
+
 ## Xedge (RTOS)
 
 Xedge runs Lua and LSP applications on a device. Its browser-based development environment lets you edit and test applications, then package them for deployment. See the [online Xedge documentation](https://realtimelogic.com/ba/doc/en/Xedge.html) for application development and release options.
