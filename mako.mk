@@ -166,6 +166,10 @@ endif
 ifneq (,$(wildcard src/sqlite3.c))
 $(info Including SQLite)
 SOURCE += ls_sqlite3.c luasql.c sqlite3.c
+else ifeq ($(USE_SYSTEM_SQLITE),1)
+$(info Using the system SQLite library)
+SOURCE += ls_sqlite3.c luasql.c
+override XLIB += -lsqlite3
 else
 $(info Excluding SQLite)
 CFLAGS += $(D)MAKO_SQL_BACKEND=MAKO_SQL_NONE
