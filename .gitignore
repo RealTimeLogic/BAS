@@ -5,6 +5,7 @@
 /mako.exe
 /mako.zip
 /.sharkssl-*
+/.mako-sql-*
 /examples/MakoServer/src/NewEncryptionKey.h
 
 # Standalone interpreter build directory.

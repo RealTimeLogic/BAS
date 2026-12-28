@@ -52,6 +52,9 @@
     <!-- SQLite is optional in the public source distribution. -->
     <UseSqlite Condition="'$(UseSqlite)' == '' and Exists('$(BasRoot)src\sqlite3.c') and Exists('$(BasRoot)src\sqlite3.h')">true</UseSqlite>
     <UseSqlite Condition="'$(UseSqlite)' == ''">false</UseSqlite>
+    <LuaProtobufDir Condition="'$(LuaProtobufDir)' == ''">$(BasRoot)..\lua-protobuf</LuaProtobufDir>
+    <UseLuaProtobuf Condition="'$(UseLuaProtobuf)' == '' and Exists('$(LuaProtobufDir)\pb.c')">true</UseLuaProtobuf>
+    <UseLuaProtobuf Condition="'$(UseLuaProtobuf)' == ''">false</UseLuaProtobuf>
     <MakoZip Condition="'$(MakoZip)' == ''">$(BasRoot)mako.zip</MakoZip>
   </PropertyGroup>
   <PropertyGroup>
@@ -66,7 +69,7 @@
   <ItemDefinitionGroup>
     <ClCompile>
       <AdditionalIncludeDirectories>$(BasRoot)inc;$(BasRoot)inc\arch\Windows;$(BasRoot)inc\arch\NET\Windows;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
-      <PreprocessorDefinitions>BA_ENABLE_MDNS=1;BA_ENABLE_MDNS_LUA=1;BA_FILE_OFFSET_BITS=64;MAKO_ENABLE_EMBEDDED_ZIP_FALLBACK=0;BA_BYTE_ORDER=BA_BYTE_ORDER_LITTLE_ENDIAN;BA_ENABLE_LUA_DEBUGGER=1;MAKO;MAKO_ENABLE_LUA_MODULE_INTERFACE=1;$(MakoSqlDefine);_CRT_SECURE_NO_WARNINGS;WIN32_LEAN_AND_MEAN=1;WIN32;_CONSOLE;$(SharkSslNativeDefines)%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <PreprocessorDefinitions>BA_ENABLE_MDNS=1;BA_ENABLE_MDNS_LUA=1;BA_FILE_OFFSET_BITS=64;MAKO_ENABLE_EMBEDDED_ZIP_FALLBACK=0;BA_BYTE_ORDER=BA_BYTE_ORDER_LITTLE_ENDIAN;BA_ENABLE_LUA_DEBUGGER=1;MAKO;MAKO_ENABLE_LUA_MODULE_INTERFACE=1;$(MakoSqlDefine);_CRT_SECURE_NO_WARNINGS=;WIN32_LEAN_AND_MEAN=1;WIN32;_CONSOLE;$(SharkSslNativeDefines)%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <WarningLevel>Level3</WarningLevel>
       <MultiProcessorCompilation>true</MultiProcessorCompilation>
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
@@ -80,6 +83,11 @@
       <GenerateDebugInformation>true</GenerateDebugInformation>
       <ProgramDatabaseFile>$(OutDir)$(TargetName).pdb</ProgramDatabaseFile>
     </Link>
+  </ItemDefinitionGroup>
+  <ItemDefinitionGroup Condition="'$(UseLuaProtobuf)' == 'true'">
+    <ClCompile>
+      <PreprocessorDefinitions>BA_ENABLE_LUA_PROTOBUF=1;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
   </ItemDefinitionGroup>
   <ItemDefinitionGroup Condition="'$(Configuration)' == 'Debug'">
     <ClCompile>
@@ -164,6 +172,12 @@
     <ClCompile Include="..\src\Windows\MakoWinMain.c" />
     <ClCompile Include="..\src\Windows\servutil.c" />
   </ItemGroup>
+  <ItemGroup Condition="'$(UseLuaProtobuf)' == 'true'">
+    <ClCompile Include="$(LuaProtobufDir)\pb.c">
+      <!-- Load integer limits before pb.h defines its fallbacks. -->
+      <ForcedIncludeFiles>stdint.h;%(ForcedIncludeFiles)</ForcedIncludeFiles>
+    </ClCompile>
+  </ItemGroup>
   <ItemGroup Condition="'$(UseSqlite)' == 'true'">
     <ClCompile Include="..\..\..\src\ls_sqlite3.c" />
     <ClCompile Include="..\..\..\src\luasql.c" />
@@ -174,6 +188,8 @@
     <Import Project="$(VCTargetsPath)\BuildCustomizations\masm.targets" />
   </ImportGroup>
   <Target Name="ValidateMakoOptions" BeforeTargets="PrepareForBuild">
+    <Error Condition="'$(UseLuaProtobuf)' != 'true' and '$(UseLuaProtobuf)' != 'false'" Text="UseLuaProtobuf must be true or false." />
+    <Error Condition="'$(UseLuaProtobuf)' == 'true' and (!Exists('$(LuaProtobufDir)\pb.c') or !Exists('$(LuaProtobufDir)\pb.h'))" Text="UseLuaProtobuf=true requires pb.c and pb.h. Set LuaProtobufDir to the lua-protobuf checkout." />
     <Error Condition="'$(UseSqlite)' != 'true' and '$(UseSqlite)' != 'false'" Text="UseSqlite must be true or false." />
     <Error Condition="'$(UseSqlite)' == 'true' and (!Exists('$(BasRoot)src\sqlite3.c') or !Exists('$(BasRoot)src\sqlite3.h'))" Text="UseSqlite=true requires src\sqlite3.c and src\sqlite3.h. Add the SQLite amalgamation or set UseSqlite=false." />
   </Target>

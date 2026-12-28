@@ -10,7 +10,6 @@ hostdir := $(root)/tools/xlua
 BASRESOURCEDIR ?= $(if $(BASRESDIR),$(BASRESDIR),$(root)/../BAS-Resources)
 LPEGDIR ?= $(root)/../LPeg
 PROTOBUFDIR ?= $(root)/../lua-protobuf
-CBORDIR ?= $(root)/../CBOR
 
 ifeq ($(OS),Windows_NT)
 host_os := Windows
@@ -143,7 +142,6 @@ present = $(if $(strip $(1)),$(wildcard $(1)/$(2)))
 report = $(info $(if $(1),Including,Excluding) $(2))
 lpeg := $(if $(call present,$(LPEGDIR),lpcode.c),$(LPEGDIR))
 protobuf := $(if $(call present,$(PROTOBUFDIR),pb.c),$(PROTOBUFDIR))
-cbor := $(if $(and $(lpeg),$(call present,$(CBORDIR),cbor_c.c)),$(CBORDIR))
 SQLITEDIR ?= $(sqlwrap)
 sqlite := $(if $(NO_SQL),,$(call present,$(SQLITEDIR),sqlite3.c))
 BA_ENABLE_LUA_OPCUA ?= $(if $(and $(opcua),$(wildcard $(BASRESOURCEDIR)/src/opcua/api.lua)),1,0)
@@ -161,7 +159,6 @@ endif
 $(call report,$(XLUA_OPEN_BINDINGS),custom Lua bindings)
 $(call report,$(lpeg),LPeg)
 $(call report,$(protobuf),Lua Protobuf)
-$(call report,$(cbor),CBOR$(if $(and $(call present,$(CBORDIR),cbor_c.c),$(if $(lpeg),,1)), (requires LPeg)))
 $(call report,$(sqlite),SQLite)
 ifeq ($(BA_ENABLE_LUA_OPCUA),2)
 $(info Including externally linked OPC UA (profile 2))
@@ -180,10 +177,6 @@ endif
 ifneq ($(protobuf),)
 sources += $(protobuf)/pb.c
 defines += BA_ENABLE_LUA_PROTOBUF=1
-endif
-ifneq ($(cbor),)
-sources += $(cbor)/cbor_c.c $(cbor)/dnf.c
-defines += BA_ENABLE_LUA_CBOR=1
 endif
 ifneq ($(sqlite),)
 sources += $(sqlwrap)/luasql.c $(sqlwrap)/ls_sqlite3.c $(sqlite)
@@ -286,6 +279,11 @@ $(c_objects): $(ODIR)/%.obj: $(root)/xlua.mk
 $(program): $(objects)
 	link /nologo /incremental:no $(if $(filter 1,$(DEBUG)),/debug) $(LDFLAGS) /out:"$@" $(objects) $(libs) $(LDLIBS)
 else
+ifeq ($(XLUA_TARGET),Linux)
+# lua-protobuf traverses field tables through different pointer types.
+# GCC can otherwise omit every field during ordered descriptor encoding.
+$(ODIR)/pb.o: private override CFLAGS += -fno-strict-aliasing
+endif
 depflags ?= -MMD -MP -MF "$@.d" -MT "$@"
 $(c_objects): $(ODIR)/%.o: $(root)/xlua.mk
 	$(CC) $(CFLAGS) $(depflags) -c "$(source_for_object)" -o "$@"

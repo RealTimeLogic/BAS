@@ -27,10 +27,7 @@ endif
 ifneq ($(protobuf),)
 $(foreach f,protoc.lua serpent.lua,$(eval $(call resource,.lua/$(f),$(protobuf)/$(f))))
 $(call add_tree,$(srcdir)/sparkplug,.lua,*.lua)
-$(eval $(call resource,.lua/sparkplug_b.proto,$(srcdir)/sparkplug/sparkplug_b.proto))
-endif
-ifneq ($(cbor),)
-$(eval $(call resource,.lua/org/conman/cbor_s.lua,$(cbor)/cbor_s.lua))
+$(eval $(call resource,.lua/rtl-sparkplug.pb,$(srcdir)/sparkplug/rtl-sparkplug.pb))
 endif
 
 opcroot := $(srcdir)/opcua
@@ -64,7 +61,7 @@ ifneq ($(words $(vm_names)),$(words $(sort $(vm_names))))
 $(error Duplicate path in xlua VM resources)
 endif
 vm_names := $(sort $(vm_names))
-export XLUA_VM_CONFIG := $(BASRESOURCEDIR) | $(lpeg) | $(protobuf) | $(cbor) | $(BA_ENABLE_LUA_OPCUA) | $(XLUA_LUA_DIR) | $(vm_names)
+export XLUA_VM_CONFIG := $(BASRESOURCEDIR) | $(lpeg) | $(protobuf) | $(BA_ENABLE_LUA_OPCUA) | $(XLUA_LUA_DIR) | $(vm_names)
 # All module destinations retain the source basename, including the single-file
 # plugins. Copy each directory's selection in one invocation when repacking.
 vm_dirs := $(sort $(dir $(vm_names)))

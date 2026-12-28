@@ -10,7 +10,7 @@
  ****************************************************************************
  *   PROGRAM MODULE
  *
- *   $Id: SharkSslMLDSAMatrix_X64.h 7252 2026-12-21 22:32:21Z gianluca $
+ *   $Id: SharkSslMLDSAMatrix_X64.h 7266 2026-12-28 09:56:55Z gianluca $
  *
  *   COPYRIGHT:  Real Time Logic LLC, 2026
  *
@@ -40,36 +40,6 @@
 #define SHARKSSL_KECCAK4_SEED_ONLY
 #include "SharkSslKeccak4_X64.h"
 
-/**
- * Round constants, then 32-byte operands for the rotations: four byte
- * rotations, the 16-bit one, and powers of two for the word products.
- */
-#define MLD_X4_LANES(v)  UINT64_C(v), UINT64_C(v), UINT64_C(v), UINT64_C(v)
-#define MLD_X4_BYTES(v)  UINT64_C(v), UINT64_C(v) + UINT64_C(0x0808080808080808), \
-                         UINT64_C(v), UINT64_C(v) + UINT64_C(0x0808080808080808)
-#define KECCAK_RC(v) UINT64_C(v)
-static const U64 mldsaPermuteTable[] =
-{
-   #include "../SharkSslKeccakIota.inc"
-   ,
-   MLD_X4_BYTES(0x0605040302010007), /* rotate left by 8 */
-   MLD_X4_BYTES(0x0007060504030201), /* 56 */
-   MLD_X4_BYTES(0x0403020100070605), /* 24 */
-   MLD_X4_BYTES(0x0201000706050403), /* 40 */
-   MLD_X4_BYTES(0x0504030201000706), /* 16 */
-   MLD_X4_LANES(0x0008000800080008), /* 2^3 */
-   MLD_X4_LANES(0x0040004000400040), /* 2^6 */
-   MLD_X4_LANES(0x0400040004000400), /* 2^10 */
-   MLD_X4_LANES(0x4000400040004000)  /* 2^14 */
-};
-#undef KECCAK_RC
-#undef MLD_X4_BYTES
-#undef MLD_X4_LANES
-
-/* Permute four states. The first bank holds the input and the result. */
-extern void sharkssl_mldsa_permute4_avx2(__m256i *state, __m256i *bank, const U64 *table);
-
-
 static SHARKSSL_X64_AVX2 void mldsaPermuteFour(__m256i *state)
 {
    #if SHARKSSL_MLDSA_AVX512
@@ -93,9 +63,9 @@ static SHARKSSL_X64_AVX2 void mldsaAccumulateFour(U64 *sum, const U32 *z, __m128
 
 
 /**
- * Three little-endian words encode eight 23-bit candidates. The four-stream
- * layout has 32 bytes between consecutive words of a stream, the scalar
- * SHAKE block has eight. Read exactly the 21 words in each rate block.
+ * Three little-endian words encode eight 23-bit candidates. Consecutive
+ * words of one stream are 8, 32 or 64 bytes apart for one, four or
+ * eight streams. Read exactly the 21 words in each rate block.
  */
 static SHARKSSL_X64_AVX2 U32 mldsaMatrixBlock(U64 *sum, const U32 *z, U32 *entry,
                                               U32 count, const U8 *block, U32 stride)
@@ -909,33 +879,59 @@ static SHARKSSL_X64_AVX2_ENTRY void mldsaCachedRowAvx2(MldsaPoly product, const 
 }
 
 
+#if defined(_MSC_VER) && !defined(__clang__)
+#define MLD_EXPAND_INLINE static __forceinline
+#else
+#define MLD_EXPAND_INLINE static SHARKSSL_X64_AVX2 inline __attribute__((always_inline))
+#endif
+
 /**
- * ExpandA in row order. Each of the four lanes takes the next entry as
- * soon as it finishes one. Rejection depends only on the public matrix.
+ * Inline both calls so the lane count and the SHAKE stride are constant.
+ * ExpandA in row order. Each lane takes the next entry as soon as it
+ * finishes one. Rejection depends only on the public matrix.
  * If a public key is given, the first lane starts with tr = H(pk), which
- * is also public.
+ * is also public. Eight 25-word states and alignment fit in work[256].
  */
-static SHARKSSL_X64_AVX2_ENTRY void mldsaExpandMatrixAvx2(MldsaPoly *entries, U64 *work, const U8 *rho,
-                                                          U32 rows, U32 columns,
-                                                          const U8 *publicKey, U32 publicKeyLen, U8 *tr)
+MLD_EXPAND_INLINE void mldsaExpandStreams(MldsaPoly *entries, U64 *work, const U8 *rho,
+                                          U32 rows, U32 columns,
+                                          const U8 *publicKey, U32 publicKeyLen, U8 *tr, U32 streams)
 {
-   __m256i *state = (__m256i*)(((size_t)work + 31) & ~(size_t)31);
-   U32 entry[4], count[4], i, stream, next = 0, total = rows * columns, pending;
-   for (stream = 0; stream < 4; stream++)
+   U64 *state = (U64*)(((size_t)work + 63) & ~(size_t)63);
+   U32 entry[8], count[8], i, stream, next = 0, total = rows * columns;
+   U32 pending = (publicKey != NULL);
+   for (stream = 0; stream < streams; stream++)
    {
       entry[stream] = total;
       count[stream] = MLD_N;
    }
    if (publicKey)
    {
-      memset(state, 0, 25 * sizeof(*state));
+      memset(state, 0, 25 * streams * sizeof(*state));
    }
    do
    {
-      pending = 0;
-      for (stream = 0; stream < 4; stream++)
+      stream = 0;
+      /* Seed four idle lanes together. The public key hash also occupies a lane. */
+      if ((streams == 4) && (!pending) && (next + 4 <= total))
       {
-         U64 *lane = (U64*)state + stream, word;
+         U32 row = next / columns, column = next % columns;
+         U32 tail = (SHARKSSL_KECCAK_SUFFIX_SHAKE << 16) | (row << 8) | column;
+         __m256i offsets = _mm256_setr_epi64x(0, 1, 2, 3);
+         __m256i wrap = _mm256_cmpgt_epi64(offsets, _mm256_set1_epi64x(columns - column - 1));
+         __m256i tails = _mm256_add_epi64(_mm256_set1_epi64x(tail), offsets);
+         /* A group crosses at most one row. The row index is in the next byte. */
+         tails = _mm256_add_epi64(tails, _mm256_and_si256(wrap, _mm256_set1_epi64x(256 - columns)));
+         sharkssl_keccak_seed4((__m256i*)state, rho, tails);
+         for (; stream < 4; stream++)
+         {
+            entry[stream] = next++;
+            count[stream] = 0;
+         }
+      }
+      pending = 0;
+      for (; stream < streams; stream++)
+      {
+         U64 *lane = state + stream, word;
          if ((!stream) && publicKey)
          {
             U8 last[SHARKSSL_KECCAK_RATE_SHAKE256];
@@ -951,30 +947,39 @@ static SHARKSSL_X64_AVX2_ENTRY void mldsaExpandMatrixAvx2(MldsaPoly *entries, U6
             for (i = 0; i < sizeof(last) / 8; i++)
             {
                memcpy(&word, block + 8 * i, sizeof(word));
-               lane[4 * i] ^= word;
+               lane[streams * i] ^= word;
             }
          }
          else if ((count[stream] == MLD_N) && (next < total))
          {
             for (i = 0; i < 25; i++)
             {
-               lane[4 * i] = 0;
+               lane[streams * i] = 0;
             }
             for (i = 0; i < MLD_RHO_LEN / 8; i++)
             {
                memcpy(&word, rho + 8 * i, sizeof(word));
-               lane[4 * i] = word;
+               lane[streams * i] = word;
             }
-            lane[4 * 4] = (SHARKSSL_KECCAK_SUFFIX_SHAKE << 16) | ((next / columns) << 8) | (next % columns);
-            lane[4 * (SHARKSSL_KECCAK_RATE_SHAKE128 / 8 - 1)] = UINT64_C(1) << 63;
+            lane[streams * 4] = (SHARKSSL_KECCAK_SUFFIX_SHAKE << 16) | ((next / columns) << 8) | (next % columns);
+            lane[streams * (SHARKSSL_KECCAK_RATE_SHAKE128 / 8 - 1)] = UINT64_C(1) << 63;
             entry[stream] = next++;
             count[stream] = 0;
          }
       }
-      mldsaPermuteFour(state);
-      for (stream = 0; stream < 4; stream++)
+      #if SHARKSSL_MLDSA_AVX512
+      if (streams == 8)
       {
-         const U64 *lane = (const U64*)state + stream;
+         mldsaPermuteEight512((__m512i*)state, mldsaPermuteTable);
+      }
+      else
+      #endif
+      {
+         sharkssl_mldsa_permute4_avx2((__m256i*)state, (__m256i*)state + 25, mldsaPermuteTable);
+      }
+      for (stream = 0; stream < streams; stream++)
+      {
+         const U64 *lane = state + stream;
          if ((!stream) && publicKey)
          {
             pending = 1;
@@ -986,19 +991,35 @@ static SHARKSSL_X64_AVX2_ENTRY void mldsaExpandMatrixAvx2(MldsaPoly *entries, U6
             }
             for (i = 0; i < MLD_DIGEST_LEN / 8; i++)
             {
-               memcpy(tr + 8 * i, lane + 4 * i, 8);
+               memcpy(tr + 8 * i, lane + streams * i, 8);
             }
             publicKey = NULL;
          }
          else if (count[stream] < MLD_N)
          {
             count[stream] = mldsaMatrixBlock(NULL, NULL, entries[entry[stream]], count[stream],
-                                             (const U8*)lane, sizeof(__m256i));
+                                             (const U8*)lane, streams * sizeof(*state));
             pending |= count[stream] < MLD_N;
          }
       }
    } while (pending || (next < total));
    _mm256_zeroupper();
+}
+#undef MLD_EXPAND_INLINE
+
+
+static SHARKSSL_X64_AVX2_ENTRY void mldsaExpandMatrixAvx2(MldsaPoly *entries, U64 *work, const U8 *rho,
+                                                          U32 rows, U32 columns,
+                                                          const U8 *publicKey, U32 publicKeyLen, U8 *tr)
+{
+   #if SHARKSSL_MLDSA_AVX512
+   if (mldsaHasAvx512())
+   {
+      mldsaExpandStreams(entries, work, rho, rows, columns, publicKey, publicKeyLen, tr, 8);
+      return;
+   }
+   #endif
+   mldsaExpandStreams(entries, work, rho, rows, columns, publicKey, publicKeyLen, tr, 4);
 }
 #endif
 #endif

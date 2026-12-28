@@ -10,7 +10,7 @@
  ****************************************************************************
  *   PROGRAM MODULE
  *
- *   $Id: MakoMain.c 7038 2026-11-30 20:47:21Z wini $
+ *   $Id: MakoMain.c 7272 2026-12-28 23:22:56Z wini $
  *
  *   COPYRIGHT:  Real Time Logic LLC, 2012 - 2026
  *
@@ -32,10 +32,6 @@
  *               https://realtimelogic.com
  ****************************************************************************
  */
-
-#ifdef _WIN32
-#define _CRT_RAND_S
-#endif
 
 #ifndef MAKO
 #error The macro MAKO must be defined when you compile the Mako Server (for all BAS files)
@@ -60,6 +56,7 @@
 #include <HttpResRdr.h>
 #include <IoIntfZipReader.h>
 #include <lualib.h>
+#include <BaServerLib.h>
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -146,6 +143,8 @@ void balua_psa(lua_State *L);
 #include <unistd.h>
 #include <sys/types.h>
 #include <grp.h>
+#include <errno.h>
+#include <fcntl.h>
 
 #define xgetcwd getcwd
 #endif
@@ -162,16 +161,6 @@ extern int luaopen_lpeg(lua_State *L);
    https://github.com/starwing/lua-protobuf
 */
 extern int luaopen_pb(lua_State* L);
-#endif
-#if BA_ENABLE_LUA_CBOR
-/*  The Concise Binary Object Represenation Lua Modules
-    https://github.com/spc476/CBOR
-    CBOR requires lpeg
-*/
-int luaopen_org_conman_cbor_c(lua_State *L);
-#if BA_ENABLE_LUA_LPEG != 1
-#error CBOR requires LPeg
-#endif
 #endif
 
 #if BA_ENABLE_LUA_OPCUA
@@ -243,11 +232,39 @@ dbgExitRequest(void* na, BaBool rstart)
 }
 #endif
 
+/* Validate the opened file before truncating it, including fallback logs. */
+static FILE*
+openTraceStream(const char* name, BaBool append)
+{
+#if !defined(_WIN32) && !defined(BA_VXWORKS) && !MAKO_USE_CUSTOM_PLATFORM
+   struct stat st;
+   FILE* fp;
+   int fd = open(name, O_WRONLY | O_CREAT | O_NOFOLLOW | O_NONBLOCK |
+                 O_CLOEXEC | (append ? O_APPEND : 0), 0640);
+   if(fd < 0)
+      return NULL;
+   if(fstat(fd, &st) || !S_ISREG(st.st_mode) || st.st_nlink != 1 ||
+      st.st_uid != geteuid() ||
+      ((st.st_mode & 0137) && fchmod(fd, st.st_mode & 0640)) ||
+      (!append && ftruncate(fd, 0)))
+   {
+      close(fd);
+      return NULL;
+   }
+   fp = fdopen(fd, append ? "ab" : "wb");
+   if(!fp)
+      close(fd);
+   return fp;
+#else
+   return fopen(name, append ? "ab" : "wb");
+#endif
+}
+
 /* Change log file location/name */
 static int lSetTraceFile(lua_State *L)
 {
    const char* name = luaL_checkstring(L,1);
-   FILE* fp = fopen(name, "wb");
+   FILE* fp = openTraceStream(name, FALSE);
    if(fp)
    {
       if(logFp) fclose(logFp);
@@ -264,9 +281,9 @@ static int lSetTraceFile(lua_State *L)
 #endif
 
 static int
-tryTraceFile(const char* name)
+tryTraceFile(const char* name, BaBool append)
 {
-   logFp=fopen(name,"wb");
+   logFp=openTraceStream(name, append);
    if(logFp)
    {
       time_t t = time(0);
@@ -288,10 +305,10 @@ openTraceFile(const char* name)
    if(!logFp)
    {
 #ifdef BA_POSIX
-      if( ! tryTraceFile("/var/log/mako.log") )
+      if( ! tryTraceFile(MAKO_SYSTEM_LOG_FILE, MAKO_ENABLE_SYSTEM_LOG_APPEND) )
          return;
 #endif
-      if(tryTraceFile(name ? name : "mako.log"))
+      if(tryTraceFile(name ? name : "mako.log", FALSE))
       {
          char* tmp=getenv("TMP");
          if(!tmp)
@@ -302,7 +319,7 @@ openTraceFile(const char* name)
             if(ptr)
             {
                sprintf(ptr,"%s/mako.log",tmp);
-               tryTraceFile(ptr);
+               tryTraceFile(ptr, FALSE);
                free(ptr);
             }
          }
@@ -689,10 +706,9 @@ setLinuxDaemonMode(void)
    int fd0, fd1, fd2;
    pid_t pid;
 
-   /*
-    * Clear file creation mask.
-    */
-   umask(0);
+   /* Preserve a stricter inherited mask when detaching. */
+   mode_t mask = umask(077);
+   umask(mask | 027);
 
    /*
     * Become a session leader to lose controlling TTY.
@@ -751,51 +767,47 @@ static void
 setUser(int argc, char** argv)
 {
    const char* userName;
-   findFlag(argc, argv, 'u', &userName);
-   if(userName)
+   const char* p;
+   struct passwd* pwd;
+   uid_t uid;
+   gid_t gid;
+   int i, count=0;
+   if(!findFlag(argc, argv, 'u', &userName))
+      return;
+   for(i=1; i < argc; i++)
    {
-      gid_t gid=0;
-      uid_t uid=0;
-      if(getuid()!=0 || getgid()!=0)
-      {
-         errQuit("Cannot use command line option: -u %s. "
-                 "You are not root.\n", userName);
-      }
-      if(isdigit(userName[1]))
-      {
-         gid=uid=U32_atoi(userName);
-         makoprintf(FALSE,"Setting user to id '%d'\n", uid);
-      }
-      else
-      {
-         int ngroups;
-         gid_t* groups;
-         struct passwd* pwd;
-         makoprintf(FALSE,"Setting user to '%s'\n", userName);
-         pwd = getpwnam(userName);
-         if(pwd)
-         {
-            ngroups=sysconf(_SC_NGROUPS_MAX);
-            groups=(gid_t*)baMalloc(ngroups * sizeof(gid_t));
-            if(!groups ||
-               getgrouplist(userName, pwd->pw_gid, groups, &ngroups) < 0 ||
-               setgroups(ngroups,groups) < 0)
-            {
-               errQuit("getgrouplist: %s\n",strerror(errno));
-            }
-            baFree(groups);
-            setenv("HOME",pwd->pw_dir, TRUE);
-            uid=pwd->pw_uid;
-            gid=pwd->pw_gid;
-         }
-         else
-            errQuit("Cannot find user %s.\n",userName);
-      }
-      if(gid==0 || uid == 0 || setgid(gid) || setuid(uid))
-      {
-         errQuit("setgid/setuid: %s\n",strerror(errno));
-      }
+      if(!strcmp(argv[i], "-u"))
+         count++;
    }
+   if(count != 1 || !userName || !*userName || *userName == '-' || *userName == '+')
+      errQuit("Expected one account name or numeric UID after -u.\n");
+   if(getuid() || geteuid() || getgid() || getegid())
+      errQuit("Only root can use -u.\n");
+   p=userName;
+   while(*p >= '0' && *p <= '9')
+      p++;
+   if(!*p)
+   {
+      char* end;
+      unsigned long id;
+      errno=0;
+      id=strtoul(userName, &end, 10);
+      if(errno || *end || (unsigned long)(uid_t)id != id || (uid_t)id == (uid_t)-1)
+         errQuit("Invalid UID for -u.\n");
+      pwd=getpwuid((uid_t)id);
+   }
+   else
+      pwd=getpwnam(userName);
+   if(!pwd || !pwd->pw_name || !pwd->pw_dir)
+      errQuit("Cannot resolve the account for -u.\n");
+   uid=pwd->pw_uid;
+   gid=pwd->pw_gid;
+   if(!uid || !gid || uid == (uid_t)-1 || gid == (gid_t)-1)
+      errQuit("Invalid UID or primary group for -u.\n");
+   if(setenv("HOME",pwd->pw_dir,TRUE) || initgroups(pwd->pw_name,gid) ||
+      setgid(gid) || setuid(uid) || getgid()!=gid || getegid()!=gid ||
+      getuid()!=uid || geteuid()!=uid)
+      errQuit("Cannot assume the requested account.\n");
 }
 #endif
 
@@ -973,30 +985,15 @@ openAndLoadConf(const char* path,  MakoServerConfig* mcfg, int isdir)
 }
 
 
-static char*
-openAndLoadConfUsingExecPath(
-   MakoServerConfig* cfg, const char* argv0, char** execpath)
-{
-   *execpath=findExecPath(argv0);
-   if(*execpath)
-   {
-      char* cfgfname=openAndLoadConf(*execpath,cfg,TRUE);
-      return cfgfname;
-   }
-   return NULL;
-}
-
-
 /* Initialize the HttpServer object by calling HttpServer_constructor.
    The MakoServerConfig object is only needed during initialization.
 */
 static char*
-createServer(int argc, char** argv, char** execpath)
+createServer(int argc, char** argv, const char* configDir)
 {
    MakoServerConfig mcfg;
    const char* ccfgfname;
    char* cfgfname=0;
-   *execpath=0;
    HttpServerConfig_constructor(&mcfg.scfg);
    mcfg.timerTick = 50;
 
@@ -1007,8 +1004,7 @@ createServer(int argc, char** argv, char** execpath)
          errQuit("Error: cannot load configuration file %s.\n",ccfgfname);
       }
    }
-   else if( ! (cfgfname=openAndLoadConfUsingExecPath(
-                  &mcfg,argc>0?argv[0]:0,execpath)) &&
+   else if( ! (cfgfname=openAndLoadConf(configDir,&mcfg,TRUE)) &&
             ! (cfgfname=openAndLoadConf("mako.conf",&mcfg,FALSE)))
    {
       if( ! (cfgfname=openAndLoadConf(getenv("HOME"),&mcfg,TRUE)) )
@@ -1333,55 +1329,6 @@ openVmIo(const U8* zipPubKey, IoIntf* rootIo,const char* execpath,
 }
 
 
-#if !SHARKSSL_PSA_CONSUMER
-static void
-seedSharkSSL(void)
-{
-   U8 seed[48];
-   size_t received = 0;
-#if defined(LUA_USE_LINUX) || defined(LUA_USE_MACOSX)
-   int fd = open("/dev/urandom", O_RDONLY);
-   if(fd >= 0)
-   {
-      while(received < sizeof(seed))
-      {
-         ssize_t n = read(fd, seed + received, sizeof(seed) - received);
-         if(n > 0)
-            received += (size_t)n;
-         else if(n < 0 && errno == EINTR)
-            continue;
-         else
-            break;
-      }
-      close(fd);
-   }
-#elif defined(LUA_USE_WINDOWS)
-   while(received < sizeof(seed))
-   {
-      unsigned int word;
-      if(rand_s(&word))
-         break;
-      memcpy(seed + received, &word, sizeof(word));
-      received += sizeof(word);
-      sharkssl_clear(&word, sizeof(word));
-   }
-#endif
-   if(received == sizeof(seed))
-   {
-      int status = sharkssl_entropyEx(seed, sizeof(seed));
-      sharkssl_clear(seed, sizeof(seed));
-      if(status)
-         errQuit("Native RNG initialization failed (%d).\n", status);
-   }
-   else
-   {
-      sharkssl_clear(seed, sizeof(seed));
-      HttpTrace_printf(0, "OS entropy unavailable; using the weak portable "
-                       "Lua bootstrap.\n");
-   }
-}
-#endif
-
 static void
 checkEndian()
 {
@@ -1694,9 +1641,17 @@ runMako(int isWinService, int argc, char* argv[], char* envp[])
          errQuit("PSA provider initialization failed (%d).\n", status);
       }
    }
-#endif
-#if !SHARKSSL_PSA_CONSUMER
-   seedSharkSSL();
+#else
+   {
+      U8 seed[48];
+      int status = baHostGetEntropy(seed, sizeof(seed));
+      if(!status)
+         status = sharkssl_entropyEx(seed, sizeof(seed));
+      sharkssl_clear(seed, sizeof(seed));
+      if(status)
+         HttpTrace_printf(0, "Warning: secure RNG initialization failed. "
+                          "Continuing without secure randomness.\n");
+   }
 #endif
 
 #if BA_ENABLE_LUA_DEBUGGER
@@ -1724,9 +1679,13 @@ runMako(int isWinService, int argc, char* argv[], char* envp[])
    SoDisp_constructor(&disp, &mutex);
    if( ! isWinService )
       setCtrlCHandler();
-   cfgfname=createServer(argc,argv,&execpath);
-   if(!execpath)
-      execpath=findExecPath(argc>0?argv[0]:0);
+   /* The resource ZIP and Lua modules still use the executable directory. */
+   execpath=findExecPath(argc>0?argv[0]:0);
+#ifdef MAKO_SYSTEM_CONFIG_DIR
+   cfgfname=createServer(argc,argv,MAKO_SYSTEM_CONFIG_DIR);
+#else
+   cfgfname=createServer(argc,argv,execpath);
+#endif
    if(0 != daemonMode)
       openTraceFile(0);
 #if BA_ENABLE_ZIP_SIGNATURE
@@ -1806,10 +1765,6 @@ runMako(int isWinService, int argc, char* argv[], char* envp[])
    luaL_requiref(L, "lpeg", luaopen_lpeg, FALSE);
    lua_pop(L,1); /* Pop lpeg obj: statically loaded, not dynamically. */
 #endif
-#if BA_ENABLE_LUA_CBOR
-   luaL_requiref(L, "org.conman.cbor_c", luaopen_org_conman_cbor_c, FALSE);
-   lua_pop(L,1);
-#endif
 #if BA_ENABLE_LUA_PROTOBUF
    luaL_requiref(L, "pb", luaopen_pb, FALSE);
    lua_pop(L,1); /* Pop pb obj: statically loaded, not dynamically. */
@@ -1836,7 +1791,7 @@ runMako(int isWinService, int argc, char* argv[], char* envp[])
     */
    ThreadMutex_set(&mutex);
 
-   /* The default certificate in .openports uses the TPM API. */
+   /* Make application TPM keys available before loading configured identities. */
    if( ! limitedZip )
    {
       installTPM(L);

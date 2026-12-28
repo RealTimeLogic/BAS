@@ -4,6 +4,12 @@ xlua runs Lua scripts from the command line and includes the Barracuda App Serve
 
 If you have the BAS SDK, xlua is in its `bin` directory. With that directory on your `PATH`, run `xlua` to open the interactive prompt, or `xlua myscript.lua` to run a script. xlua normally exits when the script finishes.
 
+At startup, xlua reads 48 random bytes from the operating system to seed
+its random number generator. If that fails, xlua prints a warning and
+continues running your script, but calls such as `ba.rndbs(32)` raise an
+error. Restore access to the operating system's random source and restart
+xlua before using TLS or generating keys.
+
 During development, run `xlua myapp` from the parent directory or `xlua .` inside `myapp`. Both run `main.lua`. After packaging the directory's contents, run `xlua myapp.zip` without changing your scripts. Use `require` for modules and `appio:dofile()` or `appio:loadfile()` for scripts relative to the application root. See the [application example](https://realtimelogic.com/ba/doc/en/xlua.html#xlua_zip) for the file layout and search order.
 
 ## Serve a page from the Lua prompt {#xlua_listener}
@@ -55,7 +61,6 @@ Make reports which plugins it includes. For the plugins in the table, paths are 
 | --- | --- | --- | --- |
 | LPeg | `../LPeg` | `LPEGDIR` | The `lpeg` and `re` pattern-matching modules. |
 | Lua Protobuf | `../lua-protobuf` | `PROTOBUFDIR` | `pb`, `protoc`, `serpent` and the Sparkplug B resources. |
-| CBOR | `../CBOR` | `CBORDIR` | `org.conman.cbor_c` and `org.conman.cbor_s` for Concise Binary Object Representation (CBOR). Requires LPeg. |
 | SQLite | SDK `xrc/sql` or public `src` | `SQLITEDIR` | `luasql.sqlite()`. Point the variable at the directory containing `sqlite3.c` and its headers, or use `NO_SQL=1` to omit SQLite. |
 
 For example, place LPeg beside BAS and run the following from the full SDK root. The match consumes the three `a` characters and returns `4`, the position of the next character.

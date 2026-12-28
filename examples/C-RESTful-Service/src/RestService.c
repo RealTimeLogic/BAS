@@ -51,8 +51,9 @@ static void usersService(const char* path, const char* method, JVal* val, HttpRe
          // Return all users in an array
          HttpResponse_setStatus(resp, 200);
          JEncoder_beginArray(enc);
-         for (ix = 0, user = users[0]; ix < MAX_USERS; user = users[++ix])
+         for (ix = 0; ix < MAX_USERS; ++ix)
          {
+            user = users[ix];
             if(user)
             {
                JEncoder_set(enc, "{dss}", "id",ix+1 , "name",user->name , "email",user->email);
@@ -74,9 +75,9 @@ static void usersService(const char* path, const char* method, JVal* val, HttpRe
             if(username && email)
             {
                // Find free slot
-               for(ix=0, user=users[0] ; ix < MAX_USERS ; user = users[++ix])
+               for (ix = 0; ix < MAX_USERS; ++ix)
                {
-                  if(!user)
+                  if(!users[ix])
                      break;
                }
                if(ix < MAX_USERS)
@@ -103,7 +104,7 @@ static void usersService(const char* path, const char* method, JVal* val, HttpRe
       }
    }
    // Handle /users/{id}
-   else if(*path == '/' && strlen(path + 1) > 0 && (id = atoi(path + 1)) > 0 && id < MAX_USERS)
+   else if(*path == '/' && strlen(path + 1) > 0 && (id = atoi(path + 1)) > 0 && id <= MAX_USERS)
    {
       if(strcmp(method, "GET") == 0)
       {

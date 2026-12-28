@@ -10,7 +10,7 @@
  ****************************************************************************
  *   PROGRAM MODULE
  *
- *   $Id: SharkSSL_cfg.h 7251 2026-12-21 22:27:54Z gianluca $
+ *   $Id: SharkSSL_cfg.h 7263 2026-12-27 21:27:23Z gianluca $
  *
  *   COPYRIGHT:  Real Time Logic LLC, 2010 - 2026
  *
@@ -100,6 +100,24 @@
  */
 #ifndef SHARKSSL_PSA_DYNAMIC_KEY_SLOTS
 #define SHARKSSL_PSA_DYNAMIC_KEY_SLOTS                   0
+#endif
+
+/**
+ * Provider selection is independent of native SharkSSL and the PSA consumer.
+ * AEAD_ONLY keeps the key store, random generation and the selected AEADs.
+ * Each enabled AEAD also requires its native implementation.
+ */
+#ifndef SHARKSSL_PSA_AEAD_ONLY
+#define SHARKSSL_PSA_AEAD_ONLY                           0
+#endif
+#ifndef SHARKSSL_PSA_ENABLE_CHACHA20_POLY1305
+#define SHARKSSL_PSA_ENABLE_CHACHA20_POLY1305            1
+#endif
+#ifndef SHARKSSL_PSA_ENABLE_AES_GCM
+#define SHARKSSL_PSA_ENABLE_AES_GCM                      1
+#endif
+#ifndef SHARKSSL_PSA_ENABLE_AES_CCM
+#define SHARKSSL_PSA_ENABLE_AES_CCM                      1
 #endif
 
 
@@ -1225,7 +1243,7 @@
  * with native field ASM on Cortex-M, AArch64, RX and x64, and P-256 on
  * RV32IM. With window 4, this uses 864/1296 extra temporary heap bytes
  * respectively. The full-size validated window omits the cache for
- * P-256 and P-384 on Cortex-M (C and ASM) and P-256 on x64 (ASM).
+ * P-256 and P-384 on Cortex-M (C and ASM) and x64 (ASM).
  * This requires 32-bit words, mandatory point validation and a window
  * of at least 2 bits.
  * On the other paths set to 0 to omit the doubled table
@@ -1303,8 +1321,9 @@
 #endif
 
 /**
- * Interleave both scalar products for ECDSA P-384 verification. The
- * prerequisites are the same as for P-256, with P-384 enabled. Allow
+ * Interleave both scalar products for ECDSA P-384 verification. Enabled
+ * by default on Cortex-M and on x64 with #SHARKSSL_ECC_P384_ASM enabled.
+ * The prerequisites are the same as for P-256, with P-384 enabled. Allow
  * 2976 bytes for 31 affine generator points and 2980 bytes for scratch
  * space. The signed digits and variable-time inverse are public only.
  * On Cortex-M the full fixed window for validated points or fast
@@ -1313,6 +1332,8 @@
 #ifndef SHARKSSL_ECC_P384_FAST_VERIFY
 #if defined(__ARM_ARCH_PROFILE) && (__ARM_ARCH_PROFILE == 'M')
 #define SHARKSSL_ECC_P384_FAST_VERIFY                    1
+#elif (defined(__x86_64__) || defined(_M_X64)) && !defined(_M_ARM64EC)
+#define SHARKSSL_ECC_P384_FAST_VERIFY                    SHARKSSL_ECC_P384_ASM
 #else
 #define SHARKSSL_ECC_P384_FAST_VERIFY                    0
 #endif
@@ -1324,7 +1345,7 @@
 #endif
 
 /**
- * Use stack storage for the validated Cortex-M P-384 fixed window.
+ * Use stack storage for the validated P-384 window on Cortex-M or x64 (ASM).
  * Allow 916 + 144 * 2^(W-1) bytes plus the compiler frame
  * (2068 bytes at width 4).
  */
@@ -1571,9 +1592,9 @@
 
 /**
  * Enabling assembler SHA-384 and SHA-512 requires the target backend.
- * On x64, link SharkSslSha512_X64: BMI2 is selected at run time with
- * the constant-time C compressor retained as fallback. Other targets
- * keep their existing backend. PSA consumers use their provider.
+ * On x64, link SharkSslSha512_X64. Run-time selection requires BMI2,
+ * SSSE3 and AVX with XMM and YMM state enabled by the OS. Otherwise
+ * the constant-time C compressor is used. PSA consumers use their provider.
  */
 #ifndef SHARKSSL_OPTIMIZED_SHA384_ASM
 #define SHARKSSL_OPTIMIZED_SHA384_ASM                    0
@@ -2164,6 +2185,18 @@
 #endif
 #if (SHARKSSL_MLDSA_RV32_ASM && SHARKSSL_MLDSA_P4_PIE)
 #error Select one ML-DSA backend for RISC-V
+#endif
+#if ((SHARKSSL_PSA_AEAD_ONLY != 0) && (SHARKSSL_PSA_AEAD_ONLY != 1))
+#error SHARKSSL_PSA_AEAD_ONLY must be 0 or 1
+#endif
+#if ((SHARKSSL_PSA_ENABLE_CHACHA20_POLY1305 != 0) && (SHARKSSL_PSA_ENABLE_CHACHA20_POLY1305 != 1))
+#error SHARKSSL_PSA_ENABLE_CHACHA20_POLY1305 must be 0 or 1
+#endif
+#if ((SHARKSSL_PSA_ENABLE_AES_GCM != 0) && (SHARKSSL_PSA_ENABLE_AES_GCM != 1))
+#error SHARKSSL_PSA_ENABLE_AES_GCM must be 0 or 1
+#endif
+#if ((SHARKSSL_PSA_ENABLE_AES_CCM != 0) && (SHARKSSL_PSA_ENABLE_AES_CCM != 1))
+#error SHARKSSL_PSA_ENABLE_AES_CCM must be 0 or 1
 #endif
 #if ((SHARKSSL_PSA_NXP_ELS != 0) && (SHARKSSL_PSA_NXP_ELS != 1))
 #error SHARKSSL_PSA_NXP_ELS must be 0 or 1

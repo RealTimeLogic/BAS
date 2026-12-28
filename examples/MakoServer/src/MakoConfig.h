@@ -10,7 +10,7 @@
  ****************************************************************************
  *   PROGRAM MODULE
  *
- *   $Id: MakoConfig.h 7038 2026-11-30 20:47:21Z wini $
+ *   $Id: MakoConfig.h 7268 2026-12-28 15:01:04Z wini $
  *
  *   COPYRIGHT:  Real Time Logic LLC, 2012 - 2026
  *
@@ -102,6 +102,20 @@
 #error MAKO_USE_CUSTOM_PLATFORM must be 0 or 1
 #endif
 
+
+/* Optional string literal MAKO_SYSTEM_CONFIG_DIR replaces the executable
+ * directory for mako.conf only. An explicit -c file always takes priority.
+ * The POSIX system trace file and its open mode are independent settings.
+ */
+#ifndef MAKO_SYSTEM_LOG_FILE
+#define MAKO_SYSTEM_LOG_FILE "/var/log/mako.log"
+#endif
+#ifndef MAKO_ENABLE_SYSTEM_LOG_APPEND
+#define MAKO_ENABLE_SYSTEM_LOG_APPEND 0
+#endif
+#if (MAKO_ENABLE_SYSTEM_LOG_APPEND != 0) && (MAKO_ENABLE_SYSTEM_LOG_APPEND != 1)
+#error MAKO_ENABLE_SYSTEM_LOG_APPEND must be 0 or 1
+#endif
 
 #define MAKO_SQL_NONE 0
 #define MAKO_SQL_SQLITE 1

@@ -11,7 +11,7 @@
  ****************************************************************************
  *   PROGRAM MODULE
  *
- *   $Id: SharkSslCrypto_X64_Poly1305.S 6818 2026-11-08 21:18:02Z gianluca $
+ *   $Id: SharkSslCrypto_X64_Poly1305.S 7266 2026-12-28 09:56:55Z gianluca $
  *
  *   COPYRIGHT:  Real Time Logic LLC, 2010 - 2026
  *
@@ -37,9 +37,7 @@
  *
  */
 
-/* Linux x86-64 ELF/GAS port of the corresponding X64_MSVC file.
- * The public SysV entry adapts arguments to the private kernel schedule.
- * No compiler ABI attributes are needed in common C. */
+/* Linux x86-64 ELF/GAS port of the corresponding X64_MSVC file. */
 .intel_syntax noprefix
 
 /*  SharkSSL Poly1305 AVX2 backend for x86-64 ELF/GAS. */
@@ -54,18 +52,18 @@
 /*    (ctx->flag * 2^128). The accumulator is stored back in the portable */
 /*    C format (five 32-bit limbs) so the caller can finish the remainder. */
 
-/*  Four 16-byte blocks are processed in parallel, in lane order 0, 2, 1, 3. */
-/*  Interior groups advance independent chains with r^4; the final group uses */
-/*  weights [r^4,r^2,r^3,r]. Sum the lanes and normalize only at the end of */
-/*  this call. Per-lane carries are still propagated after every multiply. */
+/**
+ * Four 16-byte blocks per group in lane order 0, 2, 1, 3. For successive
+ * groups A and B the accumulator becomes (h + A) * r^8 + B * r^4.
+ * A single interior group uses (h + A) * r^4. The last group uses
+ * weights [r^4,r^2,r^3,r] before summing and normalizing the lanes.
+ */
 
-
-.equ POLY_FRAME_BYTES, 560
+.equ POLY_FRAME_BYTES, 800
 
 .section .rodata
 .balign 16
 poly_mask26: .quad 0x03ffffff, 0x03ffffff, 0x03ffffff, 0x03ffffff
-poly_lane0: .quad 0x0FFFFFFFFFFFFFFFF, 0, 0, 0
 
 .text
 
@@ -180,64 +178,104 @@ poly_lane0: .quad 0x0FFFFFFFFFFFFFFFF, 0, 0, 0
     vpaddq ymm9, ymm9, ymm14
 .endm
 
-/*  Stack layout after the prologue: */
-/*    [rsp+0..160)    saved xmm6..xmm15 */
-/*    [rsp+160..320)  per-lane key power slots, limb k at [rsp+160+32k] */
-/*    [rsp+320..340)  R1 limbs  [rsp+340..360)  R2 limbs */
-/*    [rsp+360..380)  R3 limbs  [rsp+380..400)  R4 limbs */
-/*    [rsp+400..480)  unused during scalar power setup */
-/*    [rsp+480..512)  hibit broadcast */
-/*    [rsp+512..532)  h limb dwords h0..h4 */
-/*    [rsp+532..536)  saved msg_len */
-/*    [rsp+320..480)  reused after setup for broadcast r^4 (interior chains) */
+/*  Initialize one limb of the product, or add into the previous product. */
+.macro POLY_FIRST dst, coeff, accumulate
+    .if \accumulate
+        vpmuludq ymm15, ymm0, ymm\coeff
+        vpaddq ymm\dst, ymm\dst, ymm15
+    .else
+        vpmuludq ymm\dst, ymm0, ymm\coeff
+    .endif
+.endm
 
+/**
+ * Multiply four inputs (ymm0..4) by a broadcast power. Terms above
+ * bit 129 use precomputed coefficients multiplied by five. Accumulate
+ * into ymm5..9 without reducing between the two groups of four blocks.
+ */
+.macro POLY_PRODUCT power, folded, accumulate
+    vmovdqu ymm10, YMMWORD PTR [rsp+\power+0]
+    vmovdqu ymm11, YMMWORD PTR [rsp+\power+32]
+    vmovdqu ymm12, YMMWORD PTR [rsp+\power+64]
+    vmovdqu ymm13, YMMWORD PTR [rsp+\power+96]
+    vmovdqu ymm14, YMMWORD PTR [rsp+\power+128]
+    POLY_FIRST 5, 10, \accumulate
+    vpmuludq ymm15, ymm1, YMMWORD PTR [rsp+\folded+96]
+    vpaddq ymm5, ymm5, ymm15
+    vpmuludq ymm15, ymm2, YMMWORD PTR [rsp+\folded+64]
+    vpaddq ymm5, ymm5, ymm15
+    vpmuludq ymm15, ymm3, YMMWORD PTR [rsp+\folded+32]
+    vpaddq ymm5, ymm5, ymm15
+    vpmuludq ymm15, ymm4, YMMWORD PTR [rsp+\folded+0]
+    vpaddq ymm5, ymm5, ymm15
+    POLY_FIRST 8, 13, \accumulate
+    vpmuludq ymm15, ymm1, ymm12
+    vpaddq ymm8, ymm8, ymm15
+    vpmuludq ymm15, ymm2, ymm11
+    vpaddq ymm8, ymm8, ymm15
+    vpmuludq ymm15, ymm3, ymm10
+    vpaddq ymm8, ymm8, ymm15
+    vpmuludq ymm15, ymm4, YMMWORD PTR [rsp+\folded+96]
+    vpaddq ymm8, ymm8, ymm15
+    POLY_FIRST 6, 11, \accumulate
+    vpmuludq ymm15, ymm1, ymm10
+    vpaddq ymm6, ymm6, ymm15
+    vpmuludq ymm15, ymm2, YMMWORD PTR [rsp+\folded+96]
+    vpaddq ymm6, ymm6, ymm15
+    vpmuludq ymm15, ymm3, YMMWORD PTR [rsp+\folded+64]
+    vpaddq ymm6, ymm6, ymm15
+    vpmuludq ymm15, ymm4, YMMWORD PTR [rsp+\folded+32]
+    vpaddq ymm6, ymm6, ymm15
+    POLY_FIRST 9, 14, \accumulate
+    vpmuludq ymm15, ymm1, ymm13
+    vpaddq ymm9, ymm9, ymm15
+    vpmuludq ymm15, ymm2, ymm12
+    vpaddq ymm9, ymm9, ymm15
+    vpmuludq ymm15, ymm3, ymm11
+    vpaddq ymm9, ymm9, ymm15
+    vpmuludq ymm15, ymm4, ymm10
+    vpaddq ymm9, ymm9, ymm15
+    POLY_FIRST 7, 12, \accumulate
+    vpmuludq ymm15, ymm1, ymm11
+    vpaddq ymm7, ymm7, ymm15
+    vpmuludq ymm15, ymm2, ymm10
+    vpaddq ymm7, ymm7, ymm15
+    vpmuludq ymm15, ymm3, YMMWORD PTR [rsp+\folded+96]
+    vpaddq ymm7, ymm7, ymm15
+    vpmuludq ymm15, ymm4, YMMWORD PTR [rsp+\folded+64]
+    vpaddq ymm7, ymm7, ymm15
+.endm
+
+/**
+ * Frame offsets in bytes
+ *   0..127    5 times limbs 1..4 of r^4
+ * 128..159    saved length and padding
+ * 160..319    per-lane weights, one vector per limb
+ * 320..479    r^4 broadcast, initially scratch for r
+ * 480..511    hibit broadcast
+ * 512..639    5 times limbs 1..4 of r^8
+ * 640..799    r^8 broadcast
+ */
 .globl sharkssl_poly1305_process_avx2
 .type sharkssl_poly1305_process_avx2, @function
 sharkssl_poly1305_process_avx2:
 .cfi_startproc
-    sub rsp, 40
-.cfi_adjust_cfa_offset 40
-    mov r10, rcx
-    mov r11, rdx
+    mov r8d, edx
     mov rcx, rdi
     mov rdx, rsi
-    mov r8, r11
-    mov r9, r10
-    call .Lsharkssl_poly1305_process_avx2
-    add rsp, 40
-.cfi_adjust_cfa_offset -40
-    ret
-.cfi_endproc
-.size sharkssl_poly1305_process_avx2, .-sharkssl_poly1305_process_avx2
-.type .Lsharkssl_poly1305_process_avx2, @function
-.Lsharkssl_poly1305_process_avx2:
-.cfi_startproc
     push rbx
 .cfi_adjust_cfa_offset 8
 .cfi_offset rbx, -(8+8)
-    push rsi
+    push rbp
 .cfi_adjust_cfa_offset 8
-.cfi_offset rsi, -(16+8)
-    push rdi
-.cfi_adjust_cfa_offset 8
-.cfi_offset rdi, -(24+8)
+.cfi_offset rbp, -24
+    mov rbp, rsp
+.cfi_def_cfa_register rbp
+    and rsp, -32
     sub rsp, POLY_FRAME_BYTES
-.cfi_adjust_cfa_offset 560
-    vmovdqu XMMWORD PTR [rsp], xmm6
-    vmovdqu XMMWORD PTR [rsp+16], xmm7
-    vmovdqu XMMWORD PTR [rsp+32], xmm8
-    vmovdqu XMMWORD PTR [rsp+48], xmm9
-    vmovdqu XMMWORD PTR [rsp+64], xmm10
-    vmovdqu XMMWORD PTR [rsp+80], xmm11
-    vmovdqu XMMWORD PTR [rsp+96], xmm12
-    vmovdqu XMMWORD PTR [rsp+112], xmm13
-    vmovdqu XMMWORD PTR [rsp+128], xmm14
-    vmovdqu XMMWORD PTR [rsp+144], xmm15
 
-    mov DWORD PTR [rsp+532], r8d
-    mov eax, r8d
-    and eax, 0x0FFFFFFC0
-    mov r8d, eax
+    and r8d, -64
+    mov DWORD PTR [rsp+128], r8d
 
 /*  Convert the key, already clamped by the C constructor, to 26-bit limbs. */
     mov r10d, DWORD PTR [rcx+20]
@@ -280,82 +318,70 @@ sharkssl_poly1305_process_avx2:
     vpbroadcastd ymm4, DWORD PTR [rsp+336]
     vmovdqu YMMWORD PTR [rsp+288], ymm4
     POLY_MUL
-    vmovd DWORD PTR [rsp+340], xmm5
-    vmovd DWORD PTR [rsp+344], xmm6
-    vmovd DWORD PTR [rsp+348], xmm7
-    vmovd DWORD PTR [rsp+352], xmm8
-    vmovd DWORD PTR [rsp+356], xmm9
 
-/*  R3 = R2 * R1. */
-    vpbroadcastd ymm0, DWORD PTR [rsp+340]
-    vpbroadcastd ymm1, DWORD PTR [rsp+344]
-    vpbroadcastd ymm2, DWORD PTR [rsp+348]
-    vpbroadcastd ymm3, DWORD PTR [rsp+352]
-    vpbroadcastd ymm4, DWORD PTR [rsp+356]
+/**
+ * Multiply [r^2, r, r^2, r] by [r^2, r, r, r] in parallel.
+ * Restore r in the last lane for the final group's weights.
+ */
+    vmovdqu ymm10, YMMWORD PTR [rsp+160]
+    vpblendd ymm0, ymm10, ymm5, 0x33
+    vpblendd ymm10, ymm10, ymm5, 0x03
+    vmovdqu YMMWORD PTR [rsp+160], ymm10
+    vmovdqu ymm10, YMMWORD PTR [rsp+192]
+    vpblendd ymm1, ymm10, ymm6, 0x33
+    vpblendd ymm10, ymm10, ymm6, 0x03
+    vmovdqu YMMWORD PTR [rsp+192], ymm10
+    vmovdqu ymm10, YMMWORD PTR [rsp+224]
+    vpblendd ymm2, ymm10, ymm7, 0x33
+    vpblendd ymm10, ymm10, ymm7, 0x03
+    vmovdqu YMMWORD PTR [rsp+224], ymm10
+    vmovdqu ymm10, YMMWORD PTR [rsp+256]
+    vpblendd ymm3, ymm10, ymm8, 0x33
+    vpblendd ymm10, ymm10, ymm8, 0x03
+    vmovdqu YMMWORD PTR [rsp+256], ymm10
+    vmovdqu ymm10, YMMWORD PTR [rsp+288]
+    vpblendd ymm4, ymm10, ymm9, 0x33
+    vpblendd ymm10, ymm10, ymm9, 0x03
+    vmovdqu YMMWORD PTR [rsp+288], ymm10
     POLY_MUL
-    vmovd DWORD PTR [rsp+360], xmm5
-    vmovd DWORD PTR [rsp+364], xmm6
-    vmovd DWORD PTR [rsp+368], xmm7
-    vmovd DWORD PTR [rsp+372], xmm8
-    vmovd DWORD PTR [rsp+376], xmm9
 
-/*  R4 = R3 * R1. */
-    vpbroadcastd ymm0, DWORD PTR [rsp+360]
-    vpbroadcastd ymm1, DWORD PTR [rsp+364]
-    vpbroadcastd ymm2, DWORD PTR [rsp+368]
-    vpbroadcastd ymm3, DWORD PTR [rsp+372]
-    vpbroadcastd ymm4, DWORD PTR [rsp+376]
-    POLY_MUL
-    vmovd DWORD PTR [rsp+380], xmm5
-    vmovd DWORD PTR [rsp+384], xmm6
-    vmovd DWORD PTR [rsp+388], xmm7
-    vmovd DWORD PTR [rsp+392], xmm8
-    vmovd DWORD PTR [rsp+396], xmm9
-
-/*  Build the per-lane power blocks: lane j carries [R4_k R2_k R3_k R1_k] */
-/*  for blocks 0, 2, 1, 3. */
-    vpinsrd xmm14, xmm14, DWORD PTR [rsp+380], 0
-    vpinsrd xmm14, xmm14, DWORD PTR [rsp+340], 1
-    vpinsrd xmm14, xmm14, DWORD PTR [rsp+360], 2
-    vpinsrd xmm14, xmm14, DWORD PTR [rsp+320], 3
-    vpmovzxdq ymm14, xmm14
-    vmovdqu YMMWORD PTR [rsp+160], ymm14
-    vpinsrd xmm14, xmm14, DWORD PTR [rsp+384], 0
-    vpinsrd xmm14, xmm14, DWORD PTR [rsp+344], 1
-    vpinsrd xmm14, xmm14, DWORD PTR [rsp+364], 2
-    vpinsrd xmm14, xmm14, DWORD PTR [rsp+324], 3
-    vpmovzxdq ymm14, xmm14
-    vmovdqu YMMWORD PTR [rsp+192], ymm14
-    vpinsrd xmm14, xmm14, DWORD PTR [rsp+388], 0
-    vpinsrd xmm14, xmm14, DWORD PTR [rsp+348], 1
-    vpinsrd xmm14, xmm14, DWORD PTR [rsp+368], 2
-    vpinsrd xmm14, xmm14, DWORD PTR [rsp+328], 3
-    vpmovzxdq ymm14, xmm14
-    vmovdqu YMMWORD PTR [rsp+224], ymm14
-    vpinsrd xmm14, xmm14, DWORD PTR [rsp+392], 0
-    vpinsrd xmm14, xmm14, DWORD PTR [rsp+352], 1
-    vpinsrd xmm14, xmm14, DWORD PTR [rsp+372], 2
-    vpinsrd xmm14, xmm14, DWORD PTR [rsp+332], 3
-    vpmovzxdq ymm14, xmm14
-    vmovdqu YMMWORD PTR [rsp+256], ymm14
-    vpinsrd xmm14, xmm14, DWORD PTR [rsp+396], 0
-    vpinsrd xmm14, xmm14, DWORD PTR [rsp+356], 1
-    vpinsrd xmm14, xmm14, DWORD PTR [rsp+376], 2
-    vpinsrd xmm14, xmm14, DWORD PTR [rsp+336], 3
-    vpmovzxdq ymm14, xmm14
-    vmovdqu YMMWORD PTR [rsp+288], ymm14
-
-/*  Once weighted powers are packed, reuse the scalar power scratch for r^4. */
-    vpbroadcastd ymm0, DWORD PTR [rsp+380]
-    vpbroadcastd ymm1, DWORD PTR [rsp+384]
-    vpbroadcastd ymm2, DWORD PTR [rsp+388]
-    vpbroadcastd ymm3, DWORD PTR [rsp+392]
-    vpbroadcastd ymm4, DWORD PTR [rsp+396]
+    vpblendd ymm10, ymm5, YMMWORD PTR [rsp+160], 0xC0
+    vmovdqu YMMWORD PTR [rsp+160], ymm10
+    vpbroadcastd ymm0, xmm5
     vmovdqu YMMWORD PTR [rsp+320], ymm0
+    vpblendd ymm10, ymm6, YMMWORD PTR [rsp+192], 0xC0
+    vmovdqu YMMWORD PTR [rsp+192], ymm10
+    vpbroadcastd ymm1, xmm6
     vmovdqu YMMWORD PTR [rsp+352], ymm1
+    vpblendd ymm10, ymm7, YMMWORD PTR [rsp+224], 0xC0
+    vmovdqu YMMWORD PTR [rsp+224], ymm10
+    vpbroadcastd ymm2, xmm7
     vmovdqu YMMWORD PTR [rsp+384], ymm2
+    vpblendd ymm10, ymm8, YMMWORD PTR [rsp+256], 0xC0
+    vmovdqu YMMWORD PTR [rsp+256], ymm10
+    vpbroadcastd ymm3, xmm8
     vmovdqu YMMWORD PTR [rsp+416], ymm3
+    vpblendd ymm10, ymm9, YMMWORD PTR [rsp+288], 0xC0
+    vmovdqu YMMWORD PTR [rsp+288], ymm10
+    vpbroadcastd ymm4, xmm9
     vmovdqu YMMWORD PTR [rsp+448], ymm4
+
+/*  Only paired interior groups need the eighth power. */
+    cmp r8d, 192
+    jb .Lpoly_short
+    POLY_MUL rsp+320
+    vmovdqu YMMWORD PTR [rsp+640], ymm5
+    vmovdqu YMMWORD PTR [rsp+672], ymm6
+    vmovdqu YMMWORD PTR [rsp+704], ymm7
+    vmovdqu YMMWORD PTR [rsp+736], ymm8
+    vmovdqu YMMWORD PTR [rsp+768], ymm9
+    .irp i,1,2,3,4
+        vmovdqu ymm5, YMMWORD PTR [rsp+640+32*\i]
+        vpslld ymm6, ymm5, 2
+        vpaddd ymm6, ymm6, ymm5
+        vmovdqu YMMWORD PTR [rsp+480+32*\i], ymm6
+    .endr
+.Lpoly_short:
 
 /*  hibit = flag << 24 broadcast. */
     movzx ebx, BYTE PTR [rcx+68]
@@ -364,9 +390,7 @@ sharkssl_poly1305_process_avx2:
     vpbroadcastd ymm14, xmm14
     vmovdqu YMMWORD PTR [rsp+480], ymm14
 
-/*  Convert the portable accumulator (five 32-bit limbs) into 26-bit */
-/*  limbs and broadcast across all lanes. r[4] may exceed three bits; */
-/*  fold its 2^130 multiples into h0. */
+/*  Fold multiples of 2^130 into h0. VEX vmovd clears all but lane 0. */
     mov r10d, DWORD PTR [rcx]
     mov r11d, DWORD PTR [rcx+4]
     mov ebx, DWORD PTR [rcx+8]
@@ -378,88 +402,146 @@ sharkssl_poly1305_process_avx2:
     shr r9d, 2
     lea r9d, [r9d+r9d*4]
     add eax, r9d
-    mov DWORD PTR [rsp+512], eax
+    vmovd xmm5, eax
     shr r10d, 26
     mov eax, r11d
     shl eax, 6
     and eax, 0x03ffffff
     or r10d, eax
-    mov DWORD PTR [rsp+516], r10d
+    vmovd xmm6, r10d
     shr r11d, 20
     mov eax, ebx
     shl eax, 12
     and eax, 0x03ffffff
     or r11d, eax
-    mov DWORD PTR [rsp+520], r11d
+    vmovd xmm7, r11d
     shr ebx, 14
     mov eax, esi
     shl eax, 18
     and eax, 0x03ffffff
     or ebx, eax
-    mov DWORD PTR [rsp+524], ebx
+    vmovd xmm8, ebx
     shr esi, 8
     and edi, 3
     shl edi, 24
     or esi, edi
-    mov DWORD PTR [rsp+528], esi
-    vpbroadcastd ymm0, DWORD PTR [rsp+512]
-    vpbroadcastd ymm1, DWORD PTR [rsp+516]
-    vpbroadcastd ymm2, DWORD PTR [rsp+520]
-    vpbroadcastd ymm3, DWORD PTR [rsp+524]
-    vpbroadcastd ymm4, DWORD PTR [rsp+528]
-    vpand ymm0, ymm0, YMMWORD PTR [rip+poly_lane0]
-    vpand ymm1, ymm1, YMMWORD PTR [rip+poly_lane0]
-    vpand ymm2, ymm2, YMMWORD PTR [rip+poly_lane0]
-    vpand ymm3, ymm3, YMMWORD PTR [rip+poly_lane0]
-    vpand ymm4, ymm4, YMMWORD PTR [rip+poly_lane0]
+    vmovd xmm9, esi
 
-/*  For G groups, lane j accumulates its messages in radix r^4. Only */
-/*  lane 0 starts with h. Final weights [r^4,r^2,r^3,r] reconstruct the */
-/*  ordinary Horner recurrence and advance the incoming h by r^(4G). */
+    /* Precompute high coefficients once for the interior groups. */
+    .irp i,1,2,3,4
+        vmovdqu ymm10, YMMWORD PTR [rsp+320+32*\i]
+        vpslld ymm11, ymm10, 2
+        vpaddd ymm11, ymm11, ymm10
+        vmovdqu YMMWORD PTR [rsp-32+32*\i], ymm11
+    .endr
+
+.p2align 5
     poly_group_loop:
-    lea r9, [rsp+320]
-    lea r10, [rsp+160]
-    cmp r8d, 64
-    cmove r9, r10
 /*  Load four blocks and build the per-lane (d0,d1) pairs in ymm12 (G) */
 /*  and (d2,d3) pairs in ymm13 (H). Lane j holds block bj with */
 /*  b0..b3 = blocks 0, 2, 1, 3. */
+    vmovdqu ymm10, YMMWORD PTR [rip+poly_mask26]
     vmovdqu ymm14, YMMWORD PTR [rdx]
     vmovdqu ymm15, YMMWORD PTR [rdx+32]
-    vshufps ymm12, ymm14, ymm15, 0x44
-    vshufps ymm13, ymm14, ymm15, 0x0EE
+    vpunpcklqdq ymm12, ymm14, ymm15
+    vpunpckhqdq ymm13, ymm14, ymm15
 
 /*  Extract the 26-bit message limbs, add the hibit, and fold into h. */
-    vpand ymm5, ymm12, YMMWORD PTR [rip+poly_mask26]
-    vpaddq ymm0, ymm0, ymm5
-    vpsrlq ymm5, ymm12, 26
-    vpand ymm5, ymm5, YMMWORD PTR [rip+poly_mask26]
-    vpaddq ymm1, ymm1, ymm5
-    vpsrlq ymm5, ymm12, 52
+    vpand ymm11, ymm12, ymm10
+    vpaddq ymm0, ymm5, ymm11
+    vpsrlq ymm11, ymm12, 26
+    vpand ymm11, ymm11, ymm10
+    vpaddq ymm1, ymm6, ymm11
+    vpsrlq ymm11, ymm12, 52
     vpsllq ymm14, ymm13, 12
-    vpand ymm14, ymm14, YMMWORD PTR [rip+poly_mask26]
-    vpor ymm5, ymm5, ymm14
-    vpaddq ymm2, ymm2, ymm5
-    vpsrlq ymm5, ymm13, 14
-    vpand ymm5, ymm5, YMMWORD PTR [rip+poly_mask26]
-    vpaddq ymm3, ymm3, ymm5
-    vpsrlq ymm5, ymm13, 40
-    vpor ymm5, ymm5, YMMWORD PTR [rsp+480]
-    vpaddq ymm4, ymm4, ymm5
+    vpand ymm14, ymm14, ymm10
+    vpor ymm11, ymm11, ymm14
+    vpaddq ymm2, ymm7, ymm11
+    vpsrlq ymm11, ymm13, 14
+    vpand ymm11, ymm11, ymm10
+    vpaddq ymm3, ymm8, ymm11
+    vpsrlq ymm11, ymm13, 40
+    vpor ymm11, ymm11, YMMWORD PTR [rsp+480]
+    vpaddq ymm4, ymm9, ymm11
 
-    POLY_MUL r9
+/*  Always leave one complete group for the final weights. */
+    cmp r8d, 128
+    ja .Lpoly_two
+    jb poly_final_group
+    vpxor xmm5, xmm5, xmm5
+    vpxor xmm6, xmm6, xmm6
+    vpxor xmm7, xmm7, xmm7
+    vpxor xmm8, xmm8, xmm8
+    vpxor xmm9, xmm9, xmm9
+    jmp .Lpoly_one
+.Lpoly_two:
+    POLY_PRODUCT 640, 512, 0
+
+    vmovdqu ymm10, YMMWORD PTR [rip+poly_mask26]
+    vmovdqu ymm14, YMMWORD PTR [rdx+64]
+    vmovdqu ymm15, YMMWORD PTR [rdx+96]
+    vpunpcklqdq ymm12, ymm14, ymm15
+    vpunpckhqdq ymm13, ymm14, ymm15
+
+/*  Extract the 26-bit message limbs, add the hibit, and fold into h. */
+    vpand ymm0, ymm12, ymm10
+    vpsrlq ymm11, ymm12, 26
+    vpand ymm1, ymm11, ymm10
+    vpsrlq ymm11, ymm12, 52
+    vpsllq ymm14, ymm13, 12
+    vpand ymm14, ymm14, ymm10
+    vpor ymm2, ymm11, ymm14
+    vpsrlq ymm11, ymm13, 14
+    vpand ymm3, ymm11, ymm10
+    vpsrlq ymm11, ymm13, 40
+    vpor ymm4, ymm11, YMMWORD PTR [rsp+480]
 
     add rdx, 64
     sub r8d, 64
-    jz poly_combine_lanes
-    vmovdqa ymm0, ymm5
-    vmovdqa ymm1, ymm6
-    vmovdqa ymm2, ymm7
-    vmovdqa ymm3, ymm8
-    vmovdqa ymm4, ymm9
+.Lpoly_one:
+    POLY_PRODUCT 320, 0, 1
+
+/**
+ * Interior blocks only need bounded limbs. Carry from 0 and 3 in
+ * parallel, fold the high carry into 0, then propagate through 3.
+ * Limbs 1 and 4 retain a small carry until the next multiply.
+ * Let B = 2^26. The first input is below 3B per limb, the second
+ * below B. The largest sum has weight 21, hence it is below 84B^2.
+ * Limb 4 has weight 5, so its carry is at most 20B + 85. After
+ * folding by five the carry into limb 1 is below 102. The second
+ * carry into limb 4 is smaller still. This restores the input bound
+ * for the next pair. The final group uses the full carry chain.
+ */
+    vmovdqu ymm14, YMMWORD PTR [rip+poly_mask26]
+    vpsrlq ymm10, ymm5, 26
+    vpsrlq ymm11, ymm8, 26
+    vpand ymm5, ymm5, ymm14
+    vpand ymm8, ymm8, ymm14
+    vpaddq ymm6, ymm6, ymm10
+    vpaddq ymm9, ymm9, ymm11
+    vpsrlq ymm10, ymm6, 26
+    vpsrlq ymm11, ymm9, 26
+    vpand ymm6, ymm6, ymm14
+    vpand ymm9, ymm9, ymm14
+    vpaddq ymm7, ymm7, ymm10
+    vpsllq ymm12, ymm11, 2
+    vpaddq ymm5, ymm5, ymm11
+    vpaddq ymm5, ymm5, ymm12
+    vpsrlq ymm10, ymm7, 26
+    vpand ymm7, ymm7, ymm14
+    vpaddq ymm8, ymm8, ymm10
+    vpsrlq ymm11, ymm5, 26
+    vpand ymm5, ymm5, ymm14
+    vpaddq ymm6, ymm6, ymm11
+    vpsrlq ymm10, ymm8, 26
+    vpand ymm8, ymm8, ymm14
+    vpaddq ymm9, ymm9, ymm10
+    add rdx, 64
+    sub r8d, 64
     jmp poly_group_loop
 
-    poly_combine_lanes:
+    poly_final_group:
+    POLY_MUL
 
 /*  Sum the four lanes horizontally into lane 0 of xmm5..xmm9. */
     vextracti128 xmm14, ymm5, 1
@@ -535,44 +617,130 @@ sharkssl_poly1305_process_avx2:
     vmovd DWORD PTR [rcx+12], xmm8
     vmovd DWORD PTR [rcx+16], xmm9
 
-    mov eax, DWORD PTR [rsp+532]
-    and eax, 0x0FFFFFFC0
+    mov eax, DWORD PTR [rsp+128]
 
-/*  Wipe the key powers, hibit and h limbs, and the scalar key/h temporaries. */
+/*  Wipe all key powers and temporary values. */
     vpxor xmm0, xmm0, xmm0
-.irp off, 160,192,224,256,288,320,352,384,416,448,480,512
+.irp off, 0,32,64,96,128,160,192,224,256,288,320,352,384,416,448,480,512,544,576,608,640,672,704,736,768
     vmovdqu YMMWORD PTR [rsp+\off], ymm0
 .endr
-    vmovdqu XMMWORD PTR [rsp+544], xmm0
+    xor esi, esi
+    xor edi, edi
+    xor r9d, r9d
     xor r10d, r10d
     xor r11d, r11d
 
-    vmovdqu xmm6, XMMWORD PTR [rsp]
-    vmovdqu xmm7, XMMWORD PTR [rsp+16]
-    vmovdqu xmm8, XMMWORD PTR [rsp+32]
-    vmovdqu xmm9, XMMWORD PTR [rsp+48]
-    vmovdqu xmm10, XMMWORD PTR [rsp+64]
-    vmovdqu xmm11, XMMWORD PTR [rsp+80]
-    vmovdqu xmm12, XMMWORD PTR [rsp+96]
-    vmovdqu xmm13, XMMWORD PTR [rsp+112]
-    vmovdqu xmm14, XMMWORD PTR [rsp+128]
-    vmovdqu xmm15, XMMWORD PTR [rsp+144]
-/*  Keep the Windows unwind-recognized epilogue (add/pop/ret) contiguous. */
 /*  SysV keeps no vector register, so clear all of them. */
     vzeroall
-    add rsp, POLY_FRAME_BYTES
-.cfi_adjust_cfa_offset -560
-    pop rdi
-.cfi_adjust_cfa_offset -8
-.cfi_restore rdi
-    pop rsi
-.cfi_adjust_cfa_offset -8
-.cfi_restore rsi
+    mov rsp, rbp
+    pop rbp
+.cfi_def_cfa rsp,16
+.cfi_restore rbp
     pop rbx
 .cfi_adjust_cfa_offset -8
 .cfi_restore rbx
     ret
 .cfi_endproc
-.size .Lsharkssl_poly1305_process_avx2, .-.Lsharkssl_poly1305_process_avx2
+.size sharkssl_poly1305_process_avx2, .-sharkssl_poly1305_process_avx2
+
+
+/* Scalar blocks for short inputs and the tail after AVX2. SysV x86-64
+ * baseline instructions only. Keep the low 128 bits in r8:r9 and the
+ * short top limb in r10. The clamped key has two limbs below 2^60.
+ * The upper limb is divisible by four, so its product with 2^128
+ * reduces to five times its quarter modulo 2^130 - 5. The top limb
+ * is at most four after folding and six after adding the next block.
+ * Therefore the two products with this limb fit in 64 bits. */
+.text
+.p2align 4
+.globl sharkssl_poly1305_process_x64
+.type sharkssl_poly1305_process_x64, @function
+sharkssl_poly1305_process_x64:
+.cfi_startproc
+    push r12
+.cfi_adjust_cfa_offset 8
+.cfi_offset r12, -16
+    push r13
+.cfi_adjust_cfa_offset 8
+.cfi_offset r13, -24
+    push r14
+.cfi_adjust_cfa_offset 8
+.cfi_offset r14, -32
+    push r15
+.cfi_adjust_cfa_offset 8
+.cfi_offset r15, -40
+    mov ecx, edx
+    shr ecx, 4
+    jz .Lscalar_end
+    mov r8, [rdi]
+    mov r9, [rdi+8]
+    mov r10d, [rdi+16]
+    mov r11, [rdi+20]
+    mov r12, [rdi+28]
+    shr r12, 2
+    lea r12, [r12+r12*4]
+.p2align 4
+.Lscalar_block:
+    movzx edx, BYTE PTR [rdi+68]
+    add r8, [rsi]
+    adc r9, [rsi+8]
+    adc r10, rdx
+    mov rax, r9
+    mul r12
+    mov r13, rax
+    mov r14, rdx
+    mov rax, r8
+    mul r11
+    add r13, rax
+    adc r14, rdx
+    mov r15, r10
+    imul r15, r11
+    imul r10, r12
+    add r14, r10
+    adc r15, 0
+    mov rax, r8
+    mul QWORD PTR [rdi+28]
+    add r14, rax
+    adc r15, rdx
+    mov rax, r9
+    mul r11
+    add r14, rax
+    adc r15, rdx
+    mov r10d, r15d
+    and r10d, 3
+    shr r15, 2
+    lea r8, [r15+r15*4]
+    mov r9, r14
+    add r8, r13
+    adc r9, 0
+    adc r10, 0
+    add rsi, 16
+    dec ecx
+    jnz .Lscalar_block
+    mov [rdi], r8
+    mov [rdi+8], r9
+    mov [rdi+16], r10d
+    xor eax, eax
+    xor edx, edx
+    xor r8d, r8d
+    xor r9d, r9d
+    xor r10d, r10d
+    xor r11d, r11d
+.Lscalar_end:
+    pop r15
+.cfi_adjust_cfa_offset -8
+.cfi_restore r15
+    pop r14
+.cfi_adjust_cfa_offset -8
+.cfi_restore r14
+    pop r13
+.cfi_adjust_cfa_offset -8
+.cfi_restore r13
+    pop r12
+.cfi_adjust_cfa_offset -8
+.cfi_restore r12
+    ret
+.cfi_endproc
+.size sharkssl_poly1305_process_x64, .-sharkssl_poly1305_process_x64
 
 .section .note.GNU-stack,"",@progbits

@@ -10,7 +10,7 @@
  ****************************************************************************
  *   PROGRAM MODULE
  *
- *   $Id: SharkSslSha256_X64.S 7219 2026-12-18 09:17:09Z gianluca $
+ *   $Id: SharkSslSha256_X64.S 7266 2026-12-28 09:56:55Z gianluca $
  *
  *   COPYRIGHT:  Real Time Logic LLC, 2026
  *
@@ -63,9 +63,11 @@
 .endm
 
 .macro SHA_NEXT a, b, c, d, off
-   sha256msg1 \a, \b
    movdqa xmm0, \d
    palignr xmm0, \c, 4
+   .if \off < 224
+      sha256msg1 \c, \d
+   .endif
    paddd \a, xmm0
    sha256msg2 \a, \d
    SHA_ROUNDS \a, \off
@@ -94,12 +96,11 @@ SharkSslSha256Ctx_processBlocksSHA:
    movdqu xmm1, XMMWORD PTR [rdi + 8]
    movdqu xmm2, XMMWORD PTR [rdi + 24]
    pshufd xmm1, xmm1, 0xb1
-   pshufd xmm2, xmm2, 0x1b
-   movdqa xmm4, xmm1
-   palignr xmm4, xmm2, 8
+   pshufd xmm2, xmm2, 0xb1
+   movdqa xmm4, xmm2
+   punpcklqdq xmm4, xmm1
    movdqa xmm5, xmm2
-   psrldq xmm1, 8
-   punpcklqdq xmm5, xmm1
+   punpckhqdq xmm5, xmm1
 
 .p2align 4
 .Lsha256_block:
@@ -116,7 +117,9 @@ SharkSslSha256Ctx_processBlocksSHA:
    pshufb xmm6, xmm0
 
    SHA_ROUNDS xmm1,   0
+   sha256msg1 xmm1, xmm2
    SHA_ROUNDS xmm2,  16
+   sha256msg1 xmm2, xmm3
    SHA_ROUNDS xmm3,  32
    SHA_ROUNDS xmm6,  48
    SHA_NEXT xmm1, xmm2, xmm3, xmm6,  64
@@ -139,14 +142,11 @@ SharkSslSha256Ctx_processBlocksSHA:
    jnz .Lsha256_block
 
    /* Restore the native A,B,C,D,E,F,G,H layout. */
-   pshufd xmm1, xmm4, 0x1b
-   pshufd xmm2, xmm5, 0xb1
-   psrldq xmm2, 8
-   punpcklqdq xmm1, xmm2
-   pshufd xmm4, xmm4, 0xb1
-   pshufd xmm5, xmm5, 0x1b
-   psrldq xmm5, 8
+   movdqa xmm1, xmm4
+   punpckhqdq xmm1, xmm5
    punpcklqdq xmm4, xmm5
+   pshufd xmm1, xmm1, 0xb1
+   pshufd xmm4, xmm4, 0xb1
    movdqu XMMWORD PTR [rdi + 8], xmm1
    movdqu XMMWORD PTR [rdi + 24], xmm4
 

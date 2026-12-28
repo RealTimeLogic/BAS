@@ -1,4 +1,4 @@
-/*
+/**
  *     ____             _________                __                _
  *    / __ \___  ____ _/ /_  __(_)___ ___  ___  / /   ____  ____ _(_)____
  *   / /_/ / _ \/ __ `/ / / / / / __ `__ \/ _ \/ /   / __ \/ __ `/ / ___/
@@ -10,7 +10,7 @@
  ****************************************************************************
  *   PROGRAM MODULE
  *
- *   $Id: SharkSslCryptoASM.h 7183 2026-12-14 06:55:27Z gianluca $
+ *   $Id: SharkSslCryptoASM.h 7266 2026-12-28 09:56:55Z gianluca $
  *
  *   COPYRIGHT:  Real Time Logic LLC, 2026
  *
@@ -77,7 +77,8 @@ static U8 name(void) \
    return SHARKSSL_ASM_LOAD(&cached); \
 }
 
-#if SHARKSSL_OPTIMIZED_CHACHA_ASM || SHARKSSL_OPTIMIZED_POLY1305_ASM
+#if (SHARKSSL_OPTIMIZED_CHACHA_ASM || SHARKSSL_OPTIMIZED_POLY1305_ASM || \
+     (SHARKSSL_X64_ASM_PLATFORM && SHARKSSL_OPTIMIZED_GCM_ASM && SHARKSSL_OPTIMIZED_GHASH_ASM))
 #if (!SHARKSSL_X64_ASM_PLATFORM)
 int sharkssl_x86_avx2_available(void);
 SHARKSSL_ASM_AVAILABILITY(sharkssl_x86_avx2Available, sharkssl_x86_avx2_available())
@@ -103,7 +104,26 @@ SHARKSSL_ASM_AVAILABILITY(sharkssl_gcm_vaesAvailable, sharkssl_x86_64_vaes_avail
 #if SHARKSSL_OPTIMIZED_AES_ASM && (!SHARKSSL_PSA_CONSUMER_STANDALONE_AES)
 /* AES-NI, from SharkSslAes_X86 or SharkSslAes_X64 */
 int sharkssl_aes_hw_probe(void);
+#if defined(_MSC_VER) && (_MSC_VER >= 1920) && SHARKSSL_X64_ASM_PLATFORM
+/**
+ * An aligned byte load is atomic on x64. Keep the interlocked operation
+ * on the cold path only. All initializers discover the same capabilities.
+ */
+static U8 sharkssl_aes_hwAvailable(void)
+{
+   static volatile U8 cached = 0xFF;
+   U8 available = (U8)__iso_volatile_load8((const volatile __int8*)&cached);
+
+   if (0xFF == available)
+   {
+      available = sharkssl_aes_hw_probe() ? 1 : 0;
+      SHARKSSL_ASM_INIT(&cached, available);
+   }
+   return available;
+}
+#else
 SHARKSSL_ASM_AVAILABILITY(sharkssl_aes_hwAvailable, sharkssl_aes_hw_probe())
+#endif
 #endif
 #if (SHARKSSL_OPTIMIZED_SHA256_ASM && SHARKSSL_USE_SHA_256 && (!SHARKSSL_PSA_CONSUMER))
 /**
@@ -115,7 +135,8 @@ SHARKSSL_ASM_AVAILABILITY(sharkssl_sha256_hwAvailable, sharkssl_sha256_hw_probe(
 #endif
 #if (SHARKSSL_OPTIMIZED_SHA384_ASM && SHARKSSL_X64_ASM_PLATFORM && (SHARKSSL_USE_SHA_384 || SHARKSSL_USE_SHA_512) && (!SHARKSSL_PSA_CONSUMER))
 /**
- * BMI2 integer rotates only; no vector or extended OS state is used.
+ * The SHA-384 and SHA-512 kernels require BMI2, SSSE3 and AVX.
+ * Check OSXSAVE and the XMM and YMM state before using them.
  */
 int sharkssl_sha512_bmi2_probe(void);
 SHARKSSL_ASM_AVAILABILITY(sharkssl_sha512_bmi2Available, sharkssl_sha512_bmi2_probe())

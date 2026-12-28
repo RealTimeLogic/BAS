@@ -10,7 +10,7 @@
  ****************************************************************************
  *   PROGRAM MODULE
  *
- *   $Id: xedge.c 7038 2026-11-30 20:47:21Z wini $
+ *   $Id: xedge.c 7272 2026-12-28 23:22:56Z wini $
  *
  *   COPYRIGHT:  Real Time Logic LLC, 2008 - 2026
  *
@@ -77,6 +77,22 @@
  */
 
 #include "xedge.h"
+
+#if !SHARKSSL_PSA_CONSUMER && XEDGE_USE_DEFAULT_ENTROPY
+#include <BaServerLib.h>
+#include <stdio.h>
+#include <stdlib.h>
+void
+xedgeGetEntropy(U8* buf, U16 len)
+{
+   if(baHostGetEntropy(buf, len))
+   {
+      sharkssl_clear(buf, len);
+      fputs("Xedge could not read random bytes from the operating system.\n", stderr);
+      exit(EXIT_FAILURE);
+   }
+}
+#endif
 
 /* Apply this definition to BAS as well as the standalone Xedge host. */
 #if !BA_ENABLE_EMBEDDED_CA
@@ -157,16 +173,6 @@ extern int luaopen_lpeg(lua_State *L);
    https://github.com/starwing/lua-protobuf
 */
 extern int luaopen_pb(lua_State* L);
-#endif
-#if BA_ENABLE_LUA_CBOR
-/*  The Concise Binary Object Represenation Lua Modules
-    https://github.com/spc476/CBOR
-    CBOR requires lpeg
-*/
-int luaopen_org_conman_cbor_c(lua_State *L);
-#if BA_ENABLE_LUA_LPEG != 1
-#error CBOR requires LPeg
-#endif
 #endif
 #if BA_ENABLE_LUA_OPCUA
 #include <opcua_module.h>
@@ -543,6 +549,19 @@ barracuda(void)
          return;
       }
    }
+#else
+   {
+      U8 seed[48];
+      int status;
+      xedgeGetEntropy(seed, sizeof(seed));
+      status = sharkssl_entropyEx(seed, sizeof(seed));
+      sharkssl_clear(seed, sizeof(seed));
+      if(status)
+      {
+         HttpTrace_printf(0,"Native RNG initialization failed: %d\n",status);
+         return;
+      }
+   }
 #endif
 
 /* If restarted by Lua debugger */
@@ -658,10 +677,6 @@ barracuda(void)
 #if BA_ENABLE_LUA_LPEG
    luaL_requiref(L, "lpeg", luaopen_lpeg, FALSE);
    lua_pop(L,1); /* Pop lpeg obj: statically loaded, not dynamically. */
-#endif
-#if BA_ENABLE_LUA_CBOR
-   luaL_requiref(L, "org.conman.cbor_c", luaopen_org_conman_cbor_c, FALSE);
-   lua_pop(L,1);
 #endif
 #if BA_ENABLE_LUA_PROTOBUF
    luaL_requiref(L, "pb", luaopen_pb, FALSE);

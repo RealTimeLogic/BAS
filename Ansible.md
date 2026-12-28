@@ -94,4 +94,4 @@ Copy the resulting executable and `mako.zip` to the target. Leave `install` and 
 
 ## What gets downloaded
 
-The playbook fetches BAS, BAS-Resources, LPeg, lua-protobuf, and CBOR. It also downloads the SQLite amalgamation when `sqlite3.c` is absent; `sqldir` and `sqlver` in `mako.yaml` select its release. The output is a `mako` executable and its `mako.zip` resource archive.
+The playbook fetches BAS, BAS-Resources, LPeg and lua-protobuf. It also downloads the SQLite amalgamation when `sqlite3.c` is absent; `sqldir` and `sqlver` in `mako.yaml` select its release. The output is a `mako` executable and its `mako.zip` resource archive.

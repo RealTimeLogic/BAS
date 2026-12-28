@@ -10,7 +10,7 @@
  ****************************************************************************
  *   PROGRAM MODULE
  *
- *   $Id: host.c 7080 2026-12-03 19:45:48Z wini $
+ *   $Id: host.c 7272 2026-12-28 23:22:56Z wini $
  *
  *   COPYRIGHT:  Real Time Logic LLC, 2026
  *
@@ -41,9 +41,7 @@
 #if BA_ENABLE_MDNS_LUA
 #include <BamDNS.h>
 #endif
-#ifdef _WIN32
-#include <bcrypt.h>
-#endif
+#include <BaServerLib.h>
 #if BA_ENABLE_LUA_OPCUA
 #include <opcua_module.h>
 #endif
@@ -55,9 +53,6 @@ extern void XLUA_OPEN_BINDINGS(lua_State* L);
 #endif
 #if BA_ENABLE_LUA_LPEG
 extern int luaopen_lpeg(lua_State* L);
-#endif
-#if BA_ENABLE_LUA_CBOR
-extern int luaopen_org_conman_cbor_c(lua_State* L);
 #endif
 #if BA_ENABLE_LUA_PROTOBUF
 extern int luaopen_pb(lua_State* L);
@@ -170,29 +165,6 @@ static void consoleWarning(void* data, const char* message, int continues)
    }
 }
 
-/* Seed TLS and cryptography from the host before creating the Lua VM. */
-static int seedHost(void)
-{
-   U8 seed[48];
-   int status = -1;
-#ifdef _WIN32
-   if(BCryptGenRandom(NULL, seed, sizeof(seed), BCRYPT_USE_SYSTEM_PREFERRED_RNG) == 0)
-#else
-   FILE* random = fopen("/dev/urandom", "rb");
-   size_t length = random ? fread(seed, 1, sizeof(seed), random) : 0;
-   if(random)
-   {
-      fclose(random);
-   }
-   if(length == sizeof(seed))
-#endif
-   {
-      status = sharkssl_entropyEx(seed, sizeof(seed));
-   }
-   sharkssl_clear(seed, sizeof(seed));
-   return status;
-}
-
 /* Create the Lua state, mount its resources and start the dispatcher. Return
  * the state with the dispatcher mutex held, or NULL on startup failure. */
 lua_State* xluaOpen(void)
@@ -208,11 +180,18 @@ lua_State* xluaOpen(void)
       return NULL;
    }
 #endif
-   if(seedHost())
+#if !SHARKSSL_PSA_CONSUMER
    {
-      fprintf(stderr, "Cannot seed the BAS random generator.\n");
-      return NULL;
+      U8 seed[48];
+      int status = baHostGetEntropy(seed, sizeof(seed));
+      if(!status)
+         status = sharkssl_entropyEx(seed, sizeof(seed));
+      sharkssl_clear(seed, sizeof(seed));
+      if(status)
+         fprintf(stderr, "Warning: secure RNG initialization failed. "
+                 "Continuing without secure randomness.\n");
    }
+#endif
    ThreadMutex_constructor(&mutex);
    SoDisp_constructor(&dispatcher, &mutex);
    /* Enable script diagnostics after the dispatcher startup banner. */
@@ -271,10 +250,6 @@ lua_State* xluaOpen(void)
 #endif
 #if BA_ENABLE_LUA_PROTOBUF
    luaL_requiref(L, "pb", luaopen_pb, 0);
-   lua_pop(L, 1);
-#endif
-#if BA_ENABLE_LUA_CBOR
-   luaL_requiref(L, "org.conman.cbor_c", luaopen_org_conman_cbor_c, 0);
    lua_pop(L, 1);
 #endif
 #if BA_ENABLE_LUA_OPCUA

@@ -10,7 +10,7 @@
  ****************************************************************************
  *   PROGRAM MODULE
  *
- *   $Id: XedgeConfig.h 7038 2026-11-30 20:47:21Z wini $
+ *   $Id: XedgeConfig.h 7268 2026-12-28 15:01:04Z wini $
  *
  *   COPYRIGHT:  Real Time Logic LLC, 2012 - 2026
  *
@@ -106,6 +106,18 @@
 #error XEDGE_ENABLE_LUA_LINE_TRACE must be 0 or 1
 #endif
 
+
+/* Desktop builds have OS entropy. Other targets provide xedgeGetEntropy. */
+#ifndef XEDGE_USE_DEFAULT_ENTROPY
+#if (defined(BA_WINDOWS) || defined(BA_POSIX)) && !defined(ESP_PLATFORM)
+#define XEDGE_USE_DEFAULT_ENTROPY 1
+#else
+#define XEDGE_USE_DEFAULT_ENTROPY 0
+#endif
+#endif
+#if XEDGE_USE_DEFAULT_ENTROPY != 0 && XEDGE_USE_DEFAULT_ENTROPY != 1
+#error XEDGE_USE_DEFAULT_ENTROPY must be 0 or 1
+#endif
 
 #ifndef XEDGE_USE_DEFAULT_DISK_IO_INIT
 #if defined(_WIN32) || defined(BA_POSIX)

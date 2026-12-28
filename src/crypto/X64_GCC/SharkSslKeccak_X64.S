@@ -10,7 +10,7 @@
  ****************************************************************************
  *   PROGRAM MODULE
  *
- *   $Id: SharkSslKeccak_X64.S 7247 2026-12-21 20:34:02Z gianluca $
+ *   $Id: SharkSslKeccak_X64.S 7266 2026-12-28 09:56:55Z gianluca $
  *
  *   COPYRIGHT:  Real Time Logic LLC, 2026
  *
@@ -81,14 +81,17 @@ sharkssl_keccak_f1600:
 
 .macro KPAR v,disp
     .if K_BMI
-    xor \v, QWORD PTR [rdi+\disp]
+    /* Combine the first two rows while the previous round finishes. */
+    mov r14, QWORD PTR [rdi+\disp]
+    xor r14, QWORD PTR [rdi+\disp+40]
+    xor \v, QWORD PTR [rdi+\disp+80]
+    xor \v, QWORD PTR [rdi+\disp+120]
+    xor \v, r14
     .else
     mov \v, QWORD PTR [rdi+\disp]
-    .endif
     xor \v, QWORD PTR [rdi+\disp+40]
     xor \v, QWORD PTR [rdi+\disp+80]
     xor \v, QWORD PTR [rdi+\disp+120]
-    .if !K_BMI
     xor \v, QWORD PTR [rdi+\disp+160]
     .endif
 .endm
@@ -130,10 +133,21 @@ sharkssl_keccak_f1600:
 .endm
 
 .macro KBMIROW off
-    KCHI \off+0, rax, rbx, andn, rcx
-    KCHI \off+8, rbx, rcx, andn, rbp
-    KCHI \off+16, rcx, rbp, andn, r13
-    KCHI \off+24, rbp, r13, andn, rax
+    andn r14, rbx, rcx
+    andn r15, rcx, rbp
+    xor r14, rax
+    xor r15, rbx
+    .if \off == 0
+    xor r14, QWORD PTR [rdx]
+    .endif
+    mov QWORD PTR [rsi+\off+0], r14
+    mov QWORD PTR [rsi+\off+8], r15
+    andn r14, rbp, r13
+    andn r15, r13, rax
+    xor r14, rcx
+    xor r15, rbp
+    mov QWORD PTR [rsi+\off+16], r14
+    mov QWORD PTR [rsi+\off+24], r15
     KCHI \off+32, r13, rax, andn, rbx
 .endm
 

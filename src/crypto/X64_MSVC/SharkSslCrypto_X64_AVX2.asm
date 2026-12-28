@@ -10,7 +10,7 @@
 ;****************************************************************************
 ;*   PROGRAM MODULE
 ;*
-;*   $Id: SharkSslCrypto_X64_AVX2.asm 6818 2026-11-08 21:18:02Z gianluca $
+;*   $Id: SharkSslCrypto_X64_AVX2.asm 7260 2026-12-26 11:34:48Z gianluca $
 ;*
 ;*   COPYRIGHT:  Real Time Logic LLC, 2010 - 2026
 ;*
@@ -396,9 +396,14 @@ chacha_counter_ready:
     vpbroadcastd ymm15, DWORD PTR [rcx+60]
     vmovdqu YMMWORD PTR [rsp+480], ymm15
 
-    REPT 10
+    ; Run two double rounds per iteration to keep the loop compact.
+    mov r11d, 5
+    ALIGN 16
+chacha_pair:
     CHACHA_DOUBLE_ROUND
-    ENDM
+    CHACHA_DOUBLE_ROUND
+    dec r11d
+    jnz chacha_pair
 
     ; Add the original state, counter included.
     vpaddd ymm0, ymm0, YMMWORD PTR [rsp]
@@ -479,5 +484,305 @@ ENDM
     add rsp, 704
     ret
 chacha_bulk ENDP
+
+; RFC 8439 authentication for one-shot ChaCha20-Poly1305.
+; Both segments are padded to whole blocks. The accumulator occupies
+; r8 (low), r9 (middle) and r10 (top). The clamped high key limb r12
+; is a multiple of four, so r13 = 5 * (r12 / 4) folds its contribution
+; at bit 128. The top limb is at most four after folding and six before
+; multiplication. Both key limbs are below 2^60.
+CCP_MUL MACRO
+    mov rax, r8
+    mul r11
+    mov r14, rax
+    mov r15, rdx
+    mov rax, r9
+    mul r13
+    add r14, rax
+    adc r15, rdx
+    mov rbx, r10
+    imul rbx, r11
+    imul r10, r13
+    add r15, r10
+    mov rax, r8
+    mul r12
+    add r15, rax
+    adc rbx, rdx
+    mov rax, r9
+    mul r11
+    add r15, rax
+    adc rbx, rdx
+
+    mov r10, rbx
+    and r10d, 3
+    shr rbx, 2
+    lea rax, [rbx+rbx*4]
+    mov r8, r14
+    mov r9, r15
+    add r8, rax
+    adc r9, 0
+    adc r10, 0
+ENDM
+
+CCP_BLOCK MACRO
+    add r8, QWORD PTR [rsi]
+    adc r9, QWORD PTR [rsi+8]
+    adc r10, 1
+    CCP_MUL
+    add rsi, 16
+ENDM
+
+; Read exactly ecx bytes from rsi. Only the public length selects a path.
+CCP_SEGMENT MACRO
+    LOCAL ccp_loop, ccp_tail, ccp_five, ccp_thirteen, ccp_add, ccp_done
+    cmp ecx, 16
+    jb ccp_tail
+    ALIGN 16
+ccp_loop:
+    CCP_BLOCK
+    sub ecx, 16
+    cmp ecx, 16
+    jae ccp_loop
+ccp_tail:
+    test ecx, ecx
+    jz ccp_done
+    cmp ecx, 5
+    je ccp_five
+    cmp ecx, 13
+    je ccp_thirteen
+    pxor xmm5, xmm5
+    movdqu XMMWORD PTR [rsp], xmm5
+    mov rdi, rsp
+    rep movsb
+    mov rax, QWORD PTR [rsp]
+    mov rdx, QWORD PTR [rsp+8]
+    jmp ccp_add
+ccp_five:
+    movzx eax, BYTE PTR [rsi+4]
+    shl rax, 32
+    mov edx, DWORD PTR [rsi]
+    or rax, rdx
+    xor edx, edx
+    jmp ccp_add
+ccp_thirteen:
+    movzx edx, BYTE PTR [rsi+12]
+    shl rdx, 32
+    mov eax, DWORD PTR [rsi+8]
+    or rdx, rax
+    mov rax, QWORD PTR [rsi]
+ccp_add:
+    add r8, rax
+    adc r9, rdx
+    adc r10, 1
+    CCP_MUL
+ccp_done:
+ENDM
+
+; __m128i sharkssl_ccp_tag_x64(const U8 key[32], const U8 *aad, U32 aadlen,
+;                             const U8 *data, U32 len, SharkSslCcpJob *job);
+; A null job needs only baseline x64. With a job, the caller guarantees AVX2
+; and at least one group of 512 bytes. Keep the wide register saves in the
+; bulk routine. The scalar tail reuses the call's shadow space.
+CCP_FRAME_BYTES EQU 64
+CCP_LEN_OFFSET  EQU 40 + 7*8 + CCP_FRAME_BYTES
+CCP_JOB_OFFSET  EQU CCP_LEN_OFFSET + 8
+ALIGN 16
+PUBLIC sharkssl_ccp_tag_x64
+sharkssl_ccp_tag_x64 PROC FRAME
+    push rbx
+    .pushreg rbx
+    push rsi
+    .pushreg rsi
+    push rdi
+    .pushreg rdi
+    push r12
+    .pushreg r12
+    push r13
+    .pushreg r13
+    push r14
+    .pushreg r14
+    push r15
+    .pushreg r15
+    sub rsp, CCP_FRAME_BYTES
+    .allocstack CCP_FRAME_BYTES
+    .endprolog
+
+    movdqu xmm0, XMMWORD PTR [rcx+16]
+    movq xmm1, r9
+    movd xmm2, r8d
+    movd xmm3, DWORD PTR [rsp+CCP_LEN_OFFSET]
+    mov rsi, rdx
+    mov r11, 0ffffffc0fffffffh
+    mov r12, 0ffffffc0ffffffch
+    and r11, QWORD PTR [rcx]
+    and r12, QWORD PTR [rcx+8]
+    mov r13, r12
+    shr r13, 2
+    add r13, r12
+    mov ecx, r8d
+    xor r8d, r8d
+    xor r9d, r9d
+    xor r10d, r10d
+    CCP_SEGMENT
+    movq rsi, xmm1
+    movd ecx, xmm3
+    mov rdi, QWORD PTR [rsp+CCP_JOB_OFFSET]
+    test rdi, rdi
+    jz ccp_scalar
+
+    ; Preserve the tag pad, AAD length and remaining ciphertext length.
+    movdqu XMMWORD PTR [rsp+32], xmm0
+    movd DWORD PTR [rsp+48], xmm2
+    mov eax, DWORD PTR [rdi+80]
+    shl eax, 9
+    sub ecx, eax
+    mov DWORD PTR [rsp+52], ecx
+    ; Do not spill intermediate products in the callee's register saves.
+    xor ebx, ebx
+    xor r14d, r14d
+    xor r15d, r15d
+    call ccp_bulk
+    mov rsi, rax
+    movdqu xmm0, XMMWORD PTR [rsp+32]
+    movdqu XMMWORD PTR [rsp+32], xmm1  ; cleared by ccp_bulk
+    movd xmm2, DWORD PTR [rsp+48]
+    movd xmm3, DWORD PTR [rsp+CCP_LEN_OFFSET]
+    mov ecx, DWORD PTR [rsp+52]
+ccp_scalar:
+    CCP_SEGMENT
+    movd eax, xmm2
+    movd edx, xmm3
+    add r8, rax
+    adc r9, rdx
+    adc r10, 1
+    CCP_MUL
+
+    ; Select h or h - (2^130 - 5) with a carry mask, then add the pad.
+    mov rax, r8
+    mov rdx, r9
+    add rax, 5
+    adc rdx, 0
+    adc r10, 0
+    shr r10, 2
+    neg r10
+    xor rax, r8
+    xor rdx, r9
+    and rax, r10
+    and rdx, r10
+    xor rax, r8
+    xor rdx, r9
+    movq r8, xmm0
+    psrldq xmm0, 8
+    movq r9, xmm0
+    add rax, r8
+    adc rdx, r9
+    movq xmm0, rax
+    movq xmm1, rdx
+    punpcklqdq xmm0, xmm1
+    pxor xmm1, xmm1
+    movdqu XMMWORD PTR [rsp], xmm1
+    xor eax, eax
+    xor edx, edx
+    xor r8d, r8d
+    xor r9d, r9d
+    xor r10d, r10d
+    xor r11d, r11d
+    add rsp, CCP_FRAME_BYTES
+    pop r15
+    pop r14
+    pop r13
+    pop r12
+    pop rdi
+    pop rsi
+    pop rbx
+    ret
+sharkssl_ccp_tag_x64 ENDP
+
+; Interleave eight ChaCha20 blocks with 32 Poly1305 blocks per group.
+; rdi points to SharkSslCcpJob (cipher, src, dst, groups), rsi to the
+; ciphertext. r8..r10 hold the running accumulator and r11..r13 the
+; clamped key and folded coefficient. Return the next ciphertext address
+; in rax with the accumulator updated and xmm1 cleared.
+; The spill layout is the same as chacha_bulk, plus eight alignment bytes.
+CCP_BULK_BYTES EQU 712
+ALIGN 16
+ccp_bulk PROC PRIVATE FRAME
+    push rbx
+    .pushreg rbx
+    push rsi
+    .pushreg rsi
+    push r14
+    .pushreg r14
+    push r15
+    .pushreg r15
+    sub rsp, CCP_BULK_BYTES
+    .allocstack CCP_BULK_BYTES
+IRP i, <6,7,8,9,10,11,12,13,14,15>
+    vmovdqu XMMWORD PTR [rsp+544+16*(i-6)], xmm&i
+    .savexmm128 xmm&i, 544+16*(i-6)
+ENDM
+    .endprolog
+
+    ALIGN 16
+ccp_group:
+IRP i, <0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15>
+    vpbroadcastd ymm&i, DWORD PTR [rdi+4*i]
+ENDM
+    vpaddd ymm12, ymm12, YMMWORD PTR [chacha_counter_increment]
+IRP i, <0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15>
+    vmovdqu YMMWORD PTR [rsp+32*i], ymm&i
+ENDM
+
+    mov ecx, 5
+    ALIGN 16
+ccp_round:
+    REPT 2
+        CHACHA_QR4 4,5,6,7, 8,9,10,11, 12,13,14,15
+        CCP_BLOCK
+        CCP_BLOCK
+        CHACHA_QR4 5,6,7,4, 10,11,8,9, 15,12,13,14
+        CCP_BLOCK
+    ENDM
+    dec ecx
+    jnz ccp_round
+    CCP_BLOCK
+IRP i, <0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15>
+    vpaddd ymm&i, ymm&i, YMMWORD PTR [rsp+32*i]
+    vmovdqu YMMWORD PTR [rsp+32*i], ymm&i
+ENDM
+    CCP_BLOCK
+IRP i, <0,1,2,3>
+    CHACHA_TRANSPOSE_GROUP i
+ENDM
+
+    ; The shared emit macro uses r8 for output, so save the low limb.
+    mov rax, r8
+    mov rdx, QWORD PTR [rdi+64]
+    mov r8, QWORD PTR [rdi+72]
+IRP i, <0,1,2,3>
+    CHACHA_EMIT_BLOCK i
+ENDM
+    mov r8, rax
+    add QWORD PTR [rdi+64], 512
+    add QWORD PTR [rdi+72], 512
+    add DWORD PTR [rdi+48], 8
+    sub DWORD PTR [rdi+80], 1
+    jnz ccp_group
+
+    mov rax, rsi
+    vzeroall
+IRP off, <0,32,64,96,128,160,192,224,256,288,320,352,384,416,448,480,512>
+    vmovdqu YMMWORD PTR [rsp+off], ymm0
+ENDM
+IRP i, <6,7,8,9,10,11,12,13,14,15>
+    vmovdqu xmm&i, XMMWORD PTR [rsp+544+16*(i-6)]
+ENDM
+    add rsp, CCP_BULK_BYTES
+    pop r15
+    pop r14
+    pop rsi
+    pop rbx
+    ret
+ccp_bulk ENDP
 
 END

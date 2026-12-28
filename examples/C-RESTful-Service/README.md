@@ -26,14 +26,17 @@ the C and C++ versions use the shared [example RNG helper](../HostInit/ExampleRn
 
 ## Try the API
 
-Keep the server running and open another terminal in this example directory. [TestApi.py](TestApi.py) uses HTTP port 80 by default. If your server chose a different port, edit the script's `BASE_URL` to match, for example `http://localhost:9357/api/users`. Run it with Python and the `requests` package.
+Start with an empty user table. Restart the example before repeating the test.
+Open another terminal in this example directory. [TestApi.py](TestApi.py) uses HTTP port 80 by default. If your server chose a different port, edit the script's `BASE_URL` to match, for example `http://localhost:9357/api/users`. Run it with Python and the `requests` package.
 
 ```sh
 python -m pip install requests
 python TestApi.py
 ```
 
-The script creates, fetches, and deletes users. Inspect the printed status codes and JSON responses to see how the service handles a missing user, an incomplete request, and a full user table.
+The script fills all ten slots and checks that the server rejects another user.
+It also checks that you can fetch, update, delete, and replace user 10 and
+that a request for user 11 returns HTTP 404.
 
 ## Find your way around the code
 

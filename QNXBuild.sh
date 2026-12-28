@@ -99,7 +99,6 @@ REPOS=(
     "BAS-Resources|https://github.com/RealTimeLogic/BAS-Resources.git"
     "LPeg|https://github.com/roberto-ieru/LPeg.git"
     "lua-protobuf|https://github.com/starwing/lua-protobuf.git"
-    "CBOR|https://github.com/spc476/CBOR.git"
 )
 
 DEVELOPER_MAKO_ZIP_URL="https://makoserver.net/download/packages/mako.zip"

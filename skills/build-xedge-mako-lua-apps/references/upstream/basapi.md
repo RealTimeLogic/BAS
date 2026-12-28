@@ -709,7 +709,6 @@ Most users should start with a precompiled Mako Server from <a href="https://mak
 
 - [Lua Parsing Expression Grammars (LPEG)](#lpeg)
 - <a href="https://github.com/starwing/lua-protobuf" target="_blank" rel="external">Google's Protocol Buffers</a>
-- <a href="https://github.com/spc476/CBOR" target="_blank" rel="external">Concise Binary Object Representation (CBOR)</a>
 
 **Optional embedded SharkTrust test identity.**
 
@@ -9026,13 +9025,13 @@ Example 16: Assembling a WebSocket frame.
 
 `SparkplugB` is an optional Lua plugin for publishing node and device metrics over MQTT and receiving commands. It acts as a Sparkplug Edge of Network (EoN) node. This reference explains how to create a client, publish values and handle commands in Barracuda App Server (BAS), Mako Server and Xedge applications.
 
-The plugin implements a subset of [Sparkplug 3.0](https://sparkplug.eclipse.org/specification/version/3.0/documents/sparkplug-specification-3.0.0.pdf). Read [Current limitations](#current-limitations) before integrating it. The [implementation](https://github.com/RealTimeLogic/BAS-Resources/blob/main/src/sparkplug/SparkplugB.lua) and [protobuf schema](https://github.com/RealTimeLogic/BAS-Resources/blob/main/src/sparkplug/sparkplug_b.proto) are maintained in BAS-Resources.
+The plugin implements a subset of [Sparkplug 3.0](https://sparkplug.eclipse.org/specification/version/3.0/documents/sparkplug-specification-3.0.0.pdf). Read [Current limitations](#current-limitations) before integrating it. The [implementation](https://github.com/RealTimeLogic/BAS-Resources/blob/main/src/sparkplug/SparkplugB.lua) and [RTL schema generator](https://github.com/RealTimeLogic/BAS-Resources/blob/main/build/sparkplug.lua) are maintained in BAS-Resources.
 
 For runnable node and console-monitor applications, see the [Sparkplug examples](https://github.com/RealTimeLogic/LSP-Examples/tree/master/Sparkplug). Their README covers configuration, starting the applications and packaging for Xedge.
 
 ## Prerequisites
 
-The runtime must include the native `pb` module and the Lua modules `protoc`, `SparkplugB`, `EventEmitter` and MQTT clients. The resource file `.lua/sparkplug_b.proto` must be available through `ba.openio"vm"`. Availability depends on how Mako or Xedge was built and packaged. Loading `SparkplugB` throws if its protobuf dependencies or schema are unavailable. An MQTT broker must be accessible from the runtime.
+The runtime needs the native `pb` module, `SparkplugB`, `EventEmitter` and the MQTT client modules. Deploy `.lua/SparkplugB.lua` and `.lua/rtl-sparkplug.pb` from the same BAS-Resources revision. The plugin loads the compiled descriptor through `ba.openio"vm"` and fails to load if it is missing or invalid. It requires no runtime schema compiler. To publish or subscribe, connect to an MQTT broker accessible from the runtime.
 
 ## On this page
 
@@ -9188,7 +9187,7 @@ Incorrect receiver, event or callback usage can fail during registration or invo
 - **string type** - case-insensitive type name from [Metric values](#metric-values). `int` is an alias of `int32`.
 - **number, boolean, string, table or nil value** - value matching the datatype. `nil` creates a metric with `is_null=true`.
 - **integer alias** - optional numeric alias. This helper stores it; the client does not maintain an alias lookup table.
-- **number ts** - optional Unix timestamp in milliseconds. Defaults to the current time.
+- **number ts** - optional UTC timestamp in milliseconds since the Unix epoch. The default uses the current time, truncating fractions of a millisecond. On builds with 32-bit Lua integers, the helper supplies this default as a decimal string to preserve all digits.
 
 **Return values**
 
@@ -9220,7 +9219,7 @@ Throws for invalid payload structure, missing required Lua fields, unknown type 
 
 **Return values**
 
-- **table payload, nil error** - on success, using the Lua payload format; **nil, string error** on failure. Empty payloads have an empty `metrics` table. Unsupported or missing datatypes return `nil, "unsupported datatype"`. Conversion failures and errors detected by the native protobuf decoder are returned, not thrown.
+- **table payload, nil error** - on success, using the Lua payload format; **nil, string error** on failure. Empty payloads have an empty `metrics` table. Unsupported or missing datatypes return `nil, "unsupported datatype"`. The decoder returns an error for incomplete fields, malformed wire data it detects and conversion failures.
 
 Signed Int8/Int16/Int32 values are converted according to their declared widths. Dataset cells are plain values. Template references use `templateRef`. Null values and empty collections are retained. See the numeric and metadata limitations below.
 
@@ -9247,7 +9246,7 @@ The conversion helpers use ordinary Lua tables instead of protobuf `oneof` field
 - **boolean is_historical** - Optional historical-value flag passed to protobuf.
 - **boolean is_transient** - Optional transient-value flag passed to protobuf.
 - **table properties** - Optional property set described below.
-- **table metadata** - Optional schema-defined metadata; use the field names and types in the linked protobuf schema.
+- **table metadata** - Optional schema-defined metadata; use the field names and types in the `Attachment` message in the linked RTL schema generator.
 
 | Datatype                                | Lua value                                                                                  |
 |-----------------------------------------|--------------------------------------------------------------------------------------------|
@@ -9410,7 +9409,7 @@ False, null and non-Boolean node-control values do not emit `birth` or `reboot`.
 
 - **Birth metadata and aliases:** The plugin does not retain node/device metric definitions to resolve omitted datatypes. Every decoded metric currently needs its datatype, even when an earlier birth message supplied it. Missing or unsupported types return `nil, "unsupported datatype"`; received commands emit an error. An alias with a supplied datatype can reach application code, but there is no automatic alias-to-name lookup. Encoding requires metric names. Metadata tracking is deferred.
 - **Datatype coverage:** Sparkplug array datatypes are not implemented. Use only the supported value forms above; protobuf accepting a field does not prove the plugin implements its Sparkplug semantics.
-- **Native parser coverage:** Detected malformed protobuf data is returned as an error, but the native decoder does not reject every malformed sequence. For example, an incomplete field tag consisting only of byte `0x80` is currently accepted as an empty message. This native issue is deferred.
+- The decoder checks field boundaries through 16 levels of nested messages. It rejects truncated tags and values, deeper nesting and protobuf groups. A rejected command emits an error before any command or control callback can run.
 - **MQTT fallback:** Publications use QoS 0. The MQTT 3.1.1 fallback also supports only QoS 0 and rejects incoming MQTT packets whose remaining length exceeds 65,535 bytes.
 
 These limits mean that the plugin is not a complete Sparkplug 3.0 implementation. Check interoperability with the target broker and host application. Protobuf roundtrip tests and controlled MQTT tests do not establish full protocol conformance or hardware behavior.
@@ -20064,7 +20063,9 @@ end
 </div>
 
 <span id="ba_rndseed"></span>ba.rndseed(seed)  
-Reseeds the native SharkSSL random generator after the host initializes it. BAS performs a 48-byte C bootstrap before creating Lua. Later native reseeds require at least 32 bytes. The platform-neutral bootstrap is a weak compatibility fallback; production systems must supply real entropy before security-sensitive work.
+Reseeds the native SharkSSL random generator. Native hosts initialize SharkSSL before starting Lua. The first call to `sharkssl_entropyEx` requires at least 48 bytes from a secure platform source. Later reseeds accept 32 through 65535 bytes. Creating a Lua state supplies no cryptographic entropy.
+
+Mako and xlua get fresh bytes from the operating system. If initialization fails, they log a warning and keep running. Calls such as `ba.rndbs()` then raise an error. Native standalone Xedge stops if its platform cannot supply the seed. PSA builds use their provider. None of these hosts needs Internet access or a synchronized clock to seed the generator.
 
 **Parameters**
 
@@ -20083,16 +20084,12 @@ In native builds, throws for types other than number or string, or string length
 
 <div excollapse="&lt;b&gt;Show examples&lt;/b&gt;|Hide examples">
 
-The shared `seed` module downloads public data from the <a href="https://beacon.nist.gov" target="_blank" rel="external">NIST randomness beacon</a> over authenticated HTTPS and hashes it with a clock value into a 32-byte buffer. Public data and timing are supplemental input, not a substitute for secret platform entropy. Reseeding cannot protect keys generated earlier from weak input.
+Use a fresh buffer from a trusted platform source for an explicit reseed. Keep long-lived keys, including the global softTPM key, separate from the generator. Hashing a fixed key or a clock reading cannot supply fresh entropy.
 
 ```
 local ok,err=ba.rndseed(securePlatformBytes) -- 32..65535 binary bytes
 if not ok then trace(err) end
-
-ba.rndseed(ba.clock()) -- Retained numeric compatibility; weak input
 ```
-
-Mako starts the shared Internet job automatically, assuming its clock is set. Standalone Xedge starts it only when `(os.time()+86400) > xedge.compileTime`, or after an SNTP event. HTTPS certificate validation remains enabled. Xedge hosted in Mako uses the host's job. Failed downloads do not stop startup; `require"seed".seed()` requests a later retry, and host teardown closes the job. PSA hosts skip this job.
 
 </div>
 
@@ -30385,7 +30382,7 @@ Serializing Lua objects to JSON and storing them as files in a filesystem is a s
 
 - [JSON encoder and decoder](lua.html#json)
 - [Binary JSON encoder and decoder](auxlua.html#ubjson)
-- [CBOR and Protocol Buffers](../Mako.html#precompiled) - optional external components included with the precompiled Mako Server
+- [Protocol Buffers](../Mako.html#precompiled) - optional external component included with the precompiled Mako Server
 
 **Example:**
 
@@ -30442,7 +30439,7 @@ The Barracuda App Server (BAS) provides multiple ways to store data permanently.
 
 ## References
 
-1.  [How to serialize Lua tables to a persistent store using JSON, CBOR, etc.](persistence-json.html)
+1.  [How to serialize Lua tables to a persistent store using JSON and other formats](persistence-json.html)
 2.  <a href="../Mako.html#precompiled" rel="external">Precompiled Mako Server overview</a>
 3.  [SQLite APIs](luasql.html)
 4.  <a href="https://makoserver.net/articles/Lua-SQLite-Database-Tutorial" rel="external" target="_blank">SQLite tutorial</a>

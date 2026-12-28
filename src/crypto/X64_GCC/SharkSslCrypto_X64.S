@@ -11,7 +11,7 @@
  ****************************************************************************
  *   PROGRAM MODULE
  *
- *   $Id: SharkSslCrypto_X64.S 7212 2026-12-17 17:19:40Z gianluca $
+ *   $Id: SharkSslCrypto_X64.S 7259 2026-12-24 09:12:25Z gianluca $
  *
  *   COPYRIGHT:  Real Time Logic LLC, 2010 - 2026
  *
@@ -915,5 +915,197 @@ gcm_four_block_loop:
     ret
 .cfi_endproc
 .size .Lsharkssl_gcm_crypt_blocks, .-.Lsharkssl_gcm_crypt_blocks
+
+
+/* Eight-block AES-NI GCM for AVX2 hosts. VEX AES instructions use 128-bit lanes. */
+.section .rodata
+.balign 16
+.Lgcm_mod: .quad 1,0xc200000000000000
+.Lgcm_poly: .quad 0xc200000000000000,0
+.Lgcm_inc:
+.irp i,1,2,3,4,5,6,7
+    .long \i,0,0,0
+.endr
+
+.text
+/* xor the big-endian counter into the nonce already combined with key 0. */
+.macro GCM_CTR8
+    vmovdqa xmm13, XMMWORD PTR [rip+byte_swap_mask]
+    vmovd xmm0, r11d
+    .irp i,1,2,3,4,5,6,7
+        vpaddd xmm\i, xmm0, XMMWORD PTR [rip+.Lgcm_inc+16*(\i-1)]
+    .endr
+    .irp i,0,1,2,3,4,5,6,7
+        vpshufb xmm\i, xmm\i, xmm13
+        vpxor xmm\i, xmm\i, xmm15
+    .endr
+    add r11d, 8
+.endm
+
+.macro GCM_ROUND8 n
+    vmovdqa xmm8, XMMWORD PTR [rax+16*(\n-8)]
+    .irp j,0,1,2,3,4,5,6,7
+        vaesenc xmm\j, xmm\j, xmm8
+    .endr
+.endm
+
+/* Fold the three Karatsuba products over eight blocks before reduction.
+ * RDI points to the fifth scaled power. The next 64 bytes after H^8 hold
+ * the xor of the two halves of each power, two per aligned vector. */
+.macro GCM_ACC8 i
+    vmovdqu xmm12, XMMWORD PTR [r10+16*\i]
+    vpshufb xmm12, xmm12, XMMWORD PTR [rip+byte_swap_mask]
+    .if \i == 0
+        vpxor xmm12, xmm12, xmm8
+    .endif
+    vmovdqu xmm13, XMMWORD PTR [rdi+16*(3-\i)]
+    .if \i == 0
+        vpclmulqdq xmm9, xmm12, xmm13, 0
+        vpclmulqdq xmm11, xmm12, xmm13, 0x11
+    .else
+        vpclmulqdq xmm14, xmm12, xmm13, 0
+        vpxor xmm9, xmm9, xmm14
+        vpclmulqdq xmm14, xmm12, xmm13, 0x11
+        vpxor xmm11, xmm11, xmm14
+    .endif
+    vpshufd xmm14, xmm12, 0x4e
+    vpxor xmm12, xmm12, xmm14
+    .if \i == 0
+        vpclmulqdq xmm10, xmm12, XMMWORD PTR [rdi+64+16*((7-\i)/2)], 16*((7-\i)&1)
+    .else
+        vpclmulqdq xmm12, xmm12, XMMWORD PTR [rdi+64+16*((7-\i)/2)], 16*((7-\i)&1)
+        vpxor xmm10, xmm10, xmm12
+    .endif
+.endm
+
+/* Same reduction as the VAES backend for one 128-bit lane. */
+.macro GCM_REDUCE8
+    vpxor xmm10, xmm10, xmm9
+    vpxor xmm10, xmm10, xmm11
+    vpclmulqdq xmm12, xmm9, XMMWORD PTR [rip+.Lgcm_poly], 0
+    vpshufd xmm13, xmm9, 0x4e
+    vpxor xmm10, xmm10, xmm12
+    vpxor xmm10, xmm10, xmm13
+    vpclmulqdq xmm12, xmm10, XMMWORD PTR [rip+.Lgcm_poly], 0
+    vpshufd xmm13, xmm10, 0x4e
+    vpxor xmm11, xmm11, xmm12
+    vpxor xmm8, xmm11, xmm13
+.endm
+
+/* SysV: RDI = context, XMM0 = nonce xor key 0, XMM1 = reversed GHASH,
+ * RSI = input, RDX = output, ECX = nonzero length divisible by 128,
+ * R8D = encrypt, R9D = decoded round count. Return reversed GHASH in XMM0.
+ * All memory addresses and branches depend only on public parameters. */
+.globl sharkssl_x86_64_gcm_bulk
+.type sharkssl_x86_64_gcm_bulk, @function
+sharkssl_x86_64_gcm_bulk:
+.cfi_startproc
+    vmovdqa xmm15, xmm0
+    vmovdqa xmm8, xmm1
+    /* Scratch: 14 round keys, eight scaled powers, eight cross terms, padding. */
+    sub rsp, 424
+.cfi_adjust_cfa_offset 424
+    vbroadcasti128 ymm5, XMMWORD PTR [rip+reverse_key_words]
+    .irp i,1,3,5,7,9,11,13
+        vmovdqu ymm2, YMMWORD PTR [rdi+16*\i]
+        vpshufb ymm2, ymm2, ymm5
+        vmovdqu YMMWORD PTR [rsp+16*(\i-1)], ymm2
+        .if (\i == 9) || (\i == 11)
+            cmp r9d, \i+1
+            je .Lgcm_keys_ready
+        .endif
+    .endr
+.Lgcm_keys_ready:
+    /* Use the same offset for the final key for all three key sizes. */
+    vextracti128 XMMWORD PTR [rsp+208], ymm2, 1
+    lea rax, [rsp+112]
+    /* Scale byte-reversed powers as in GCM VAES without changing M0. */
+    vbroadcasti128 ymm6, XMMWORD PTR [rip+.Lgcm_mod]
+    .irp i,0,2,4,6
+        vmovdqu ymm2, YMMWORD PTR [rdi+SHARKSSL_GCM_M0+16*\i]
+        vpshufd ymm3, ymm2, 0xff
+        vpsrad ymm3, ymm3, 31
+        vpand ymm3, ymm3, ymm6
+        vpsrlq ymm4, ymm2, 63
+        vpslldq ymm4, ymm4, 8
+        vpsllq ymm2, ymm2, 1
+        vpxor ymm3, ymm3, ymm4
+        vpxor ymm2, ymm2, ymm3
+        vpshufd ymm3, ymm2, 0x4e
+        vpxor ymm3, ymm2, ymm3
+        vmovdqu YMMWORD PTR [rsp+224+16*\i], ymm2
+        vpermq ymm3, ymm3, 0xd8
+        vmovdqa XMMWORD PTR [rsp+352+8*\i], xmm3
+    .endr
+    lea rdi, [rsp+288]
+    mov r11d, 2
+    /* Decrypt hashes this input before any in-place stores. Encrypt reads
+     * the previous output, with one initial batch of AES only. */
+    mov r10, rsi
+    test r8d, r8d
+    jz .Lgcm_pipe
+    lea r10, [rdx-128]
+    GCM_CTR8
+    vmovdqa xmm9, xmm8
+    .irp i,1,2,3,4,5,6,7,8
+        GCM_ROUND8 \i
+    .endr
+    jmp .Lgcm_round9
+.p2align 5
+.Lgcm_pipe:
+    GCM_CTR8
+    .irp i,0,1,2,3,4,5,6,7
+        GCM_ACC8 \i
+        GCM_ROUND8 (\i+1)
+    .endr
+    GCM_REDUCE8
+    vmovdqa xmm9, xmm8
+.Lgcm_round9:
+    GCM_ROUND8 9
+    cmp r9d, 10
+    je .Lgcm_last
+    GCM_ROUND8 10
+    GCM_ROUND8 11
+    cmp r9d, 12
+    je .Lgcm_last
+    GCM_ROUND8 12
+    GCM_ROUND8 13
+.Lgcm_last:
+    vmovdqa xmm8, XMMWORD PTR [rsp+208]
+    .irp i,0,1,2,3,4,5,6,7
+        vaesenclast xmm\i, xmm\i, xmm8
+    .endr
+    vmovdqa xmm8, xmm9
+    .irp i,0,1,2,3,4,5,6,7
+        vpxor xmm\i, xmm\i, XMMWORD PTR [rsi+16*\i]
+        vmovdqu XMMWORD PTR [rdx+16*\i], xmm\i
+    .endr
+    add rsi, 128
+    add rdx, 128
+    add r10, 128
+    sub ecx, 128
+    jnz .Lgcm_pipe
+    test r8d, r8d
+    jz .Lgcm_result
+    /* Authenticate the last encryption output. */
+    .irp i,0,1,2,3,4,5,6,7
+        GCM_ACC8 \i
+    .endr
+    GCM_REDUCE8
+.Lgcm_result:
+    /* Clear the scratch, all other vector registers and upper lanes. */
+    vmovdqa xmm0, xmm8
+    .irp i,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15
+        vpxor xmm\i, xmm\i, xmm\i
+    .endr
+    .irp i,0,1,2,3,4,5,6,7,8,9,10,11,12
+        vmovdqu YMMWORD PTR [rsp+32*\i], ymm1
+    .endr
+    vzeroupper
+    add rsp, 424
+.cfi_adjust_cfa_offset -424
+    ret
+.cfi_endproc
+.size sharkssl_x86_64_gcm_bulk, .-sharkssl_x86_64_gcm_bulk
 
 .section .note.GNU-stack,"",@progbits

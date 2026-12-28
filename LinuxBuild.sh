@@ -4,6 +4,7 @@
 # In Bash, download Developer Edition resources without requiring the zip tool:
 #  MAKO_ZIP_MODE=developer bash <(wget -O - https://raw.githubusercontent.com/RealTimeLogic/BAS/main/LinuxBuild.sh)
 # MAKO_ZIP_MODE is an optional string: build (default) or developer.
+# MAKO_USE_SYSTEM_SQLITE=1 uses the installed SQLite development files.
 # XLIB is an optional linker-library string; when unset, Linux libraries are probed.
 # CC is an optional compiler command; defaults to ${CROSS_COMPILE}gcc or gcc.
 # Details: https://github.com/RealTimeLogic/BAS
@@ -153,7 +154,6 @@ REPOS=(
     "BAS-Resources|https://github.com/RealTimeLogic/BAS-Resources.git"
     "LPeg|https://github.com/roberto-ieru/LPeg.git"
     "lua-protobuf|https://github.com/starwing/lua-protobuf.git"
-    "CBOR|https://github.com/spc476/CBOR.git"
 )
 
 DEVELOPER_MAKO_ZIP_URL="https://makoserver.net/download/packages/mako.zip"
@@ -245,6 +245,11 @@ function ask_install_developer_mako_zip() {
     download_developer_mako_zip "$target_zip"
 }
 
+MAKO_USE_SYSTEM_SQLITE="${MAKO_USE_SYSTEM_SQLITE-0}"
+case "$MAKO_USE_SYSTEM_SQLITE" in
+    0|1) ;;
+    *) abort "MAKO_USE_SYSTEM_SQLITE must be 0 or 1" ;;
+esac
 MAKO_ZIP_MODE="${MAKO_ZIP_MODE:-build}"
 case "$MAKO_ZIP_MODE" in
     build|developer) ;;
@@ -302,7 +307,7 @@ fi
 
 
 cd BAS || abort $LINENO
-if ! [ -f "src/sqlite3.c" ]; then
+if [[ $MAKO_USE_SYSTEM_SQLITE == 0 && ! -f src/sqlite3.c ]]; then
     download_sqlite_amalgamation
 fi
 
@@ -310,7 +315,7 @@ if [ -n "${NOCOMPILE+set}" ]; then
     exit 0
 fi
 
-make_args=("CC=$CC")
+make_args=("CC=$CC" "MAKO_USE_SYSTEM_SQLITE=$MAKO_USE_SYSTEM_SQLITE")
 [ "$machine" = Linux ] && select_linux_libraries
 if [ -n "${XLIB+set}" ]; then
     printf 'Using link libraries: %s\n' "$XLIB"

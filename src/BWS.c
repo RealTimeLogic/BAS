@@ -7,8 +7,8 @@ Barracuda Web Server (BWS) library. By combining all the individual C
 code files into this single large file, the entire code can be
 compiled as a single unit.
 
-This file is easy to compile, but very difficult to read. Contact Real
-Time Logic should you require the full (standard) source code.
+You can build and modify BWS Amalgamated without the BAS SDK.
+Real Time Logic offers the SDK as a separate commercial product.
 
 The amalgamation includes the following components:
 
@@ -5163,6 +5163,86 @@ cspCompileTypeIntegrityCheck(void)
 #include <stdlib.h>
 #include <HttpTrace.h>
 
+#if (BA_ENABLE_SHARKSSL && !SHARKSSL_PSA_CONSUMER) || \
+    (!BA_ENABLE_SHARKSSL && !defined(BA_BWS_GET_ENTROPY))
+#if defined(_WIN32)
+#include <bcrypt.h>
+#ifdef _MSC_VER
+#pragma comment(lib, "\142\143\162\171\160\164\056\154\151\142")
+#endif
+
+BA_API int
+baHostGetEntropy(U8* buf, U16 len)
+{
+   return BCryptGenRandom(NULL, buf, len, BCRYPT_USE_SYSTEM_PREFERRED_RNG)
+      == 0 ? 0 : -1;
+}
+#elif defined(BA_POSIX) || defined(__unix__) || defined(__APPLE__)
+#include <errno.h>
+#include <fcntl.h>
+#include <unistd.h>
+#if defined(__linux__) && defined(__has_include)
+#if __has_include(<sys/random.h>) && (!defined(__ANDROID__) || __ANDROID_API__ >= 28)
+#include <sys/random.h>
+#define BA_HOST_GETRANDOM 1
+#endif
+#endif
+
+BA_API int
+baHostGetEntropy(U8* buf, U16 len)
+{
+   int fd;
+   int flags = O_RDONLY;
+#ifdef BA_HOST_GETRANDOM
+   while(len)
+   {
+      ssize_t n = getrandom(buf, len, 0);
+      if(n < 0 && errno == EINTR)
+         continue;
+      if(n < 0 && errno == ENOSYS)
+         break;
+      if(n <= 0)
+         return -1;
+      buf += n;
+      len -= (U16)n;
+   }
+   if(!len)
+      return 0;
+#endif
+#ifdef O_CLOEXEC
+   flags |= O_CLOEXEC;
+#endif
+   do
+   {
+      fd = open("\057\144\145\166\057\165\162\141\156\144\157\155", flags);
+   } while(fd < 0 && errno == EINTR);
+   if(fd < 0)
+      return -1;
+   while(len)
+   {
+      ssize_t n = read(fd, buf, len);
+      if(n < 0 && errno == EINTR)
+         continue;
+      if(n <= 0)
+         break;
+      buf += n;
+      len -= (U16)n;
+   }
+   close(fd);
+   return len ? -1 : 0;
+}
+#undef BA_HOST_GETRANDOM
+#else
+BA_API int
+baHostGetEntropy(U8* buf, U16 len)
+{
+   (void)buf;
+   (void)len;
+   return -1;
+}
+#endif
+#endif
+
 BA_API const char baBin2HexTable[] = { 
    '\060', '\061', '\062', '\063', '\064', '\065', '\066', '\067', '\070', '\071',
    '\141', '\142', '\143', '\144', '\145', '\146' };
@@ -7758,6 +7838,10 @@ U16 relocationchain(SharkSslCertKey *disableclock);
 #define SHARKSSL_HAS_CERT_PARSER ((SHARKSSL_SSL_CLIENT_CODE && SHARKSSL_HAS_X509) || SHARKSSL_SSL_SERVER_CODE || \
                                   SHARKSSL_ENABLE_CSR_SIGNING || SHARKSSL_SSL_TOOLS_CODE || SHARKSSL_ENABLE_SIGNER_CHAIN)
 
+
+#define SHARKSSL_HAS_CERT_SIGNER (SHARKSSL_SSL_CLIENT_CODE || SHARKSSL_SSL_SERVER_CODE || SHARKSSL_ENABLE_RSA || \
+                                  (SHARKSSL_ENABLE_ECDSA && (!SHARKSSL_ECDSA_ONLY_VERIFY)) || SHARKSSL_ENABLE_MLDSA_SIGN)
+
 #if (SHARKSSL_ENABLE_CA_LIST && SHARKSSL_HAS_CERT_PARSER)
 U8   SharkSslCAList_validate(SharkSslCAList, U32);
 #endif
@@ -7769,7 +7853,9 @@ SHARKSSL_API sharkssl_PEM_RetVal sharkssl_PEM_attachCerts(const char *certPEM, S
 
 #if SHARKSSL_HAS_X509
 
+#if SHARKSSL_HAS_CERT_SIGNER
 int  checkactions(SharkSslSignParam*);
+#endif
 #if SHARKSSL_RX_TSIP_ECDSA
 int  SharkSslSignParam_signTSIP(SharkSslSignParam*, const void*);
 int  sharkssl_tsipSignP256(const void*, const U8*, U8*);
@@ -8091,6 +8177,20 @@ int     SharkSslBigInt_expmod(const SharkSslBigInt *base, SharkSslBigInt *exp,
 
 int     SharkSslBigInt_expmodPublicCT(const SharkSslBigInt *base, const SharkSslBigInt *exp,
                                       const SharkSslBigInt *mod, SharkSslBigInt *res);
+
+
+#if (SHARKSSL_OPTIMIZED_BIGINT_ASM && ((defined(_MSC_VER) && defined(_M_X64) && (!defined(_M_ARM64EC))) || ((defined(__GNUC__) || defined(__clang__)) && defined(__x86_64__) && defined(__ELF__) && defined(__LP64__) && (!defined(__ILP32__)))))
+#define SHARKSSL_BIGINT_X64_WRAPPERS 1
+#else
+#define SHARKSSL_BIGINT_X64_WRAPPERS 0
+#endif
+
+#if SHARKSSL_BIGINT_X64_WRAPPERS && SHARKSSL_ENABLE_RSA
+#define SHARKSSL_BIGINT_RSA_VERIFY_MAX_BITS 4096
+
+void SharkSslBigInt_verifyX64(U32 *base, U32 *memorycommon, const U8 *signature,
+                              U32 patchimm64, U16 n);
+#endif
 
 
 #define SHARKSSL_RSA_PRIVATE_CT (SHARKSSL_ENABLE_RSA &&                                       \
@@ -32012,16 +32112,16 @@ SHARKSSL_API int sharkssl_sha1(const U8* data, U32 len, U8* digest)
 #include <HttpTrace.h>
 #include <stdlib.h>
 #if BA_ENABLE_SHARKSSL
-#include <SharkSSL.h>
+#include <SharkSslCrypto.h>
 #endif
 
 
 static int earlyshadow(SplayTreeNode* super, SplayTreeKey k);
 
-static int loongsonfprev(HttpSession* o,
+static void loongsonfprev(HttpSession* o,
                                     HttpSessionContainer* container,
                                     HttpConnection* con,
-                                    U32 id);
+                                    const U32 id[3]);
 static void allocationdomain(HttpSession* o);
 static int plltabregister(HttpSession* o);
 #ifdef NDEBUG
@@ -32102,6 +32202,20 @@ HttpSessionContainer_createSession(HttpSessionContainer* o,
                                    HttpRequest* request)
 {
    HttpSession* session;
+   U32 id[3];
+   int regulatorstate = 8;
+
+   
+   do
+   {
+      if(baHttpRandom((U8*)id, sizeof(id)))
+         goto rngFailed;
+      if(id[0] && !HttpSessionContainer_getSession(o, id[0]))
+         break;
+   } while(--regulatorstate);
+   if(!regulatorstate)
+      goto rngFailed;
+
    if(o->noOfSessions >= o->maxSessions)
    {
       
@@ -32130,28 +32244,7 @@ HttpSessionContainer_createSession(HttpSessionContainer* o,
    session = (HttpSession*)baMalloc(sizeof(HttpSession));
    if(session)
    {
-
-      
-      U32 id;
-#if !BA_ENABLE_SHARKSSL
-      U32 i=0;
-      id = baGetMsClock() * 123456789; 
-#else
-	  
-      if(sharkssl_rng((U8*)&id, sizeof(id)))
-         goto rngFailed;
-#endif
-	  while (id == 0 || HttpSessionContainer_getSession(o, id))
-      { 
-#if !BA_ENABLE_SHARKSSL
-         id = (id+(++i))*2;
-#else
-         if(sharkssl_rng((U8*)&id, sizeof(id)))
-            goto rngFailed;
-#endif
-      }
-      if(loongsonfprev(session,o,HttpRequest_getConnection(request),id))
-         goto rngFailed;
+      loongsonfprev(session, o, HttpRequest_getConnection(request), id);
       o->eCode = HttpSessionContainer_OK;
    }
    else
@@ -32163,7 +32256,6 @@ HttpSessionContainer_createSession(HttpSessionContainer* o,
 
 rngFailed:
    HttpTrace_printf(0, "\110\164\164\160\123\145\163\163\151\157\156\072\040\122\116\107\040\146\141\151\154\145\144\012");
-   baFree(session);
    o->eCode = HttpSessionContainer_RandomFailure;
    return 0;
 }
@@ -32226,14 +32318,14 @@ earlyshadow(SplayTreeNode* super, SplayTreeKey k)
    return (size_t)super->key > (size_t)k ? 1 : 0;
 }
 
-static int
+static void
 loongsonfprev(HttpSession* o,
                         HttpSessionContainer* container,
                         HttpConnection* con,
-                        U32 id)
+                        const U32 id[3])
 {
    memset(o, 0, sizeof(HttpSession));
-   SplayTreeNode_constructor((SplayTreeNode*)o, (SplayTreeKey)((size_t)id));
+   SplayTreeNode_constructor((SplayTreeNode*)o, (SplayTreeKey)((size_t)id[0]));
    DoubleLink_constructor(&o->dlink);
 
    
@@ -32242,14 +32334,8 @@ loongsonfprev(HttpSession* o,
    o->creationTime = o->lastAccessedTime = baGetUnixTime();
    o->maxInactiveInterval = 20*60; 
 
-#if !BA_ENABLE_SHARKSSL
-      o->sesrnd1 = baGetMsClock() * 494073958; 
-      o->sesrnd2 = baGetMsClock() * 933739515; 
-#else
-      if(sharkssl_rng((U8*)&o->sesrnd1, sizeof(o->sesrnd1)) ||
-         sharkssl_rng((U8*)&o->sesrnd2, sizeof(o->sesrnd2)))
-         return -1;
-#endif
+   o->sesrnd1 = id[1];
+   o->sesrnd2 = id[2];
 
    
    SplayTree_insert(&container->sessionTree, (SplayTreeNode*)o);
@@ -32257,7 +32343,6 @@ loongsonfprev(HttpSession* o,
    if( ! container->sessionLinkIter )
       container->sessionLinkIter = &o->dlink;
    container->noOfSessions++;
-   return 0;
 }
 
 
@@ -38271,6 +38356,7 @@ LoginTracker_clearCache(LoginTracker* o)
       disableiosapic(n, &o->tree, &o->dFreeList);
    }
 }
+#if BA_ENABLE_AUTHENTICATION
 
 #ifndef BA_LIB
 #define BA_LIB 1
@@ -38690,7 +38776,9 @@ BasicAuthenticator_setAutHeader(const char* realm, HttpResponse* resp)
 #define INL_baConvBin2Hex 1
 
 #include <DigestAuthenticator.h>
+#if BA_ENABLE_SHARKSSL
 #include <SharkSslCrypto.h>
+#endif
 #include <BaServerLib.h>
 #include <HttpTrace.h>
 #include <stdlib.h>
@@ -38950,7 +39038,7 @@ probegtoffset(DigestData* o)
 {
    SharkSslMd5Ctx state;
    U8 digest[16];
-   if(sharkssl_rng(digest, sizeof(digest)))
+   if(baHttpRandom(digest, sizeof(digest)))
    {
       HttpTrace_printf(0, "\104\151\147\145\163\164\101\165\164\150\145\156\164\151\143\141\164\157\162\072\040\122\116\107\040\156\157\156\143\145\040\146\141\151\154\145\144\012");
       return -1;
@@ -39797,6 +39885,7 @@ FormAuthenticator_constructor(
    }
 #endif
 }
+#endif 
 
 
 
@@ -46933,9 +47022,33 @@ static void _XzY0x48(U8 *value, const U8 *add, U16 len, U8 _XzY0x3D7)
 
 static void xzY0x3F9(U8 *value, const U8 *digest, const U8 *xzY0x3EA, const U8 *counter)
 {
-   U16 sum = 0;
    U8 i = SHARKSSL_HASH_DRBG_SEED_LEN;
-
+   #if SHARKSSL_HASH_DRBG_SHA_X64
+   U64 sum = 0;
+   
+   while (i >= 4)
+   {
+      U32 x, y;
+      i -= 4;
+      read64uint32(x, value + i, 0);
+      read64uint32(y, xzY0x3EA + i, 0);
+      sum += (U64)x + y;
+      if (i >= (SHARKSSL_HASH_DRBG_SEED_LEN - SHARKSSL_SHA256_HASH_LEN))
+      {
+         read64uint32(x, digest, i - (SHARKSSL_HASH_DRBG_SEED_LEN - SHARKSSL_SHA256_HASH_LEN));
+         sum += x;
+      }
+      if (i >= (SHARKSSL_HASH_DRBG_SEED_LEN - (2 * sizeof(U32))))
+      {
+         read64uint32(x, counter, i - (SHARKSSL_HASH_DRBG_SEED_LEN - (2 * sizeof(U32))));
+         sum += x;
+      }
+      inputlevel((U32)sum, value + i, 0);
+      sum >>= 32;
+   }
+   #else
+   U16 sum = 0;
+   #endif
    while (i--)
    {
       sum += (U16)value[i] + xzY0x3EA[i];
@@ -47004,8 +47117,8 @@ static void _XzY0x3D0(SharkSslHashDRBGCtx *o, const U8 *first, const U8 *second,
 
 
 
-static int _XzY0x3D(SharkSslHashDRBGCtx *o, const U8 *entropy, const U8 *nonce, const U8 *_XzY0x4, 
-                                                 U16 _XzY0x3DE, U16 unmapunlock, U16 _XzY0x40)
+static int _XzY0x3D(SharkSslHashDRBGCtx *o, const U8 *entropy, const U8 *nonce, const U8 *_XzY0x4,
+                                           U16 _XzY0x3DE, U16 unmapunlock, U16 _XzY0x40)
 {
    if ((!o) || (!entropy) || (_XzY0x3DE < SHARKSSL_SHA256_HASH_LEN) || (unmapunlock && (!nonce)) || (_XzY0x40 && (!_XzY0x4)))
    {
@@ -48329,6 +48442,14 @@ SHARKSSL_API int SharkSslSha256Ctx_append(SharkSslSha256Ctx *ctx, const U8 *in, 
       ctx->total[1]++;
    }
 
+   #if SHARKSSL_OPTIMIZED_SHA256_ASM && SHARKSSL_X64_ASM_PLATFORM
+   
+   if (len && !(left | (len & 63)) && sharkssl_sha256_hwAvailable())
+   {
+      SharkSslSha256Ctx_processBlocksSHA(ctx, in, callchainentry, len >> 6);
+      return 0;
+   }
+   #endif
    if((left) && (len >= pxa300evalboard))
    {
       memcpy((ctx->buffer + left), in, pxa300evalboard);
@@ -48394,12 +48515,60 @@ SHARKSSL_API int SharkSslSha256Ctx_append(SharkSslSha256Ctx *ctx, const U8 *in, 
 }
 
 
+#if SHARKSSL_OPTIMIZED_SHA256_ASM && SHARKSSL_X64_ASM_PLATFORM
+
+static void xzY0x43A(SharkSslSha256Ctx *ctx, U8 *digest)
+{
+   U32 last = ctx->total[0] & 63;
+   U32 pad = (last < 56) ? (64 - last) : (128 - last);
+   U32 high = (ctx->total[0] >> 29) | (ctx->total[1] << 3);
+   U32 checkcontext = ctx->total[0] << 3;
+   unsigned i;
+
+   if (0 == last)
+   {
+      memcpy(ctx->buffer, prusspdata, 56);
+   }
+   else if (SHARKSSL_SHA256_HASH_LEN == last)
+   {
+      memcpy(ctx->buffer + 32, prusspdata, 24);
+   }
+   else if (last >= 56)
+   {
+      memcpy(ctx->buffer + last, prusspdata, 64 - last);
+      SharkSslSha256Ctx_processSHA(ctx, ctx->buffer, callchainentry);
+      memset(ctx->buffer, 0, 56);
+   }
+   else
+   {
+      memcpy(ctx->buffer + last, prusspdata, 56 - last);
+   }
+   inputlevel(high, ctx->buffer, 56);
+   inputlevel(checkcontext, ctx->buffer, 60);
+   ctx->total[0] += pad;
+   ctx->total[1] += (ctx->total[0] < pad);
+   SharkSslSha256Ctx_processSHA(ctx, ctx->buffer, callchainentry);
+   for (i = 0; i < 8; ++i)
+   {
+      inputlevel(ctx->state[i], digest, i * 4);
+   }
+}
+#endif
+
+
 SHARKSSL_API int SharkSslSha256Ctx_finish(SharkSslSha256Ctx *ctx, U8 digest[SHARKSSL_SHA256_HASH_LEN])
 {
    U32 last, dummywrites;
    U32 high, checkcontext;
    U8  usbgadgetresource[8];
 
+   #if SHARKSSL_OPTIMIZED_SHA256_ASM && SHARKSSL_X64_ASM_PLATFORM
+   if (sharkssl_sha256_hwAvailable())
+   {
+      xzY0x43A(ctx, digest);
+      return 0;
+   }
+   #endif
    high = (ctx->total[0] >> 29) | (ctx->total[1] <<  3);
    checkcontext  = (ctx->total[0] <<  3);
 
@@ -48469,6 +48638,10 @@ extern void SharkSslSha384Ctx_process(SharkSslSha384Ctx *ctx, const U8 data[128]
 #include <stddef.h>
 typedef char sharkssl_sha512_state_offset[(offsetof(SharkSslSha384Ctx, state) == (4 * sizeof(U32))) ? 1 : -1];
 void SharkSslSha384Ctx_processBMI2(SharkSslSha384Ctx *o, const U8 *data, const U64 *write64uint32);
+#define SHARKSSL_SHA512_BLOCKS_X64 1
+typedef char sharkssl_sha512_buffer_offset[(offsetof(SharkSslSha384Ctx, buffer) == 80) ? 1 : -1];
+void SharkSslSha384Ctx_scheduleBMI2(SharkSslSha384Ctx *o, const U8 *data, const U64 *write64uint32,
+                                    U32 blocks, U8 *xzY0x42F);
 #endif
 
 
@@ -48821,6 +48994,15 @@ static int _XzY0x8C(SharkSslSha384Ctx *ctx, const U8 *in, U32 len, int sha512)
    }
    #endif
 
+   #if defined(SHARKSSL_SHA512_BLOCKS_X64)
+   
+   if ((len >= 128) && sharkssl_sha512_bmi2Available())
+   {
+      SharkSslSha384Ctx_scheduleBMI2(ctx, in, pxa270income, len >> 7, ctx->buffer);
+      in += len & ~(U32)127;
+      len &= 127;
+   }
+   #endif
    while (len >= 128)
    {
       #if (BA_BYTE_ORDER != BA_BYTE_ORDER_BIG_ENDIAN)
@@ -48852,9 +49034,71 @@ SHARKSSL_API int SharkSslSha384Ctx_append(SharkSslSha384Ctx *ctx, const U8 *in, 
 }
 
 
-static int SharkSslSha384Ctx_finishMode(SharkSslSha384Ctx *ctx, U8 digest[SHARKSSL_SHA384_HASH_LEN], int sha512)
+#if defined(SHARKSSL_SHA512_BLOCKS_X64)
+static void xzY0x435(U8 *output, U64 value)
 {
-   U32 last, dummywrites;
+   #if defined(_MSC_VER)
+   value = _byteswap_uint64(value);
+   #else
+   value = __builtin_bswap64(value);
+   #endif
+   memcpy(output, &value, sizeof(value));
+}
+
+
+static void xzY0x432(SharkSslSha384Ctx *ctx, U8 *digest, int sha512)
+{
+   U32 i;
+
+   for (i = 0; i < (U32)(sha512 ? 8 : 6); ++i)
+   {
+      xzY0x435(digest + 8 * i, ctx->state[i]);
+   }
+}
+
+
+
+static void xzY0x433(SharkSslSha384Ctx *ctx, U32 last)
+{
+   U64 lo = ((U64)ctx->total[1] << 32) | ctx->total[0];
+   U64 hi = ((U64)ctx->total[3] << 32) | ctx->total[2];
+   U32 xzY0x42E = 128 - last;
+
+   if (last < 112)
+   {
+      memcpy(ctx->buffer + last, prusspdata, 112 - last);
+   }
+   else
+   {
+      memcpy(ctx->buffer + last, prusspdata, xzY0x42E);
+      SharkSslSha384Ctx_processBMI2(ctx, ctx->buffer, pxa270income);
+      memset(ctx->buffer, 0, 112);
+      xzY0x42E += 128;
+   }
+   xzY0x435(ctx->buffer + 112, (hi << 3) | (lo >> 61));
+   xzY0x435(ctx->buffer + 120, lo << 3);
+   ctx->total[0] += xzY0x42E;
+   if (ctx->total[0] < xzY0x42E)
+   {
+      if ((0 == ++ctx->total[1]) && (0 == ++ctx->total[2]))
+      {
+         ++ctx->total[3];
+      }
+   }
+   SharkSslSha384Ctx_processBMI2(ctx, ctx->buffer, pxa270income);
+}
+#endif
+
+
+#if defined(SHARKSSL_SHA512_BLOCKS_X64)
+
+static __sharkssl_noinline int sharkssl_sha512_finish_generic(SharkSslSha384Ctx *ctx, U8 *digest, int sha512)
+#else
+static int xzY0x42A(SharkSslSha384Ctx *ctx, U8 *digest, int sha512)
+#endif
+{
+   U32 last = ctx->total[0] & 127;
+   U32 dummywrites;
    U32 bits[4];
    U8  usbgadgetresource[16];
 
@@ -48868,7 +49112,6 @@ static int SharkSslSha384Ctx_finishMode(SharkSslSha384Ctx *ctx, U8 digest[SHARKS
    inputlevel(bits[2], usbgadgetresource, 8);
    inputlevel(bits[3], usbgadgetresource, 12);
 
-   last = ctx->total[0] & 0x7F;
    dummywrites = (last < 112) ? (112 - last) : (240 - last);
 
    _XzY0x8C(ctx, (U8*)prusspdata, dummywrites, sha512);
@@ -48880,13 +49123,32 @@ static int SharkSslSha384Ctx_finishMode(SharkSslSha384Ctx *ctx, U8 digest[SHARKS
    hwmoddisable(ctx->state[3], digest, 24);
    hwmoddisable(ctx->state[4], digest, 32);
    hwmoddisable(ctx->state[5], digest, 40);
+   if (sha512)
+   {
+      hwmoddisable(ctx->state[6], digest, 48);
+      hwmoddisable(ctx->state[7], digest, 56);
+   }
    return 0;
 }
 
 
+#if defined(SHARKSSL_SHA512_BLOCKS_X64)
+static int xzY0x42A(SharkSslSha384Ctx *ctx, U8 *digest, int sha512)
+{
+   if (sharkssl_sha512_bmi2Available())
+   {
+      xzY0x433(ctx, ctx->total[0] & 127);
+      xzY0x432(ctx, digest, sha512);
+      return 0;
+   }
+   return sharkssl_sha512_finish_generic(ctx, digest, sha512);
+}
+#endif
+
+
 SHARKSSL_API int SharkSslSha384Ctx_finish(SharkSslSha384Ctx *ctx, U8 digest[SHARKSSL_SHA384_HASH_LEN])
 {
-   return SharkSslSha384Ctx_finishMode(ctx, digest, 0);
+   return xzY0x42A(ctx, digest, 0);
 }
 #endif
 
@@ -48929,13 +49191,7 @@ SHARKSSL_API int sharkssl_sha384(const U8 *data, U32 len, U8 *digest)
 SHARKSSL_API int SharkSslSha512Ctx_finish(SharkSslSha512Ctx *ctx, U8 digest[SHARKSSL_SHA512_HASH_LEN])
 {
    baAssert(sizeof(SharkSslSha512Ctx) == sizeof(SharkSslSha384Ctx));
-   if (SharkSslSha384Ctx_finishMode((SharkSslSha384Ctx*)ctx, digest, 1))
-   {
-      return -1;
-   }
-   hwmoddisable(ctx->state[6], digest, 48);
-   hwmoddisable(ctx->state[7], digest, 56);
-   return 0;
+   return xzY0x42A((SharkSslSha384Ctx*)ctx, digest, 1);
 }
 
 
@@ -49108,9 +49364,137 @@ int sharkssl_hash(U8 *digest, U8 *data, U32 len, U8 hashID)
 
 
 #if (SHARKSSL_USE_SHA_512 || SHARKSSL_USE_SHA_384 || SHARKSSL_USE_SHA_256 || SHARKSSL_USE_SHA1 || SHARKSSL_USE_MD5)
+#if SHARKSSL_USE_SHA_256 && SHARKSSL_OPTIMIZED_SHA256_ASM && SHARKSSL_X64_ASM_PLATFORM && (!SHARKSSL_PSA_CONSUMER)
+#define SHARKSSL_HMAC_SHA256_X64 1
+
+static void xzY0x43D(SharkSslHMACCtx *ctx, const U8 *key, U16 len)
+{
+   SharkSslSha256Ctx *h = &ctx->hashCtx.sha256Ctx;
+   #if SHARKSSL_USE_SHA_384 || SHARKSSL_USE_SHA_512
+   U8 *xzY0x438 = ctx->key;
+   #else
+   U8 xzY0x438[2 * SHARKSSL_SHA256_BLOCK_LEN];
+   #endif
+   unsigned i;
+
+   if (SHARKSSL_SHA256_HASH_LEN == len)
+   {
+      memcpy(xzY0x438, key, 32);
+      memset(xzY0x438 + 32, 0, 32);
+   }
+   else if (len > 64)
+   {
+      SharkSslSha256Ctx_constructor(h);
+      SharkSslSha256Ctx_append(h, key, len);
+      xzY0x43A(h, xzY0x438);
+      memset(xzY0x438 + 32, 0, 32);
+   }
+   else
+   {
+      memset(xzY0x438, 0, 64);
+      if (len)
+      {
+         memcpy(xzY0x438, key, len);
+      }
+   }
+   for (i = 0; i < 64; ++i)
+   {
+      xzY0x438[i + 64] = xzY0x438[i] ^ 0x5C;
+      xzY0x438[i] ^= 0x36;
+   }
+   
+   SharkSslSha256_pairSHA(ctx->key, xzY0x438, callchainentry, 1);
+   #if SHARKSSL_USE_SHA_384 || SHARKSSL_USE_SHA_512
+   sharkssl_clear(xzY0x438 + 64, 64);
+   #else
+   sharkssl_clear(xzY0x438, sizeof(xzY0x438));
+   #endif
+   for (i = 0; i < 8; ++i)
+   {
+      read64uint32(h->state[i], ctx->key, i * 4);
+   }
+   h->total[0] = 64;
+   h->total[1] = 0;
+   ctx->hashID = SHARKSSL_HASHID_SHA256;
+}
+
+
+
+static void xzY0x43C(SharkSslHMACCtx *ctx, U8 *mac)
+{
+   SharkSslSha256Ctx *h = &ctx->hashCtx.sha256Ctx;
+   unsigned i;
+   xzY0x43A(h, h->buffer);
+   for (i = 0; i < 8; ++i)
+   {
+      read64uint32(h->state[i], ctx->key, 32 + i * 4);
+   }
+   
+   memcpy(h->buffer + 32, prusspdata, 32);
+   h->buffer[62] = 3;
+   h->total[0] = 128;
+   h->total[1] = 0;
+   SharkSslSha256Ctx_processSHA(h, h->buffer, callchainentry);
+   for (i = 0; i < 8; ++i)
+   {
+      inputlevel(h->state[i], mac, i * 4);
+   }
+}
+#endif
+
+
+#if defined(SHARKSSL_SHA512_BLOCKS_X64) && SHARKSSL_USE_SHA_384 && SHARKSSL_USE_SHA_512
+#define SHARKSSL_HMAC_SHA512_X64 1
+
+static void xzY0x434(SharkSslHMACCtx *ctx, int sha512, U8 mask)
+{
+   SharkSslSha384Ctx *h = &ctx->hashCtx.sha384Ctx;
+   U32 i;
+
+   if (sha512)
+   {
+      SharkSslSha512Ctx_constructor(h);
+   }
+   else
+   {
+      SharkSslSha384Ctx_constructor(h);
+   }
+   for (i = 0; i < 128; ++i)
+   {
+      ctx->key[i] ^= mask;
+   }
+   h->total[0] = 128;
+   
+   SharkSslSha384Ctx_scheduleBMI2(h, ctx->key, pxa270income, 1, (mask == 0x36) ? h->buffer : ctx->key);
+}
+#endif
+
+
 SHARKSSL_API int SharkSslHMACCtx_constructor(SharkSslHMACCtx *ctx, U8 hashID, const U8 *key, U16 keyLen)
 {
-   U16 usb11device = prminstglobal(hashID);
+   U16 usb11device;
+
+   #if defined(SHARKSSL_HMAC_SHA256_X64)
+   if ((hashID == SHARKSSL_HASHID_SHA256) && sharkssl_sha256_hwAvailable())
+   {
+      xzY0x43D(ctx, key, keyLen);
+      return 0;
+   }
+   #endif
+   #if defined(SHARKSSL_HMAC_SHA512_X64)
+   if ((keyLen <= 128) && ((hashID == SHARKSSL_HASHID_SHA384) || (hashID == SHARKSSL_HASHID_SHA512)) && sharkssl_sha512_bmi2Available())
+   {
+      memset(ctx->key, 0, 128);
+      if (keyLen)
+      {
+         memcpy(ctx->key, key, keyLen);
+      }
+      ctx->hashID = hashID;
+      xzY0x434(ctx, hashID == SHARKSSL_HASHID_SHA512, 0x36);
+      return 0;
+   }
+   #endif
+   usb11device = prminstglobal(hashID);
    baAssert(0 == (usb11device & 0x03));
 
    ctx->hashID = 0;  
@@ -49233,7 +49617,34 @@ SHARKSSL_API int SharkSslHMACCtx_append(SharkSslHMACCtx *ctx, const U8 *data, U3
 
 SHARKSSL_API int SharkSslHMACCtx_finish(SharkSslHMACCtx *ctx, U8 *HMAC)
 {
-   U16 usb11device = prminstglobal(ctx->hashID);
+   U16 usb11device;
+
+   #if defined(SHARKSSL_HMAC_SHA256_X64)
+   if ((ctx->hashID == SHARKSSL_HASHID_SHA256) && sharkssl_sha256_hwAvailable())
+   {
+      xzY0x43C(ctx, HMAC);
+      return 0;
+   }
+   #endif
+   #if defined(SHARKSSL_HMAC_SHA512_X64)
+   if (((ctx->hashID == SHARKSSL_HASHID_SHA384) || (ctx->hashID == SHARKSSL_HASHID_SHA512)) &&
+       sharkssl_sha512_bmi2Available())
+   {
+      int sha512 = ctx->hashID == SHARKSSL_HASHID_SHA512;
+      SharkSslSha384Ctx *h = &ctx->hashCtx.sha384Ctx;
+      U32 n = sha512 ? 64 : 48;
+
+      
+      xzY0x433(h, h->total[0] & 127);
+      xzY0x432(h, h->buffer, sha512);
+      xzY0x434(ctx, sha512, 0x36 ^ 0x5C);
+      h->total[0] += n;
+      xzY0x433(h, n);
+      xzY0x432(h, HMAC, sha512);
+      return 0;
+   }
+   #endif
+   usb11device = prminstglobal(ctx->hashID);
 
    if (usb11device)
    {
@@ -49321,52 +49732,13 @@ SHARKSSL_API int SharkSslHMACCtx_destructor(SharkSslHMACCtx *ctx)
 }
 
 
-#if SHARKSSL_USE_SHA_256 && SHARKSSL_OPTIMIZED_SHA256_ASM && SHARKSSL_X64_ASM_PLATFORM && (!SHARKSSL_PSA_CONSUMER)
+#if defined(SHARKSSL_HMAC_SHA256_X64)
 
-static void uda1341reset(SharkSslHMACCtx *xzY0x3EF, const U8 *data, U32 len, const U8 *key, U8 *digest)
+static void xzY0x43B(SharkSslHMACCtx *ctx, const U8 *data, U32 len, const U8 *key, U16 keyLen, U8 *digest)
 {
-   SharkSslSha256Ctx *ctx = &xzY0x3EF->hashCtx.sha256Ctx;
-   U8 *block = ctx->buffer;
-   unsigned i;
-
-   SharkSslSha256Ctx_constructor(ctx);
-   for (i = 0; i < 32; i++)
-   {
-      block[i] = key[i] ^ 0x36;
-   }
-   memset(block + 32, 0x36, 32);
-   SharkSslSha256Ctx_processSHA(ctx, block, callchainentry);
-   memcpy(block, data, 32);
-   memset(block + 32, 0, 32);
-   if (len == 33)
-   {
-      block[32] = data[32];
-   }
-   block[len] = 0x80;
-   block[62] = 3;
-   block[63] = (U8)(len << 3);
-   SharkSslSha256Ctx_processSHA(ctx, block, callchainentry);
-
-   for (i = 0; i < 8; i++)
-   {
-      inputlevel(ctx->state[i], xzY0x3EF->key, i * 4);
-   }
-   SharkSslSha256Ctx_constructor(ctx);
-   for (i = 0; i < 32; i++)
-   {
-      block[i] = key[i] ^ 0x5C;
-   }
-   memset(block + 32, 0x5C, 32);
-   SharkSslSha256Ctx_processSHA(ctx, block, callchainentry);
-   memcpy(block, xzY0x3EF->key, 32);
-   memset(block + 32, 0, 32);
-   block[32] = 0x80;
-   block[62] = 3;
-   SharkSslSha256Ctx_processSHA(ctx, block, callchainentry);
-   for (i = 0; i < 8; i++)
-   {
-      inputlevel(ctx->state[i], digest, i * 4);
-   }
+   xzY0x43D(ctx, key, keyLen);
+   SharkSslSha256Ctx_append(&ctx->hashCtx.sha256Ctx, data, len);
+   xzY0x43C(ctx, digest);
 }
 #endif
 
@@ -49428,11 +49800,10 @@ SHARKSSL_API int sharkssl_HMAC(const U8 hashID, const U8 *data, U32 len, const U
    baAssert(keyLen);
    baAssert(digest);
 
-   #if SHARKSSL_USE_SHA_256 && SHARKSSL_OPTIMIZED_SHA256_ASM && SHARKSSL_X64_ASM_PLATFORM
-   if ((hashID == SHARKSSL_HASHID_SHA256) && (keyLen == 32) && ((len == 32) || (len == 33)) &&
-       sharkssl_sha256_hwAvailable())
+   #if defined(SHARKSSL_HMAC_SHA256_X64)
+   if ((hashID == SHARKSSL_HASHID_SHA256) && sharkssl_sha256_hwAvailable())
    {
-      uda1341reset(xzY0x3EF, data, len, key, digest);
+      xzY0x43B(xzY0x3EF, data, len, key, keyLen, digest);
       status = 0;
    }
    else
@@ -49483,6 +49854,10 @@ typedef char sharkssl_poly1305_r_layout[(offsetof(SharkSslPoly1305Ctx, r) == 0) 
 typedef char sharkssl_poly1305_key_layout[(offsetof(SharkSslPoly1305Ctx, key) == 20) ? 1 : -1];
 typedef char sharkssl_poly1305_flag_layout[(offsetof(SharkSslPoly1305Ctx, flag) == 68) ? 1 : -1];
 #endif
+#if SHARKSSL_X86_POLY1305_RUNTIME_DISPATCH && SHARKSSL_X64_ASM_PLATFORM && !defined(_MSC_VER)
+#define SHARKSSL_POLY1305_FAST64 1
+void sharkssl_poly1305_process_x64(SharkSslPoly1305Ctx *ctx, const U8 *msg, U32 acsnhadvnh);
+#else
 #if SHARKSSL_X86_POLY1305_RUNTIME_DISPATCH
 #define SHARKSSL_POLY1305_PROCESS_FN SharkSslPoly1305Ctx_process_c
 #else
@@ -49584,6 +49959,7 @@ void SHARKSSL_POLY1305_PROCESS_FN(SharkSslPoly1305Ctx *ctx, const U8 *msg, U32 a
 }
 #endif
 #undef SHARKSSL_POLY1305_PROCESS_FN
+#endif
 
 #if SHARKSSL_X86_POLY1305_RUNTIME_DISPATCH
 U32 sharkssl_poly1305_process_avx2(SharkSslPoly1305Ctx *ctx, const U8 *msg, U32 acsnhadvnh);
@@ -49598,7 +49974,14 @@ static void SharkSslPoly1305Ctx_process(SharkSslPoly1305Ctx *ctx, const U8 *msg,
       msg += _XzY0x117;
       acsnhadvnh -= _XzY0x117;
    }
+   #if defined(SHARKSSL_POLY1305_FAST64)
+   if (acsnhadvnh)
+   {
+      sharkssl_poly1305_process_x64(ctx, msg, acsnhadvnh);
+   }
+   #else
    SharkSslPoly1305Ctx_process_c(ctx, msg, acsnhadvnh);
+   #endif
 }
 #endif
 
@@ -49660,6 +50043,8 @@ SHARKSSL_API void SharkSslPoly1305Ctx_append(SharkSslPoly1305Ctx *ctx, const U8 
    }
 }
 
+
+#undef SHARKSSL_POLY1305_FAST64
 
 SHARKSSL_API void SharkSslPoly1305Ctx_finish(SharkSslPoly1305Ctx *ctx, U8 digest[SHARKSSL_POLY1305_HASH_LEN])
 {
@@ -50075,8 +50460,14 @@ SHARKSSL_API void SharkSslChaChaCtx_setIV(SharkSslChaChaCtx *ctx, const U8 IV[12
 #endif
 
 
+#include "crypto/SharkSslChaChaPoly.h"
+#if SHARKSSL_X64_CHACHA_POLY
+#include "crypto/X64/SharkSslChaChaPoly_X64.h"
+#endif
+
+
 #if (SHARKSSL_SSL_CLIENT_CODE || SHARKSSL_SSL_SERVER_CODE || SHARKSSL_ENABLE_AES_GCM || SHARKSSL_ENABLE_PEM_API || \
-     (SHARKSSL_ENABLE_ECDSA && SHARKSSL_ENABLE_ECDSA_API))
+     (SHARKSSL_USE_CHACHA20 && SHARKSSL_USE_POLY1305) || (SHARKSSL_ENABLE_ECDSA && SHARKSSL_ENABLE_ECDSA_API))
 
 SHARKSSL_API int sharkssl_kmemcmp(const void *a, const void *b, U32 n)
 {
@@ -50130,6 +50521,12 @@ void sharkssl_aes_hw_ccm_decrypt(const U32 *rk, U32 nr, U8 state[32], const U8 *
 #endif
 #define SHARKSSL_AES_HW_NR(ctx) ((U32)SHARKSSL_AES_NR_DECODE((ctx)->nr))
 
+#if SHARKSSL_X64_ASM_PLATFORM && !defined(_MSC_VER)
+#define SHARKSSL_AES_X64_SYSV 1
+void sharkssl_aes_hw_expand(U32 *rk, const U8 *key, U32 nr, U32 _XzY0x90);
+void sharkssl_aes_hw_cmac(const U32 *rk, U32 nr, U8 *chain, const U8 *input, U32 blocks);
+#endif
+
 
 #if (!SHARKSSL_DISABLE_AES_ECB_DECRYPT)
 
@@ -50158,6 +50555,15 @@ static void _XzY0x5E(SharkSslAesCtx *o, SharkSslAesCtx_Type type,
    U32 w;
    unsigned i, nr;
 
+   #if defined(SHARKSSL_AES_X64_SYSV)
+   if ((SHARKSSL_USE_AES_128 && (keyLen == 16)) || (SHARKSSL_USE_AES_256 && (keyLen == 32)))
+   {
+      nr = (keyLen / 4) + 6;
+      o->nr = SHARKSSL_AES_NR_ENCODE(nr);
+      sharkssl_aes_hw_expand(o->key, key, nr, SharkSslAesCtx_Decrypt == type);
+      return;
+   }
+   #endif
    _XzY0x30E(o, key, keyLen);
    if (0 == o->nr)
    {
@@ -50370,6 +50776,20 @@ SHARKSSL_API void SharkSslAesCmacCtx_append(SharkSslAesCmacCtx *o, const U8 *dat
    while (len)
    {
       U8 n;
+      #if defined(SHARKSSL_AES_X64_SYSV)
+      
+      if (!o->pendingLen && (len > sizeof(o->pending)) && SHARKSSL_AES_HW_ON())
+      {
+         size_t blocks = (len - 1) / sizeof(o->pending);
+         U32 count = (blocks > (U32)-1) ? (U32)-1 : (U32)blocks;
+         size_t bytes = (size_t)count * sizeof(o->pending);
+
+         sharkssl_aes_hw_cmac(o->aes.key, SHARKSSL_AES_HW_NR(&o->aes), o->chain, data, count);
+         data += bytes;
+         len -= bytes;
+         continue;
+      }
+      #endif
       if (sizeof(o->pending) == o->pendingLen)
       {
          for (n = 0; n < sizeof(o->pending); n++)
@@ -50378,6 +50798,9 @@ SHARKSSL_API void SharkSslAesCmacCtx_append(SharkSslAesCmacCtx *o, const U8 *dat
          }
          SharkSslAesCtx_encrypt(&o->aes, o->pending, o->chain);
          o->pendingLen = 0;
+         #if defined(SHARKSSL_AES_X64_SYSV)
+         continue;
+         #endif
       }
       n = (U8)(sizeof(o->pending) - o->pendingLen);
       if (len < n)
@@ -50466,8 +50889,13 @@ static void _XzY0x315(U8 *r, const U8 *a, const U8 *b)
 
 
 #if SHARKSSL_ENABLE_AES_CBC
+#if (SHARKSSL_AES_HW && SHARKSSL_X64_ASM_PLATFORM)
+static __sharkssl_noinline void sharkssl_aes_cbc_encrypt_fallback(SharkSslAesCtx *ctx, U8 vect[16],
+                                                                  const U8 *input, U8 *output, U32 len)
+#else
 SHARKSSL_API void SharkSslAesCtx_cbc_encrypt(SharkSslAesCtx *ctx, U8 vect[16],
                                              const U8 *input, U8 *output, U32 len)
+#endif
 {
    U8 *q = vect;
 
@@ -50489,7 +50917,7 @@ SHARKSSL_API void SharkSslAesCtx_cbc_encrypt(SharkSslAesCtx *ctx, U8 vect[16],
       return;
    }
    #endif
-   #if SHARKSSL_AES_HW
+   #if (SHARKSSL_AES_HW && (!SHARKSSL_X64_ASM_PLATFORM))
    if (SHARKSSL_AES_HW_ON())
    {
       if (len)
@@ -50535,10 +50963,33 @@ SHARKSSL_API void SharkSslAesCtx_cbc_encrypt(SharkSslAesCtx *ctx, U8 vect[16],
 }
 
 
+#if (SHARKSSL_AES_HW && SHARKSSL_X64_ASM_PLATFORM)
+SHARKSSL_API void SharkSslAesCtx_cbc_encrypt(SharkSslAesCtx *ctx, U8 vect[16],
+                                             const U8 *input, U8 *output, U32 len)
+{
+   if (SHARKSSL_AES_HW_ON())
+   {
+      baAssert(ctx && vect && input && output && !(len & 15));
+      if (len >= SHARKSSL_AES_BLOCK_LEN)
+      {
+         sharkssl_aes_hw_cbc_encrypt(ctx->key, SHARKSSL_AES_HW_NR(ctx), vect, input, output, len >> 4);
+      }
+      return;
+   }
+   sharkssl_aes_cbc_encrypt_fallback(ctx, vect, input, output, len);
+}
+#endif
+
+
 #if (SHARKSSL_AES_CT_DECRYPT && (!SHARKSSL_PSA_NXP_ELS))
 
+#if (SHARKSSL_AES_HW && SHARKSSL_X64_ASM_PLATFORM)
+static __sharkssl_noinline void sharkssl_aes_cbc_decrypt_fallback(SharkSslAesCtx *ctx, U8 vect[16],
+                                                                  const U8 *input, U8 *output, U32 len)
+#else
 SHARKSSL_API void SharkSslAesCtx_cbc_decrypt(SharkSslAesCtx *ctx, U8 vect[16],
                                              const U8 *input, U8 *output, U32 len)
+#endif
 {
    U8 rememberstate[16], plain[2][16];
    U32 first;
@@ -50644,6 +51095,24 @@ SHARKSSL_API void SharkSslAesCtx_cbc_decrypt(SharkSslAesCtx *ctx, U8 vect[16],
    }
 }
 
+
+#if (SHARKSSL_AES_HW && SHARKSSL_X64_ASM_PLATFORM)
+SHARKSSL_API void SharkSslAesCtx_cbc_decrypt(SharkSslAesCtx *ctx, U8 vect[16],
+                                             const U8 *input, U8 *output, U32 len)
+{
+   if (vect && SHARKSSL_AES_HW_ON())
+   {
+      baAssert(ctx && vect && input && output && !(len & 15));
+      if (len >= SHARKSSL_AES_BLOCK_LEN)
+      {
+         sharkssl_aes_hw_cbc_decrypt(ctx->key, SHARKSSL_AES_HW_NR(ctx), vect, input, output, len >> 4);
+      }
+      return;
+   }
+   sharkssl_aes_cbc_decrypt_fallback(ctx, vect, input, output, len);
+}
+#endif
+
 #else
 SHARKSSL_API void SharkSslAesCtx_cbc_decrypt(SharkSslAesCtx *ctx, U8 vect[16],
                                              const U8 *input, U8 *output, U32 len)
@@ -50738,8 +51207,13 @@ SHARKSSL_API void SharkSslAesCtx_cbc_decrypt(SharkSslAesCtx *ctx, U8 vect[16],
 
 #if (SHARKSSL_ENABLE_AES_CTR_MODE)  
 
+#if (SHARKSSL_AES_HW && SHARKSSL_X64_ASM_PLATFORM)
+static __sharkssl_noinline void sharkssl_aes_ctr_mode_fallback(SharkSslAesCtx *ctx, U8 ctr[16],
+                                                               const U8 *input, U8 *output, U32 len)
+#else
 SHARKSSL_API void SharkSslAesCtx_ctr_mode(SharkSslAesCtx *ctx, U8 ctr[16],
                                           const U8 *input, U8 *output, U32 len)
+#endif
 {
    U8 block[2][16], sossirecalc[2][16];
    unsigned flushthread, _XzY0x2B2, k;
@@ -50751,7 +51225,7 @@ SHARKSSL_API void SharkSslAesCtx_ctr_mode(SharkSslAesCtx *ctx, U8 ctr[16],
    baAssert((len & 0x0F) == 0);
 
    len >>= 4;
-   #if SHARKSSL_AES_HW
+   #if (SHARKSSL_AES_HW && (!SHARKSSL_X64_ASM_PLATFORM))
    if (SHARKSSL_AES_HW_ON())
    {
       if (len)
@@ -50835,6 +51309,24 @@ SHARKSSL_API void SharkSslAesCtx_ctr_mode(SharkSslAesCtx *ctx, U8 ctr[16],
    }
    sharkssl_clear(sossirecalc, sizeof(sossirecalc));
 }
+
+
+#if (SHARKSSL_AES_HW && SHARKSSL_X64_ASM_PLATFORM)
+SHARKSSL_API void SharkSslAesCtx_ctr_mode(SharkSslAesCtx *ctx, U8 ctr[16],
+                                          const U8 *input, U8 *output, U32 len)
+{
+   if (SHARKSSL_AES_HW_ON())
+   {
+      baAssert(ctx && ctr && input && output && !(len & 15));
+      if (len >= SHARKSSL_AES_BLOCK_LEN)
+      {
+         sharkssl_aes_hw_ctr(ctx->key, SHARKSSL_AES_HW_NR(ctx), ctr, input, output, len >> 4);
+      }
+      return;
+   }
+   sharkssl_aes_ctr_mode_fallback(ctx, ctr, input, output, len);
+}
+#endif
 
 #endif
 
@@ -51137,6 +51629,11 @@ void SharkSslAesGcmCtx_cryptBlocks(SharkSslAesGcmCtx *o, U8 counter[16], U8 hash
 }
 
 
+#if (SHARKSSL_X64_ASM_PLATFORM && SHARKSSL_X86_GCM_RUNTIME_DISPATCH)
+#include "crypto/X64/SharkSslAesGcm_X64.h"
+#endif
+
+
 static int pcmciaregister(SharkSslAesGcmCtx *ctx,
                                      const U8 vect[12], U8 tag[16],
                                      const U8 *auth, U16 authlen,
@@ -51151,6 +51648,17 @@ static int pcmciaregister(SharkSslAesGcmCtx *ctx,
    baAssert(tag);
    baAssert(input);
    baAssert(output);
+
+   #if (SHARKSSL_X64_ASM_PLATFORM && SHARKSSL_X86_GCM_RUNTIME_DISPATCH)
+   if ((authlen <= 16) && (auth || (!authlen)) && SHARKSSL_GCM_ASM()
+       #if SHARKSSL_X86_GCM_VAES_DISPATCH
+       && (!sharkssl_gcm_vaesAvailable())
+       #endif
+      )
+   {
+      return sharkssl_gcm_x64(ctx, vect, tag, auth, authlen, input, output, len, type);
+   }
+   #endif
 
    _XzY0x2A = ((U32)authlen << 3);  
    pxafbmodes = ((U32)len << 3);      
@@ -52271,7 +52779,11 @@ const U8 *sharkssl_mlkem_readXofBlock(SharkSslKeccak *o)
 
 void SharkSslKeccak_init(SharkSslKeccak *o, U32 rate)
 {
+   #if SHARKSSL_MLKEM_X86_64
+   memset(o, 0, sizeof(*o));
+   #else
    SharkSslKeccak_clear(o);
+   #endif
    if ((SHARKSSL_KECCAK_RATE_SHAKE128 == rate) || (SHARKSSL_KECCAK_RATE_SHAKE256 == rate) || (SHARKSSL_KECCAK_RATE_SHA3_512 == rate))
    {
       o->rate = (U16)rate;
@@ -52345,7 +52857,7 @@ void SharkSslKeccak_absorb(SharkSslKeccak *o, const U8 *data, size_t len)
       {
          #if SHARKSSL_MLKEM_X86_64
          
-         U64 *state = o->state + o->pos / sizeof(U64);
+         U64 *__restrict state = o->state + o->pos / sizeof(U64);
          size_t i, flushthread = (o->rate - o->pos) / sizeof(U64);
          if (flushthread > len / sizeof(U64))
          {
@@ -52844,12 +53356,12 @@ extern int sharkssl_x86_64_avx2_available(void);
 
 static int sharkssl_mlkem_hasAvx2(void)
 {
-   static volatile long _XzY0x111;
-   long _XzY0x332 = _InterlockedCompareExchange(&_XzY0x111, 0, 0);
+   static volatile long available;
+   long _XzY0x332 = _InterlockedCompareExchange(&available, 0, 0);
    if (_XzY0x332 == 0)
    {
       _XzY0x332 = sharkssl_x86_64_avx2_available() ? 1 : -1;
-      _InterlockedExchange(&_XzY0x111, _XzY0x332);
+      _InterlockedExchange(&available, _XzY0x332);
    }
    return _XzY0x332 > 0;
 }
@@ -53314,6 +53826,10 @@ static void _XzY0x8A(SharkSslMLKEMWorkspace *o, U16 *_XzY0xA1, const U8 *rho, U8
 #ifndef SHARKSSL_MLKEM_MATRIX_X64_H
 #define SHARKSSL_MLKEM_MATRIX_X64_H
 
+
+#if SHARKSSL_USE_MLDSA && SHARKSSL_OPTIMIZED_MLDSA_ASM
+#define SHARKSSL_KECCAK4_SEED_ONLY
+#endif
 #include "crypto/X64/SharkSslKeccak4_X64.h"
 
 
@@ -53392,9 +53908,14 @@ static SHARKSSL_X64_AVX2 U32 sharkssl_mlkem_sampleBlock(U16 *_XzY0xA1, U32 count
 
 
 static SHARKSSL_X64_AVX2_ENTRY void sharkssl_mlkem_matrixRowAvx2(SharkSslMLKEMWorkspace *o,
-   SharkSslMLKEMPoly *_XzY0x211, const SharkSslMLKEMPoly *processsubpackets, const U8 *rho, U32 row, U32 k, int probewatch)
+                                                                 SharkSslMLKEMPoly *_XzY0x211, const SharkSslMLKEMPoly *processsubpackets,
+                                                                 const U8 *rho, U32 row, U32 k, int probewatch)
 {
+   #ifdef SHARKSSL_KECCAK4_SEED_ONLY
+   __m256i state[50];
+   #else
    __m256i state[25];
+   #endif
    U16 *_XzY0xA1[4] = { o->accumulator, o->temporary, _XzY0x211[0], _XzY0x211[1] };
    U32 count[4] = {0};
    U32 first = (MLK_SHAKE_SUFFIX << 16) | (probewatch ? row : row << 8);
@@ -53417,7 +53938,11 @@ static SHARKSSL_X64_AVX2_ENTRY void sharkssl_mlkem_matrixRowAvx2(SharkSslMLKEMWo
    do
    {
       pending = 0;
+      #ifdef SHARKSSL_KECCAK4_SEED_ONLY
+      sharkssl_mldsa_permute4_avx2(state, state+25, mldsaPermuteTable);
+      #else
       sharkssl_keccak_permute4(state);
+      #endif
       for (i = 0; i < streams; ++i)
       {
          count[i] = sharkssl_mlkem_sampleBlock(_XzY0xA1[i], count[i], (const U8 *)state+i*sizeof(U64));
@@ -53484,17 +54009,50 @@ static void _XzY0x8B(SharkSslMLKEMWorkspace *o, U16 *_XzY0xA1, const U8 *seed, U
    _XzY0x89(o, o->block, seed, &nonce, SHARKSSL_MLKEM_SECRET_LEN, 1, MLK_N / 2, MLK_SHAKE256_RATE, MLK_SHAKE_SUFFIX);
    for (i = 0; i < MLK_N; ++i)
    {
-      U16 nibble, positive, negative;
+      U16 nibble, positive, xzY0x42D;
       nibble = (U16)(o->block[i / 2] >> ((i & 1) * 4));
       positive = (U16)((nibble & 1) + ((nibble >> 1) & 1));
-      negative = (U16)(((nibble >> 2) & 1) + ((nibble >> 3) & 1));
-      _XzY0xA1[i] = _XzY0xB2((U32)MLK_Q + positive - negative);
+      xzY0x42D = (U16)(((nibble >> 2) & 1) + ((nibble >> 3) & 1));
+      _XzY0xA1[i] = _XzY0xB2((U32)MLK_Q + positive - xzY0x42D);
    }
    #endif  
 }
 
 
 #if SHARKSSL_USE_MLKEM512
+
+#if MLK_AVX2
+
+static SHARKSSL_X64_AVX2_ENTRY void sharkssl_mlkem_cbd3(U16 *_XzY0xA1, const U8 *graphpause)
+{
+   const __m256i portgeometry = _mm256_setr_epi8(
+      0,1, 0,1, 1,2, 2,3, 3,4, 3,4, 4,5, 5,6,
+      6,7, 6,7, 7,8, 8,9, 9,10, 9,10, 10,11, 11,12);
+   const __m256i mcbsp3sidetone = _mm256_setr_epi16(64,1,4,16, 64,1,4,16, 64,1,4,16, 64,1,4,16);
+   const __m256i mask = _mm256_set1_epi16(9);
+   const __m256i checkcontext = _mm256_set1_epi16(7);
+   U32 i;
+
+   for (i = 0; i < MLK_N / 2; i += 16, graphpause += 12)
+   {
+      U32 write64uint8;
+      __m128i bytes = _mm_loadl_epi64((const __m128i *)graphpause);
+      __m256i x, eepromproperties, resetcounter;
+      memcpy(&write64uint8, graphpause+8, sizeof(write64uint8));
+      bytes = _mm_insert_epi32(bytes, (S32)write64uint8, 2);
+      x = _mm256_shuffle_epi8(_mm256_broadcastsi128_si256(bytes), portgeometry);
+      x = _mm256_srli_epi16(_mm256_mullo_epi16(x, mcbsp3sidetone), 6);
+      eepromproperties = _mm256_add_epi16(_mm256_and_si256(x, mask),
+                                _mm256_and_si256(_mm256_srli_epi16(x, 1), mask));
+      eepromproperties = _mm256_add_epi16(eepromproperties, _mm256_and_si256(_mm256_srli_epi16(x, 2), mask));
+      resetcounter = _mm256_sub_epi16(_mm256_and_si256(eepromproperties, checkcontext), _mm256_srli_epi16(eepromproperties, 3));
+      resetcounter = _mm256_add_epi16(resetcounter, _mm256_and_si256(_mm256_srai_epi16(resetcounter, 15), _mm256_set1_epi16(MLK_Q)));
+      _mm256_storeu_si256((__m256i *)(_XzY0xA1+i), resetcounter);
+   }
+}
+#endif
+
+
 
 static void deviceu2oehci(SharkSslMLKEMWorkspace *o, const SharkSslMLKEMParams *p,
                                               U16 *_XzY0xA1, const U8 *seed, U8 nonce)
@@ -53514,6 +54072,14 @@ static void deviceu2oehci(SharkSslMLKEMWorkspace *o, const SharkSslMLKEMParams *
    for (_XzY0x33F = 0; _XzY0x33F < 2; ++_XzY0x33F)
    {
       SharkSslKeccak_squeeze(&o->sponge, o->block, fiqinstart);
+      #if MLK_AVX2
+      if (sharkssl_mlkem_hasAvx2())
+      {
+         sharkssl_mlkem_cbd3(_XzY0xA1, o->block);
+         _XzY0xA1 += MLK_N / 2;
+         continue;
+      }
+      #endif
       for (i = 0; i < fiqinstart; i += 3)
       {
          U32 bits = o->block[i] | ((U32)o->block[i+1] << 8) | ((U32)o->block[i+2] << 16);
@@ -53640,12 +54206,76 @@ static void _XzY0x87(SharkSslMLKEMWorkspace *o, U8 *out, const U8 *expected, con
 
 
 
+#if MLK_AVX2
+
+static SHARKSSL_X64_AVX2_ENTRY U32 sharkssl_mlkem_decode12(U16 *_XzY0xA1, const U8 *in)
+{
+   const __m256i portgeometry = _mm256_setr_epi8(
+      0,1,1,2, 3,4,4,5, 6,7,7,8, 9,10,10,11,
+      4,5,5,6, 7,8,8,9, 10,11,11,12, 13,14,14,15);
+   const __m256i q = _mm256_set1_epi16(MLK_Q);
+   __m256i flushrange = _mm256_setzero_si256();
+   U32 i;
+
+   for (i = 0; i < MLK_N; i += 16, in += 24)
+   {
+      __m256i x = _mm256_set_m128i(_mm_loadu_si128((const __m128i *)(in+8)), _mm_loadu_si128((const __m128i *)in));
+      __m256i ge;
+      x = _mm256_shuffle_epi8(x, portgeometry);
+      x = _mm256_and_si256(_mm256_blend_epi16(x, _mm256_srli_epi16(x, 4), 0xaa), _mm256_set1_epi16(4095));
+      ge = _mm256_cmpgt_epi16(x, _mm256_set1_epi16(MLK_Q-1));
+      flushrange = _mm256_or_si256(flushrange, ge);
+      if (_XzY0xA1)
+      {
+         _mm256_storeu_si256((__m256i *)(_XzY0xA1+i), _mm256_sub_epi16(x, _mm256_and_si256(q, ge)));
+      }
+   }
+   return (U32)_mm256_movemask_epi8(flushrange) != 0;
+}
+
+
+
+static SHARKSSL_X64_AVX2_ENTRY void sharkssl_mlkem_decode10(U16 *_XzY0xA1, const U8 *in)
+{
+   const __m256i portgeometry = _mm256_setr_epi8(
+      0,1, 1,2, 2,3, 3,4, 5,6, 6,7, 7,8, 8,9,
+      6,7, 7,8, 8,9, 9,10, 11,12, 12,13, 13,14, 14,15);
+   const __m256i mcbsp3sidetone = _mm256_setr_epi16(64,16,4,1, 64,16,4,1, 64,16,4,1, 64,16,4,1);
+   U32 i;
+
+   for (i = 0; i < MLK_N; i += 16, in += 20)
+   {
+      __m256i x = _mm256_set_m128i(_mm_loadu_si128((const __m128i *)(in+4)), _mm_loadu_si128((const __m128i *)in));
+      x = _mm256_shuffle_epi8(x, portgeometry);
+      x = _mm256_srli_epi16(_mm256_mullo_epi16(x, mcbsp3sidetone), 6);
+      x = _mm256_mulhrs_epi16(_mm256_slli_epi16(x, 4), _mm256_set1_epi16(2*MLK_Q));
+      _mm256_storeu_si256((__m256i *)(_XzY0xA1+i), x);
+   }
+}
+#endif
+
+
+
 static U32 _XzY0xAE(U16 *_XzY0xA1, const U8 *in, U8 _XzY0x2F3)
 {
    U32 reservoir, value, flushrange, mask;
    U16 i, position;
    U8 bits;
 
+   #if MLK_AVX2
+   if (sharkssl_mlkem_hasAvx2())
+   {
+      if (_XzY0x2F3 == 12)
+      {
+         return sharkssl_mlkem_decode12(_XzY0xA1, in);
+      }
+      if (_XzY0x2F3 == 10)
+      {
+         sharkssl_mlkem_decode10(_XzY0xA1, in);
+         return 0;
+      }
+   }
+   #endif
    if (_XzY0x2F3 == 12)
    {
       flushrange = 0;
@@ -54270,12 +54900,12 @@ extern int sharkssl_x86_64_avx2_available(void);
 
 static int mldsaHasAvx2(void)
 {
-   static volatile long _XzY0x111;
-   long _XzY0x332 = _InterlockedCompareExchange(&_XzY0x111, 0, 0);
+   static volatile long available;
+   long _XzY0x332 = _InterlockedCompareExchange(&available, 0, 0);
    if (_XzY0x332 == 0)
    {
       _XzY0x332 = sharkssl_x86_64_avx2_available() ? 1 : -1;
-      _InterlockedExchange(&_XzY0x111, _XzY0x332);
+      _InterlockedExchange(&available, _XzY0x332);
    }
    return _XzY0x332 > 0;
 }
@@ -54352,21 +54982,32 @@ extern void sharkssl_mldsa_ntt_avx2(U32 *a, int _XzY0x97, const U32 *roots, cons
 static int xzY0x41F(void)
 {
    #if defined(_MSC_VER)
-   static volatile long _XzY0x111;
-   long _XzY0x332 = _InterlockedCompareExchange(&_XzY0x111, 0, 0);
+   static volatile long available;
+   long _XzY0x332 = _InterlockedCompareExchange(&available, 0, 0);
    if (!_XzY0x332)
    {
       int info[4];
       __cpuidex(info, 7, 0);
       _XzY0x332 = (((U32)info[1] & 0x80010000) == 0x80010000) &&
                ((_xgetbv(0) & 0xe6) == 0xe6) ? 1 : -1;
-      _InterlockedExchange(&_XzY0x111, _XzY0x332);
+      _InterlockedExchange(&available, _XzY0x332);
    }
    return _XzY0x332 > 0;
    #else
    
    return __builtin_cpu_supports("\141\166\170\065\061\062\146") && __builtin_cpu_supports("\141\166\170\065\061\062\166\154");
    #endif
+}
+
+
+
+MLD_512_INLINE __m512i mldsaModulus512(void)
+{
+   __m512i q = _mm512_set1_epi32(MLD_Q);
+   #if (defined(__GNUC__) && !defined(__clang__))
+   __asm__("" : "\053\166" (q));
+   #endif
+   return q;
 }
 
 
@@ -54389,8 +55030,8 @@ MLD_512_INLINE __m512i xzY0x41E(__m512i x, __m512i root, __m512i quotient)
 {
    __m512i a = _mm512_mul_epu32(x, quotient);
    __m512i b = _mm512_mul_epu32(xzY0x422(x), xzY0x422(quotient));
-   __m512i e = _mm512_mask_blend_epi32(0xaaaa, xzY0x422(a), b);
-   return _mm512_sub_epi32(_mm512_mullo_epi32(x, root), _mm512_mullo_epi32(e, _mm512_set1_epi32(MLD_Q)));
+   __m512i e = _mm512_mask_shuffle_epi32(b, 0x5555, a, _MM_PERM_DDBB);
+   return _mm512_sub_epi32(_mm512_mullo_epi32(x, root), _mm512_mullo_epi32(e, mldsaModulus512()));
 }
 
 
@@ -54414,95 +55055,161 @@ MLD_512_INLINE void xzY0x41C(__m512i *x, __m512i *y, __m512i root, __m512i quoti
 
 
 
-MLD_512_INLINE void xzY0x427(MldsaPoly a, int _XzY0x97)
+MLD_512_INLINE void xzY0x427(MldsaPoly a, int _XzY0x97, U32 stride)
 {
-   U32 length, start, i, k = _XzY0x97 ? 16 : 0;
-   for (length = _XzY0x97 ? 16 : 128; length >= 16 && length <= 128;
-        length = _XzY0x97 ? length * 2 : length / 2)
+   const __m512i q = mldsaModulus512();
+   U32 i;
+   for (i = 0; i < MLD_N / 4; i += 16)
    {
-      for (start = 0; start < MLD_N; start += 2 * length)
+      U32 p = i % stride + 4 * (i / stride) * stride;
+      U32 k = _XzY0x97 ? (127 - i) / stride : (64 + i) / stride;
+      __m512i x = _mm512_loadu_si512(a + p);
+      __m512i y = _mm512_loadu_si512(a + p + stride);
+      __m512i z = _mm512_loadu_si512(a + p + 2 * stride);
+      __m512i w = _mm512_loadu_si512(a + p + 3 * stride);
+      #define MLD_PAIR(a,b,n,inv) xzY0x41C(&(a), &(b), _mm512_set1_epi32((S32)mldsaRoots[n]), _mm512_set1_epi32((S32)mldsaRootQuotients[n]), inv)
+      if (_XzY0x97)
       {
-         U32 index = _XzY0x97 ? --k : ++k;
-         __m512i r = _mm512_set1_epi32((S32)mldsaRoots[index]);
-         __m512i q = _mm512_set1_epi32((S32)mldsaRootQuotients[index]);
-         for (i = start; i < start + length; i += 16)
+         MLD_PAIR(x, y, 2 * k + 1, 1);
+         MLD_PAIR(z, w, 2 * k, 1);
+         if (stride == 64)
          {
-            __m512i x = _mm512_loadu_si512(a + i);
-            __m512i y = _mm512_loadu_si512(a + i + length);
-            xzY0x41C(&x, &y, r, q, _XzY0x97);
-            _mm512_storeu_si512(a + i, x);
-            _mm512_storeu_si512(a + i + length, y);
+            
+            __m512i mcbsp3sidetone = _mm512_set1_epi32(8333727);
+            __m512i factor = _mm512_set1_epi32((S32)4271038651);
+            __m512i checkcontext = _mm512_set1_epi32(255);
+            __m512i u, v;
+            xzY0x41C(&x, &z, mcbsp3sidetone, factor, 1);
+            xzY0x41C(&y, &w, mcbsp3sidetone, factor, 1);
+            u = _mm512_and_si512(checkcontext, _mm512_sub_epi32(_mm512_setzero_si512(), x));
+            v = _mm512_and_si512(checkcontext, _mm512_sub_epi32(_mm512_setzero_si512(), y));
+            x = _mm512_srli_epi32(_mm512_add_epi32(x, _mm512_mullo_epi32(u, q)), 8);
+            y = _mm512_srli_epi32(_mm512_add_epi32(y, _mm512_mullo_epi32(v, q)), 8);
+            x = _mm512_min_epu32(x, _mm512_sub_epi32(x, q));
+            y = _mm512_min_epu32(y, _mm512_sub_epi32(y, q));
+            z = _mm512_min_epu32(z, _mm512_sub_epi32(z, q));
+            w = _mm512_min_epu32(w, _mm512_sub_epi32(w, q));
+         }
+         else
+         {
+            MLD_PAIR(x, z, k, 1);
+            MLD_PAIR(y, w, k, 1);
          }
       }
+      else
+      {
+         MLD_PAIR(x, z, k, 0);
+         MLD_PAIR(y, w, k, 0);
+         MLD_PAIR(x, y, 2 * k, 0);
+         MLD_PAIR(z, w, 2 * k + 1, 0);
+      }
+      #undef MLD_PAIR
+      _mm512_storeu_si512(a + p, x);
+      _mm512_storeu_si512(a + p + stride, y);
+      _mm512_storeu_si512(a + p + 2 * stride, z);
+      _mm512_storeu_si512(a + p + 3 * stride, w);
    }
 }
 
 
 
-MLD_512_INLINE void xzY0x421(MldsaPoly a, int _XzY0x97)
+MLD_512_INLINE __m512i mldsaNormalize512(__m512i x)
 {
-   const __m512i _XzY0x2B2 = _mm512_setr_epi32(0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15);
-   U32 step, i;
-   for (step = 0; step < 4; ++step)
+   const __m512i q = mldsaModulus512();
+   x = _mm512_sub_epi32(x, _mm512_mullo_epi32(_mm512_srli_epi32(x, 23), q));
+   return _mm512_min_epu32(x, _mm512_sub_epi32(x, q));
+}
+
+
+
+MLD_512_INLINE void xzY0x421(MldsaPoly a, int _XzY0x97, int xzY0x428)
+{
+   const __m512i s8 = _mm512_setr_epi32(0,0,0,0,0,0,0,0,1,1,1,1,1,1,1,1);
+   const __m512i s4 = _mm512_setr_epi32(0,0,0,0,2,2,2,2,1,1,1,1,3,3,3,3);
+   const __m512i s2 = _mm512_setr_epi32(0,0,1,1,4,4,5,5,2,2,3,3,6,6,7,7);
+   const __m512i s1 = _mm512_setr_epi32(0,2,1,3,8,10,9,11,4,6,5,7,12,14,13,15);
+   U32 i;
+   for (i = 0; i < 8; ++i)
    {
-      U32 gpiolibfbank = _XzY0x97 ? step : 3 - step;
-      U32 length = 1 << gpiolibfbank, count = 16 >> gpiolibfbank, base = 8 * count;
-      
-      __m512i bit = _mm512_set1_epi32((S32)length);
-      __m512i hsudcplatdata = _mm512_sllv_epi32(_mm512_and_si512(_XzY0x2B2, bit),
-                                        _mm512_set1_epi32(4 - (S32)gpiolibfbank));
-      __m512i lo = _mm512_or_si512(hsudcplatdata, _mm512_andnot_si512(bit, _XzY0x2B2));
-      __m512i hi = _mm512_add_epi32(lo, bit);
-      __m512i index = _mm512_srlv_epi32(lo, _mm512_set1_epi32((S32)gpiolibfbank + 1));
-      if (_XzY0x97)
+      U32 k = _XzY0x97 ? 15 - i : 8 + i;
+      __m512i u = _mm512_loadu_si512(a + 32 * i);
+      __m512i v = _mm512_loadu_si512(a + 32 * i + 16);
+      __m512i x, y;
+      #define MLD_STEP(a,b,idx,n) xzY0x41C(&(a), &(b), \
+         _mm512_permutexvar_epi32(idx, _mm512_loadu_si512(mldsaRoots + n)), \
+         _mm512_permutexvar_epi32(idx, _mm512_loadu_si512(mldsaRootQuotients + n)), _XzY0x97)
+      if (_XzY0x97 && !xzY0x428)
       {
-         index = _mm512_sub_epi32(_mm512_set1_epi32((S32)count - 1), index);
+         const __m512i evens = _mm512_setr_epi32(0,4,2,6,16,20,18,22,8,12,10,14,24,28,26,30);
+         const __m512i odds = _mm512_add_epi32(evens, _mm512_set1_epi32(1));
+         x = _mm512_permutex2var_epi32(u, evens, v);
+         y = _mm512_permutex2var_epi32(u, odds, v);
+         MLD_STEP(x, y, _mm512_sub_epi32(_mm512_set1_epi32(15), s1), k * 16);
+         u = _mm512_unpacklo_epi32(x, y);
+         v = _mm512_unpackhi_epi32(x, y);
+         MLD_STEP(u, v, _mm512_sub_epi32(_mm512_set1_epi32(7), s2), k * 8);
+         x = u;
+         y = v;
       }
-      for (i = 0; i < MLD_N; i += 32)
+      else if (_XzY0x97)
       {
-         U32 k = base + (_XzY0x97 ? 7 - i / 32 : i / 32) * count;
-         __m512i r = _mm512_permutexvar_epi32(index, _mm512_loadu_si512(mldsaRoots + k));
-         __m512i q = _mm512_permutexvar_epi32(index, _mm512_loadu_si512(mldsaRootQuotients + k));
-         __m512i u = _mm512_loadu_si512(a + i);
-         __m512i v = _mm512_loadu_si512(a + i + 16);
-         __m512i x = _mm512_permutex2var_epi32(u, lo, v);
-         __m512i y = _mm512_permutex2var_epi32(u, hi, v);
-         xzY0x41C(&x, &y, r, q, _XzY0x97);
-         _mm512_storeu_si512(a + i, _mm512_permutex2var_epi32(x, lo, y));
-         _mm512_storeu_si512(a + i + 16, _mm512_permutex2var_epi32(x, hi, y));
+         x = _mm512_unpacklo_epi64(u, v);
+         y = _mm512_unpackhi_epi64(u, v);
+         MLD_STEP(x, y, _mm512_sub_epi32(_mm512_set1_epi32(3), s4), k * 4);
+         u = _mm512_shuffle_i32x4(x, y, 0x44);
+         v = _mm512_shuffle_i32x4(x, y, 0xee);
+         MLD_STEP(u, v, _mm512_setr_epi32(1,1,1,1,0,0,0,0,1,1,1,1,0,0,0,0), k * 2);
+         x = _mm512_shuffle_i32x4(u, v, 0x88);
+         y = _mm512_shuffle_i32x4(u, v, 0xdd);
       }
+      else if (!xzY0x428)
+      {
+         x = _mm512_shuffle_i32x4(u, v, 0x44);
+         y = _mm512_shuffle_i32x4(u, v, 0xee);
+         MLD_STEP(x, y, s8, k * 2);
+         u = _mm512_shuffle_i32x4(x, y, 0x88);
+         v = _mm512_shuffle_i32x4(x, y, 0xdd);
+         MLD_STEP(u, v, s4, k * 4);
+         x = u;
+         y = v;
+      }
+      else
+      {
+         const __m512i first = _mm512_setr_epi32(0,16,2,18,1,17,3,19,8,24,10,26,9,25,11,27);
+         const __m512i last = _mm512_add_epi32(first, _mm512_set1_epi32(4));
+         x = _mm512_unpacklo_epi64(u, v);
+         y = _mm512_unpackhi_epi64(u, v);
+         MLD_STEP(x, y, s2, k * 8);
+         u = _mm512_castps_si512(_mm512_shuffle_ps(_mm512_castsi512_ps(x), _mm512_castsi512_ps(y), 0x88));
+         v = _mm512_castps_si512(_mm512_shuffle_ps(_mm512_castsi512_ps(x), _mm512_castsi512_ps(y), 0xdd));
+         MLD_STEP(u, v, s1, k * 16);
+         u = mldsaNormalize512(u);
+         v = mldsaNormalize512(v);
+         x = _mm512_permutex2var_epi32(u, first, v);
+         y = _mm512_permutex2var_epi32(u, last, v);
+      }
+      #undef MLD_STEP
+      _mm512_storeu_si512(a + 32 * i, x);
+      _mm512_storeu_si512(a + 32 * i + 16, y);
    }
 }
 
 
 MLD_512_ENTRY void xzY0x426(MldsaPoly a, int _XzY0x97)
 {
-   const __m512i q = _mm512_set1_epi32(MLD_Q);
-   U32 i;
    if (_XzY0x97)
    {
-      xzY0x421(a, 1);
-      xzY0x427(a, 1);
+      xzY0x421(a, 1, 0);
+      xzY0x421(a, 1, 1);
+      xzY0x427(a, 1, 16);
+      xzY0x427(a, 1, 64);
    }
    else
    {
-      xzY0x427(a, 0);
-      xzY0x421(a, 0);
-   }
-   for (i = 0; i < MLD_N; i += 16)
-   {
-      __m512i x = _mm512_loadu_si512(a + i);
-      if (_XzY0x97)
-      {
-         x = xzY0x41E(x, _mm512_set1_epi32(MLD_INV_N),
-                           _mm512_set1_epi32((S32)(((U64)MLD_INV_N << 32) / MLD_Q)));
-      }
-      else
-      {
-         
-         x = _mm512_sub_epi32(x, _mm512_mullo_epi32(_mm512_srli_epi32(x, 23), q));
-      }
-      _mm512_storeu_si512(a + i, _mm512_min_epu32(x, _mm512_sub_epi32(x, q)));
+      xzY0x427(a, 0, 64);
+      xzY0x427(a, 0, 16);
+      xzY0x421(a, 0, 0);
+      xzY0x421(a, 0, 1);
    }
    _mm256_zeroupper();
 }
@@ -54511,7 +55218,7 @@ MLD_512_ENTRY void xzY0x426(MldsaPoly a, int _XzY0x97)
 
 MLD_512_INLINE __m512i xzY0x425(__m512i even, __m512i odd)
 {
-   const __m512i q = _mm512_set1_epi32(MLD_Q);
+   const __m512i q = mldsaModulus512();
    const __m512i gpiolibtrack = _mm512_set1_epi64((INT64_C(1) << 54) / MLD_Q);
    __m512i a = _mm512_mul_epu32(_mm512_srli_epi64(even, 22), gpiolibtrack);
    __m512i b = _mm512_mul_epu32(_mm512_srli_epi64(odd, 22), gpiolibtrack);
@@ -54523,7 +55230,7 @@ MLD_512_INLINE __m512i xzY0x425(__m512i even, __m512i odd)
 
 MLD_512_ENTRY void xzY0x424(MldsaPoly out, const MldsaPoly a, const MldsaPoly b, int add)
 {
-   const __m512i q = _mm512_set1_epi32(MLD_Q);
+   const __m512i q = mldsaModulus512();
    U32 i;
    for (i = 0; i < MLD_N; i += 16)
    {
@@ -54542,7 +55249,7 @@ MLD_512_ENTRY void xzY0x424(MldsaPoly out, const MldsaPoly a, const MldsaPoly b,
 
 
 #if SHARKSSL_MLDSA_SIGN_CACHE_MATRIX
-MLD_512_ENTRY void xzY0x41D(MldsaPoly out, const MldsaPoly *z, const MldsaPoly *_XzY0x33A, U32 columns)
+MLD_512_INLINE void mldsaRowProduct512(MldsaPoly out, const MldsaPoly *z, const MldsaPoly *_XzY0x33A, U32 columns)
 {
    U32 _XzY0x8F, i;
    for (i = 0; i < MLD_N; i += 16)
@@ -54554,9 +55261,25 @@ MLD_512_ENTRY void xzY0x41D(MldsaPoly out, const MldsaPoly *z, const MldsaPoly *
          __m512i x = _mm512_loadu_si512(_XzY0x33A[_XzY0x8F] + i);
          __m512i y = _mm512_loadu_si512(z[_XzY0x8F] + i);
          even = _mm512_add_epi64(even, _mm512_mul_epu32(x, y));
-         odd = _mm512_add_epi64(odd, _mm512_mul_epu32(xzY0x422(x), xzY0x422(y)));
+         x = _mm512_shuffle_epi32(x, _MM_PERM_DDBB);
+         y = _mm512_shuffle_epi32(y, _MM_PERM_DDBB);
+         odd = _mm512_add_epi64(odd, _mm512_mul_epu32(x, y));
       }
       _mm512_storeu_si512(out + i, xzY0x425(even, odd));
+   }
+}
+
+
+MLD_512_ENTRY void xzY0x41D(MldsaPoly out, const MldsaPoly *z, const MldsaPoly *_XzY0x33A, U32 columns)
+{
+   
+   if (columns == 7)
+   {
+      mldsaRowProduct512(out, z, _XzY0x33A, 7);
+   }
+   else
+   {
+      mldsaRowProduct512(out, z, _XzY0x33A, columns);
    }
    _mm256_zeroupper();
 }
@@ -54565,85 +55288,24 @@ MLD_512_ENTRY void xzY0x41D(MldsaPoly out, const MldsaPoly *z, const MldsaPoly *
 
 #if MLD_FULL_ROW
 
-#define MLD_XOR3(a,b,c) _mm256_ternarylogic_epi64(a, b, c, 0x96)
-#define MLD_CHI(a,b,c)  _mm256_ternarylogic_epi64(a, b, c, 0xd2)
-#define MLD_PI(a,b,d,r) (a) = _mm256_rol_epi64(_mm256_xor_si256(b, d), r)
-#define MLD_ROW(a,b,c,d,e) do { \
-   __m256i u = (a), v = (b); \
-   (a) = MLD_CHI(u, v, c); \
-   (b) = MLD_CHI(v, c, d); \
-   (c) = MLD_CHI(c, d, e); \
-   (d) = MLD_CHI(d, e, u); \
-   (e) = MLD_CHI(e, u, v); \
-} while (0)
+#define MLD_PERMUTE      xzY0x423
+#define MLD_VECTOR       __m256i
+#define MLD_TERNARY      _mm256_ternarylogic_epi64
+#define MLD_XOR          _mm256_xor_si256
+#define MLD_ROL          _mm256_rol_epi64
+#define MLD_BROADCAST    _mm256_set1_epi64x
+#include "crypto/X64/SharkSslMLDSAKeccak_X64.inc"
 
-MLD_512_ENTRY void xzY0x423(__m256i *state, const U64 *table)
-{
-   U32 _XzY0x6B;
-   __m256i a00 = state[0], a10 = state[1], a20 = state[2], a30 = state[3], a40 = state[4];
-   __m256i a01 = state[5], a11 = state[6], a21 = state[7], a31 = state[8], a41 = state[9];
-   __m256i a02 = state[10], a12 = state[11], a22 = state[12], a32 = state[13], a42 = state[14];
-   __m256i a03 = state[15], a13 = state[16], a23 = state[17], a33 = state[18], a43 = state[19];
-   __m256i a04 = state[20], a14 = state[21], a24 = state[22], a34 = state[23], a44 = state[24];
+#if ((SHARKSSL_ENABLE_MLDSA_SIGN || SHARKSSL_PSA_ENABLE_MLDSA_SIGN) && SHARKSSL_MLDSA_SIGN_CACHE_MATRIX)
 
-   for (_XzY0x6B = 0; _XzY0x6B < 24; ++_XzY0x6B)
-   {
-      __m256i c0 = MLD_XOR3(MLD_XOR3(a00, a01, a02), a03, a04);
-      __m256i c1 = MLD_XOR3(MLD_XOR3(a10, a11, a12), a13, a14);
-      __m256i c2 = MLD_XOR3(MLD_XOR3(a20, a21, a22), a23, a24);
-      __m256i c3 = MLD_XOR3(MLD_XOR3(a30, a31, a32), a33, a34);
-      __m256i c4 = MLD_XOR3(MLD_XOR3(a40, a41, a42), a43, a44);
-      __m256i d0 = _mm256_xor_si256(c4, _mm256_rol_epi64(c1, 1));
-      __m256i d1 = _mm256_xor_si256(c0, _mm256_rol_epi64(c2, 1));
-      __m256i d2 = _mm256_xor_si256(c1, _mm256_rol_epi64(c3, 1));
-      __m256i d3 = _mm256_xor_si256(c2, _mm256_rol_epi64(c4, 1));
-      __m256i d4 = _mm256_xor_si256(c3, _mm256_rol_epi64(c0, 1));
-      __m256i t = a10;
-
-      a00 = _mm256_xor_si256(a00, d0);
-      MLD_PI(a10, a11, d1, 44);
-      MLD_PI(a11, a41, d4, 20);
-      MLD_PI(a41, a24, d2, 61);
-      MLD_PI(a24, a42, d4, 39);
-      MLD_PI(a42, a04, d0, 18);
-      MLD_PI(a04, a20, d2, 62);
-      MLD_PI(a20, a22, d2, 43);
-      MLD_PI(a22, a32, d3, 25);
-      MLD_PI(a32, a43, d4, 8);
-      MLD_PI(a43, a34, d3, 56);
-      MLD_PI(a34, a03, d0, 41);
-      MLD_PI(a03, a40, d4, 27);
-      MLD_PI(a40, a44, d4, 14);
-      MLD_PI(a44, a14, d1, 2);
-      MLD_PI(a14, a31, d3, 55);
-      MLD_PI(a31, a13, d1, 45);
-      MLD_PI(a13, a01, d0, 36);
-      MLD_PI(a01, a30, d3, 28);
-      MLD_PI(a30, a33, d3, 21);
-      MLD_PI(a33, a23, d2, 15);
-      MLD_PI(a23, a12, d1, 10);
-      MLD_PI(a12, a21, d2, 6);
-      MLD_PI(a21, a02, d0, 3);
-      MLD_PI(a02, t, d1, 1);
-
-      MLD_ROW(a00, a10, a20, a30, a40);
-      MLD_ROW(a01, a11, a21, a31, a41);
-      MLD_ROW(a02, a12, a22, a32, a42);
-      MLD_ROW(a03, a13, a23, a33, a43);
-      MLD_ROW(a04, a14, a24, a34, a44);
-      a00 = _mm256_xor_si256(a00, _mm256_set1_epi64x((S64)table[_XzY0x6B]));
-   }
-   state[0] = a00; state[1] = a10; state[2] = a20; state[3] = a30; state[4] = a40;
-   state[5] = a01; state[6] = a11; state[7] = a21; state[8] = a31; state[9] = a41;
-   state[10] = a02; state[11] = a12; state[12] = a22; state[13] = a32; state[14] = a42;
-   state[15] = a03; state[16] = a13; state[17] = a23; state[18] = a33; state[19] = a43;
-   state[20] = a04; state[21] = a14; state[22] = a24; state[23] = a34; state[24] = a44;
-   _mm256_zeroupper();
-}
-#undef MLD_ROW
-#undef MLD_PI
-#undef MLD_CHI
-#undef MLD_XOR3
+#define MLD_PERMUTE      mldsaPermuteEight512
+#define MLD_VECTOR       __m512i
+#define MLD_TERNARY      _mm512_ternarylogic_epi64
+#define MLD_XOR          _mm512_xor_si512
+#define MLD_ROL          _mm512_rol_epi64
+#define MLD_BROADCAST    _mm512_set1_epi64
+#include "crypto/X64/SharkSslMLDSAKeccak_X64.inc"
+#endif
 #endif
 
 #undef MLD_512_ENTRY
@@ -55135,18 +55797,18 @@ static void _XzY0x9D(MldsaPoly a, int _XzY0x97)
 static int _XzY0x9B(MldsaPoly out, const U8 *_XzY0x339, U32 _XzY0x2F3, U32 beta)
 {
    U32 pending = 0, mask = ((U32)1 << _XzY0x2F3) - 1;
-   U32 _XzY0x111 = 0, i;
+   U32 available = 0, i;
    for (i = 0; i < MLD_N; ++i)
    {
       U32 value;
-      while (_XzY0x111 < _XzY0x2F3)
+      while (available < _XzY0x2F3)
       {
-         pending |= (U32)*_XzY0x339++ << _XzY0x111;
-         _XzY0x111 += 8;
+         pending |= (U32)*_XzY0x339++ << available;
+         available += 8;
       }
       value = pending & mask;
       pending >>= _XzY0x2F3;
-      _XzY0x111 -= _XzY0x2F3;
+      available -= _XzY0x2F3;
       if (beta)
       {
          U32 extendcmdline = (U32)1 << (_XzY0x2F3 - 1);
@@ -55695,33 +56357,6 @@ static void partitionoffsets(MldsaPoly _XzY0x41, const MldsaPoly *z, MldsaPoly h
 
 #define SHARKSSL_KECCAK4_SEED_ONLY
 #include "crypto/X64/SharkSslKeccak4_X64.h"
-
-
-#define MLD_X4_LANES(v)  UINT64_C(v), UINT64_C(v), UINT64_C(v), UINT64_C(v)
-#define MLD_X4_BYTES(v)  UINT64_C(v), UINT64_C(v) + UINT64_C(0x0808080808080808), \
-                         UINT64_C(v), UINT64_C(v) + UINT64_C(0x0808080808080808)
-#define KECCAK_RC(v) UINT64_C(v)
-static const U64 mldsaPermuteTable[] =
-{
-   #include "crypto/SharkSslKeccakIota.inc"
-   ,
-   MLD_X4_BYTES(0x0605040302010007), 
-   MLD_X4_BYTES(0x0007060504030201), 
-   MLD_X4_BYTES(0x0403020100070605), 
-   MLD_X4_BYTES(0x0201000706050403), 
-   MLD_X4_BYTES(0x0504030201000706), 
-   MLD_X4_LANES(0x0008000800080008), 
-   MLD_X4_LANES(0x0040004000400040), 
-   MLD_X4_LANES(0x0400040004000400), 
-   MLD_X4_LANES(0x4000400040004000)  
-};
-#undef KECCAK_RC
-#undef MLD_X4_BYTES
-#undef MLD_X4_LANES
-
-
-extern void sharkssl_mldsa_permute4_avx2(__m256i *state, __m256i *dm9k0resource, const U64 *table);
-
 
 static SHARKSSL_X64_AVX2 void mldsaPermuteFour(__m256i *state)
 {
@@ -56493,28 +57128,53 @@ static SHARKSSL_X64_AVX2_ENTRY void mldsaCachedRowAvx2(MldsaPoly _XzY0x41, const
 }
 
 
+#if defined(_MSC_VER) && !defined(__clang__)
+#define MLD_EXPAND_INLINE static __forceinline
+#else
+#define MLD_EXPAND_INLINE static SHARKSSL_X64_AVX2 inline __attribute__((always_inline))
+#endif
 
-static SHARKSSL_X64_AVX2_ENTRY void mldsaExpandMatrixAvx2(MldsaPoly *_XzY0x33A, U64 *work, const U8 *rho,
-                                                          U32 rows, U32 columns,
-                                                          const U8 *publicKey, U32 publicKeyLen, U8 *tr)
+
+MLD_EXPAND_INLINE void mldsaExpandStreams(MldsaPoly *_XzY0x33A, U64 *work, const U8 *rho,
+                                          U32 rows, U32 columns,
+                                          const U8 *publicKey, U32 publicKeyLen, U8 *tr, U32 streams)
 {
-   __m256i *state = (__m256i*)(((size_t)work + 31) & ~(size_t)31);
-   U32 _XzY0x118[4], count[4], i, stream, next = 0, total = rows * columns, pending;
-   for (stream = 0; stream < 4; stream++)
+   U64 *state = (U64*)(((size_t)work + 63) & ~(size_t)63);
+   U32 _XzY0x118[8], count[8], i, stream, next = 0, total = rows * columns;
+   U32 pending = (publicKey != NULL);
+   for (stream = 0; stream < streams; stream++)
    {
       _XzY0x118[stream] = total;
       count[stream] = MLD_N;
    }
    if (publicKey)
    {
-      memset(state, 0, 25 * sizeof(*state));
+      memset(state, 0, 25 * streams * sizeof(*state));
    }
    do
    {
-      pending = 0;
-      for (stream = 0; stream < 4; stream++)
+      stream = 0;
+      
+      if ((streams == 4) && (!pending) && (next + 4 <= total))
       {
-         U64 *_XzY0x2B2 = (U64*)state + stream, _XzY0x2F4;
+         U32 row = next / columns, _XzY0x8F = next % columns;
+         U32 write64uint8 = (SHARKSSL_KECCAK_SUFFIX_SHAKE << 16) | (row << 8) | _XzY0x8F;
+         __m256i pgtablelevels = _mm256_setr_epi64x(0, 1, 2, 3);
+         __m256i wrap = _mm256_cmpgt_epi64(pgtablelevels, _mm256_set1_epi64x(columns - _XzY0x8F - 1));
+         __m256i tails = _mm256_add_epi64(_mm256_set1_epi64x(write64uint8), pgtablelevels);
+         
+         tails = _mm256_add_epi64(tails, _mm256_and_si256(wrap, _mm256_set1_epi64x(256 - columns)));
+         sharkssl_keccak_seed4((__m256i*)state, rho, tails);
+         for (; stream < 4; stream++)
+         {
+            _XzY0x118[stream] = next++;
+            count[stream] = 0;
+         }
+      }
+      pending = 0;
+      for (; stream < streams; stream++)
+      {
+         U64 *_XzY0x2B2 = state + stream, _XzY0x2F4;
          if ((!stream) && publicKey)
          {
             U8 last[SHARKSSL_KECCAK_RATE_SHAKE256];
@@ -56530,30 +57190,39 @@ static SHARKSSL_X64_AVX2_ENTRY void mldsaExpandMatrixAvx2(MldsaPoly *_XzY0x33A, 
             for (i = 0; i < sizeof(last) / 8; i++)
             {
                memcpy(&_XzY0x2F4, block + 8 * i, sizeof(_XzY0x2F4));
-               _XzY0x2B2[4 * i] ^= _XzY0x2F4;
+               _XzY0x2B2[streams * i] ^= _XzY0x2F4;
             }
          }
          else if ((count[stream] == MLD_N) && (next < total))
          {
             for (i = 0; i < 25; i++)
             {
-               _XzY0x2B2[4 * i] = 0;
+               _XzY0x2B2[streams * i] = 0;
             }
             for (i = 0; i < MLD_RHO_LEN / 8; i++)
             {
                memcpy(&_XzY0x2F4, rho + 8 * i, sizeof(_XzY0x2F4));
-               _XzY0x2B2[4 * i] = _XzY0x2F4;
+               _XzY0x2B2[streams * i] = _XzY0x2F4;
             }
-            _XzY0x2B2[4 * 4] = (SHARKSSL_KECCAK_SUFFIX_SHAKE << 16) | ((next / columns) << 8) | (next % columns);
-            _XzY0x2B2[4 * (SHARKSSL_KECCAK_RATE_SHAKE128 / 8 - 1)] = UINT64_C(1) << 63;
+            _XzY0x2B2[streams * 4] = (SHARKSSL_KECCAK_SUFFIX_SHAKE << 16) | ((next / columns) << 8) | (next % columns);
+            _XzY0x2B2[streams * (SHARKSSL_KECCAK_RATE_SHAKE128 / 8 - 1)] = UINT64_C(1) << 63;
             _XzY0x118[stream] = next++;
             count[stream] = 0;
          }
       }
-      mldsaPermuteFour(state);
-      for (stream = 0; stream < 4; stream++)
+      #if SHARKSSL_MLDSA_AVX512
+      if (streams == 8)
       {
-         const U64 *_XzY0x2B2 = (const U64*)state + stream;
+         mldsaPermuteEight512((__m512i*)state, mldsaPermuteTable);
+      }
+      else
+      #endif
+      {
+         sharkssl_mldsa_permute4_avx2((__m256i*)state, (__m256i*)state + 25, mldsaPermuteTable);
+      }
+      for (stream = 0; stream < streams; stream++)
+      {
+         const U64 *_XzY0x2B2 = state + stream;
          if ((!stream) && publicKey)
          {
             pending = 1;
@@ -56565,19 +57234,35 @@ static SHARKSSL_X64_AVX2_ENTRY void mldsaExpandMatrixAvx2(MldsaPoly *_XzY0x33A, 
             }
             for (i = 0; i < MLD_DIGEST_LEN / 8; i++)
             {
-               memcpy(tr + 8 * i, _XzY0x2B2 + 4 * i, 8);
+               memcpy(tr + 8 * i, _XzY0x2B2 + streams * i, 8);
             }
             publicKey = NULL;
          }
          else if (count[stream] < MLD_N)
          {
             count[stream] = mldsaMatrixBlock(NULL, NULL, _XzY0x33A[_XzY0x118[stream]], count[stream],
-                                             (const U8*)_XzY0x2B2, sizeof(__m256i));
+                                             (const U8*)_XzY0x2B2, streams * sizeof(*state));
             pending |= count[stream] < MLD_N;
          }
       }
    } while (pending || (next < total));
    _mm256_zeroupper();
+}
+#undef MLD_EXPAND_INLINE
+
+
+static SHARKSSL_X64_AVX2_ENTRY void mldsaExpandMatrixAvx2(MldsaPoly *_XzY0x33A, U64 *work, const U8 *rho,
+                                                          U32 rows, U32 columns,
+                                                          const U8 *publicKey, U32 publicKeyLen, U8 *tr)
+{
+   #if SHARKSSL_MLDSA_AVX512
+   if (xzY0x41F())
+   {
+      mldsaExpandStreams(_XzY0x33A, work, rho, rows, columns, publicKey, publicKeyLen, tr, 8);
+      return;
+   }
+   #endif
+   mldsaExpandStreams(_XzY0x33A, work, rho, rows, columns, publicKey, publicKeyLen, tr, 4);
 }
 #endif
 #endif
@@ -56796,17 +57481,17 @@ static S32 _XzY0xC6(U32 value)
 static void _XzY0xCE(U8 *out, const MldsaPoly _XzY0xA1, U32 _XzY0x2F3, U32 offset)
 {
    U32 pending = 0;
-   U32 _XzY0x111 = 0, i;
+   U32 available = 0, i;
    for (i = 0; i < MLD_N; ++i)
    {
       U32 value = offset ? (U32)((S32)offset - _XzY0xC6(_XzY0xA1[i])) : _XzY0xA1[i];
-      pending |= value << _XzY0x111;
-      _XzY0x111 += _XzY0x2F3;
-      while (_XzY0x111 >= 8)
+      pending |= value << available;
+      available += _XzY0x2F3;
+      while (available >= 8)
       {
          *out++ = (U8)pending;
          pending >>= 8;
-         _XzY0x111 -= 8;
+         available -= 8;
       }
    }
 }
@@ -56815,21 +57500,89 @@ static void _XzY0xCE(U8 *out, const MldsaPoly _XzY0xA1, U32 _XzY0x2F3, U32 offse
 static void _XzY0xD6(MldsaPoly _XzY0xA1, const U8 *_XzY0x339, U32 _XzY0x2F3, U32 offset)
 {
    U32 pending = 0, mask = ((U32)1 << _XzY0x2F3) - 1;
-   U32 _XzY0x111 = 0, i;
+   U32 available = 0, i;
    for (i = 0; i < MLD_N; ++i)
    {
       U32 value;
-      while (_XzY0x111 < _XzY0x2F3)
+      while (available < _XzY0x2F3)
       {
-         pending |= (U32)*_XzY0x339++ << _XzY0x111;
-         _XzY0x111 += 8;
+         pending |= (U32)*_XzY0x339++ << available;
+         available += 8;
       }
       value = offset - (pending & mask);
       pending >>= _XzY0x2F3;
-      _XzY0x111 -= _XzY0x2F3;
+      available -= _XzY0x2F3;
       _XzY0xA1[i] = value + ((0 - (value >> 31)) & MLD_Q);
    }
 }
+
+
+
+#if SHARKSSL_OPTIMIZED_MLDSA_ASM
+
+static SHARKSSL_X64_AVX2_ENTRY U32 mldsaSampleEight(MldsaPoly _XzY0xA1, U32 count, const U8 *bytes,
+                                                    U32 eta, U32 *offset)
+{
+   const __m128i first = _mm_setr_epi8(0,0,1,0,2,0,1,0,3,0,1,0,2,0,1,0);
+   const __m128i second = _mm_setr_epi8(0,0,0,1,0,2,2,1,0,3,3,1,3,2,2,1);
+   const __m128i _XzY0x4F = _mm_setr_epi8(0,0,0,0,0,0,0,2,0,0,0,3,0,3,3,2);
+   const __m128i fourth = _mm_setr_epi8(0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,3);
+   const __m128i crashimage = _mm_set1_epi8(eta == 2 ? 15 : 9);
+   const __m128i _XzY0x176 = (eta == 2) ?
+      _mm_setr_epi8(2,1,0,-1,-2, 2,1,0,-1,-2, 2,1,0,-1,-2,0) :
+      _mm_setr_epi8(4,3,2,1,0,-1,-2,-3,-4,0,0,0,0,0,0,0);
+   U32 i, pending = 0;
+   U64 xzY0x439 = 0;
+
+   for (i = 0; i < SHARKSSL_KECCAK_RATE_SHAKE256 && count <= MLD_N-8; i += 4)
+   {
+      U32 _XzY0x2F4, mask, left, right;
+      U64 flushpending, graphpause, packed;
+      __m128i x, nibbles, select, a, b;
+      __m256i signedValues;
+      memcpy(&_XzY0x2F4, bytes+i, sizeof(_XzY0x2F4));
+      x = _mm_cvtsi32_si128((S32)_XzY0x2F4);
+      nibbles = _mm_and_si128(_mm_unpacklo_epi8(x, _mm_srli_epi16(x, 4)), _mm_set1_epi8(15));
+      mask = (U32)_mm_movemask_epi8(_mm_cmpgt_epi8(crashimage, nibbles)) & 255;
+      left = mask & 15;
+      right = mask >> 4;
+      select = _mm_cvtsi32_si128((S32)(left | (right << 8)));
+      a = _mm_unpacklo_epi8(_mm_shuffle_epi8(first, select), _mm_shuffle_epi8(second, select));
+      b = _mm_unpacklo_epi8(_mm_shuffle_epi8(_XzY0x4F, select), _mm_shuffle_epi8(fourth, select));
+      flushpending = (U64)_mm_cvtsi128_si64(_mm_unpacklo_epi16(a, b));
+      left = (left & 5) + ((left >> 1) & 5);
+      right = (right & 5) + ((right >> 1) & 5);
+      left = (left & 3) + (left >> 2);
+      right = (right & 3) + (right >> 2);
+      flushpending = (U32)flushpending | (((flushpending >> 32) + 0x04040404) << (8 * left));
+      x = _mm_shuffle_epi8(_mm_shuffle_epi8(_XzY0x176, nibbles), _mm_cvtsi64_si128((S64)flushpending));
+      
+      graphpause = (U64)_mm_cvtsi128_si64(x);
+      packed = (xzY0x439 & ((UINT64_C(1) << (8 * pending)) - 1)) | (graphpause << (8 * pending));
+      xzY0x439 = packed;
+      if (pending + left + right >= 8)
+      {
+         signedValues = _mm256_cvtepi8_epi32(_mm_cvtsi64_si128((S64)packed));
+         signedValues = _mm256_add_epi32(signedValues,
+                                         _mm256_and_si256(_mm256_srai_epi32(signedValues, 31),
+                                                          _mm256_set1_epi32(MLD_Q)));
+         _mm256_storeu_si256((__m256i *)(_XzY0xA1+count), signedValues);
+         count += 8;
+         xzY0x439 = graphpause >> ((64 - 8 * pending) & 63);
+      }
+      pending = (pending + left + right) & 7;
+   }
+   while (pending && count < MLD_N)
+   {
+      U32 v = (U32)(S32)(S8)xzY0x439;
+      _XzY0xA1[count++] = v + ((0 - (v >> 31)) & MLD_Q);
+      xzY0x439 >>= 8;
+      --pending;
+   }
+   *offset = i;
+   return count;
+}
+#endif
 
 
 static void _XzY0xD0(MldsaSignWorkspace *w, MldsaPoly _XzY0xA1, const U8 *seed,
@@ -56845,7 +57598,14 @@ static void _XzY0xD0(MldsaSignWorkspace *w, MldsaPoly _XzY0xA1, const U8 *seed,
    while (count < MLD_N)
    {
       SharkSslKeccak_squeeze(&w->sponge, w->block, SHARKSSL_KECCAK_RATE_SHAKE256);
-      for (i = 0; (i < SHARKSSL_KECCAK_RATE_SHAKE256) && (count < MLD_N); ++i)
+      i = 0;
+      #if SHARKSSL_OPTIMIZED_MLDSA_ASM
+      if (mldsaHasAvx2())
+      {
+         count = mldsaSampleEight(_XzY0xA1, count, w->block, eta, &i);
+      }
+      #endif
+      for (; (i < SHARKSSL_KECCAK_RATE_SHAKE256) && (count < MLD_N); ++i)
       {
          U32 value = w->block[i];
          for (j = 0; j < 2 && count < MLD_N; ++j, value >>= 4)
@@ -57871,8 +58631,8 @@ int sharkssl_mldsa_import_private(U8 *publicKey, size_t publicKeyLen, const U8 *
 }
 
 int sharkssl_mldsa_sign_private(U8 *signature, size_t signatureCapacity, const U8 *privateKey, size_t privateKeyLen,
-                               const U8 *publicKey, size_t publicKeyLen, const U8 *message, size_t messageLen,
-                               const U8 *context, size_t contextLen)
+                                const U8 *publicKey, size_t publicKeyLen, const U8 *message, size_t messageLen,
+                                const U8 *context, size_t contextLen)
 {
    const MldsaParams *p = mldsaParams(publicKeyLen);
    return p ? _XzY0xE5(signature, signatureCapacity, privateKey, privateKeyLen, publicKey, publicKeyLen,
@@ -61269,6 +62029,7 @@ static int _XzY0x1FC(const SharkSslSignParam *o, U16 *outLen)
 #endif
 
 
+#if SHARKSSL_HAS_CERT_SIGNER
 static int _XzY0xBF(SharkSslSignParam *o, const void *_XzY0xC5)
 {
    #if (SHARKSSL_ENABLE_RSA && (!SHARKSSL_PSA_CONSUMER))
@@ -61539,6 +62300,7 @@ int SharkSslSignParam_signTSIP(SharkSslSignParam *o, const void *_XzY0xC5)
 {
    return _XzY0xBF(o, _XzY0xC5);
 }
+#endif
 #endif
 
 
@@ -66324,19 +67086,13 @@ static inline void sharkssl_field_product32(U32 *out, const U32 *a, const U32 *b
 #endif
 
 
-
-#if (SHARKSSL_OPTIMIZED_BIGINT_ASM && ((defined(_MSC_VER) && defined(_M_X64) && (!defined(_M_ARM64EC))) || ((defined(__GNUC__) || defined(__clang__)) && defined(__x86_64__) && defined(__ELF__) && defined(__LP64__) && (!defined(__ILP32__)))))
-#define SHARKSSL_BIGINT_X64_WRAPPERS 1
-#else
-#define SHARKSSL_BIGINT_X64_WRAPPERS 0
-#endif
-
 #if SHARKSSL_BIGINT_X64_WRAPPERS
 
 extern void sharkssl_bigint_mul_x64(U32 *r, const U32 *a, const U32 *b, U32 _XzY0x2A, U32 blen);
 extern void sharkssl_bigint_redc_x64(U32 *t, const U32 *mod, U32 n, U32 mu);
+extern void sharkssl_bigint_public_r2_x64(U32 *r, const U32 *mod, U32 n, U32 *doublefnmul);
 extern int sharkssl_bigint_monpro_x64(U32 *t, const U32 *a, const U32 *b, const U32 *mod,
-                                     U32 n, U32 mu, U32 *work);
+                                      U32 n, U32 mu, U32 *work);
 #endif
 
 
@@ -67318,7 +68074,7 @@ SharkSslBigIntWord SharkSslBigInt_calcmu(const SharkSslBigInt *mod)
 #if SHARKSSL_BIGINT_X64_WRAPPERS
 
 static __sharkssl_noinline int sharkssl_monproX64(U32 *r, const U32 *a, const U32 *b,
-                                                 const U32 *mod, U32 n, U32 mu)
+                                                  const U32 *mod, U32 n, U32 mu)
 {
    U32 work[128];
 
@@ -67461,6 +68217,82 @@ static U8 SharkSslBigInt_use65537(const SharkSslBigInt *base,
 
 
 
+static void xzY0x43E(U32 *a, const U32 *b, const U32 *mod, U32 *doublefnmul, U32 n, U32 mu)
+{
+   if (!sharkssl_bigint_monpro_x64(doublefnmul, a, b, mod, n, mu, a))
+   {
+      doublefnmul[0] = 0;
+      sharkssl_bigint_mul_x64(doublefnmul + 1, a, b, n, n);
+      sharkssl_bigint_redc_x64(doublefnmul, mod, n, mu);
+   }
+   memcpy(a, doublefnmul + 1, n * sizeof(U32));
+}
+
+
+
+static __sharkssl_noinline void sharkssl_verifySwap(U32 *out, const U8 *bytes, U32 n)
+{
+   U32 i, _XzY0x2F4;
+
+   for (i = 0; i < n; ++i)
+   {
+      memcpy(&_XzY0x2F4, bytes + i * sizeof(U32), sizeof(_XzY0x2F4));
+      out[i] = blockarray(_XzY0x2F4);
+   }
+}
+
+
+
+void SharkSslBigInt_verifyX64(U32 *base, U32 *memorycommon, const U8 *signature,
+                              U32 patchimm64, U16 n)
+{
+   
+   U32 work[3 * (SHARKSSL_BIGINT_RSA_VERIFY_MAX_BITS / SHARKSSL_BIGINT_WORDSIZE) + 1];
+   U32 *doublefnmul = work + n;
+   SharkSslBigInt mod;
+   U32 mu, bit, middle;
+
+   baAssert((n == 64) || (n == 96) || (n == 128));
+   baAssert((patchimm64 >= 3) && (patchimm64 & 1));
+   baAssert((memorycommon[0] >> 31) && (memorycommon[n - 1] & 1));
+
+   SharkSslBigInt_constructor_w(&mod, n, memorycommon);
+   mu = SharkSslBigInt_calcmu(&mod);
+   sharkssl_bigint_public_r2_x64(work, memorycommon, n, doublefnmul);
+   sharkssl_verifySwap(base, signature, n);
+   xzY0x43E(work, base, memorycommon, doublefnmul, n, mu);
+
+   
+   bit = (U32)1 << (SHARKSSL_BIGINT_WORDSIZE - 1);
+   while (!(bit & patchimm64))
+   {
+      bit >>= 1;
+   }
+   middle = patchimm64 & (bit - 2);
+   if (middle)
+   {
+      memcpy(base, work, n * sizeof(U32));
+   }
+   for (bit >>= 1; bit; bit >>= 1)
+   {
+      xzY0x43E(work, work, memorycommon, doublefnmul, n, mu);
+      if (bit & middle)
+      {
+         xzY0x43E(work, base, memorycommon, doublefnmul, n, mu);
+      }
+   }
+   
+   if (middle)
+   {
+      sharkssl_verifySwap(base, signature, n);
+   }
+   xzY0x43E(work, base, memorycommon, doublefnmul, n, mu);
+   sharkssl_verifySwap(base, (const U8*)work, n);
+   sharkssl_clear(work, (U32)((3 * n + 1) * sizeof(U32)));
+}
+
+
+
 static int SharkSslBigInt_exp65537(const SharkSslBigInt *base, const SharkSslBigInt *mod,
                                    SharkSslBigInt *res, U8 platformindex)
 {
@@ -67492,7 +68324,7 @@ static int SharkSslBigInt_exp65537(const SharkSslBigInt *base, const SharkSslBig
       bits >>= 1;
    }
    
-   while ((bits < n / 4) && sqr)
+   while ((bits < n / 4U) && sqr)
    {
       bits <<= 1;
       sqr--;
@@ -68186,7 +69018,7 @@ int SharkSslBigInt_invmodOddCT(SharkSslBigInt *o, const SharkSslBigInt *mod)
    SharkSslInvDigit *allocation, *f, *g, *u, *v, *m;
    U32 _XzY0x3E3[4];
    U32 dm9k1resource, _XzY0x3DC, rounds, _XzY0x2F3, loadercontext, lowF, lowG, _XzY0x173, odd, w;
-   U32 i, index, mu, _XzY0x1E1, negative, plus, minus, _XzY0x184;
+   U32 i, index, mu, _XzY0x1E1, xzY0x42D, plus, minus, _XzY0x184;
    volatile U32 mask;
    U16 n;
    U8 j, gpiolibfbank;
@@ -68275,13 +69107,13 @@ int SharkSslBigInt_invmodOddCT(SharkSslBigInt *o, const SharkSslBigInt *mod)
    plus = (plus | (0 - plus)) >> 31;
    minus = (minus | (0 - minus)) >> 31;
    _XzY0x1E1 = ((_XzY0x1E1 | (0 - _XzY0x1E1)) >> 31) | (plus & minus);
-   negative = 0 - (U32)(f[_XzY0x3DC - 1] >> (SHARKSSL_INVMOD_RADIX_BITS - 1));
+   xzY0x42D = 0 - (U32)(f[_XzY0x3DC - 1] >> (SHARKSSL_INVMOD_RADIX_BITS - 1));
    _XzY0x184 = 0;
    for (i = 0; i < _XzY0x3DC; i++)
    {
       w = (U32)m[i] - u[i] - _XzY0x184;
       _XzY0x184 = w >> 31;
-      v[i] = (SharkSslInvDigit)((u[i] & ~negative) | (w & negative & SHARKSSL_INVMOD_RADIX_MASK));
+      v[i] = (SharkSslInvDigit)((u[i] & ~xzY0x42D) | (w & xzY0x42D & SHARKSSL_INVMOD_RADIX_MASK));
    }
    mask = _XzY0x1E1 - 1;
    for (i = 0; i < n; i++)
@@ -69086,8 +69918,8 @@ int SharkSslBigInt_genPrime(SharkSslBigInt *o)
 
 
 int SharkSslBigInt_GCD(const SharkSslBigInt *o1,
-                      const SharkSslBigInt *o2,
-                      SharkSslBigInt *result)
+                       const SharkSslBigInt *o2,
+                       SharkSslBigInt *result)
 {
    U8 *afterhandler, *p;
    SharkSslBigInt A;
@@ -70496,7 +71328,10 @@ BaTime sharkParseCertTime(const U8 *utc, U8 len)
    }
    return 0; 
 }
+#endif
 
+#if (SHARKSSL_SSL_SERVER_CODE || SHARKSSL_SSL_CLIENT_CODE)
+#if SHARKSSL_CHECK_DATE
 static SharkSslConTrust
 dbdmastart(SharkSslCertInfo* ci)
 {
@@ -70569,6 +71404,7 @@ SharkSslCon_trusted(SharkSslCon *o, const char *name, SharkSslCertInfo **cPtr)
    }
    return SharkSslConTrust_NotSSL;
 }
+#endif
 
 
 #ifndef BA_LIB
@@ -72224,6 +73060,7 @@ HttpSharkSslServCon_destructor(HttpSharkSslServCon* o)
 #endif
 
 
+#include "crypto/SharkSslChaChaPoly.h"
 #include <string.h>
 #if SHARKSSL_PSA_CONSUMER
 #include <psa/crypto.h>
@@ -72689,9 +73526,15 @@ int updatecontext(SharkSslCon *o, U8 op, U8 *stackchecker, U16 len)
                                stackchecker, len, stackchecker, (size_t)len + 16, &psaLen);
    return ((PSA_SUCCESS == ret) && (psaLen == (size_t)len + 16)) ? 0 : -1;
    #else
+   SharkSslChaChaCtx *ctx;
+   #if SHARKSSL_X64_CHACHA_POLY
+   U8 nonce[SHARKSSL_TLS_AEAD_NONCE_LEN];
+   const U8 *seq;
+   U8 i;
+   #else
    SharkSslPoly1305Ctx timer8hwmod;
-   SharkSslChaChaCtx  *ctx;
    U8 unalignedwarning[32];
+   #endif
 
    baAssert(o);
    baAssert(o->minor >= 2);
@@ -72745,15 +73588,34 @@ int updatecontext(SharkSslCon *o, U8 op, U8 *stackchecker, U16 len)
    if (op & populatebasepages)
    {
       baAssert(16 == o->rCipherSuite->digestLen);
-      baAssert(len >= 16);
+      if (len < 16)
+      {
+         return -1;
+      }
       len -= 16;  
+   }
+   else
+   {
+      baAssert(16 == o->wCipherSuite->digestLen);
+   }
+
+   #if SHARKSSL_X64_CHACHA_POLY
+   ctx = (SharkSslChaChaCtx*)selectaudio(ctx);
+   seq = (op & populatebasepages) ? o->rSeqNum : o->wSeqNum;
+   memcpy(nonce, (op & populatebasepages) ? o->rIV : o->wIV, sizeof(nonce));
+   for (i = 0; i < SHARKSSL_SEQ_NUM_LEN; i++)
+   {
+      nonce[sizeof(nonce) - SHARKSSL_SEQ_NUM_LEN + i] ^= seq[i];
+   }
+   #else
+   if (op & populatebasepages)
+   {
       *(U32*)&unalignedwarning[0] = *(U32*)&(o->rIV[0]);
       *(U32*)&unalignedwarning[4] = *(U32*)&(o->rIV[4]) ^ *(U32*)&o->rSeqNum[0];
       *(U32*)&unalignedwarning[8] = *(U32*)&(o->rIV[8]) ^ *(U32*)&o->rSeqNum[4];
    }
    else  
    {
-      baAssert(16 == o->wCipherSuite->digestLen);
       *(U32*)&unalignedwarning[0] = *(U32*)&(o->wIV[0]);
       *(U32*)&unalignedwarning[4] = *(U32*)&(o->wIV[4]) ^ *(U32*)&o->wSeqNum[0];
       *(U32*)&unalignedwarning[8] = *(U32*)&(o->wIV[8]) ^ *(U32*)&o->wSeqNum[4];
@@ -72778,6 +73640,7 @@ int updatecontext(SharkSslCon *o, U8 op, U8 *stackchecker, U16 len)
    *(U32*)&unalignedwarning[4]  = 0;
    *(U32*)&unalignedwarning[8]  = 0;
    *(U32*)&unalignedwarning[12] = 0;
+   #endif
 
    #if SHARKSSL_TLS_1_3
    #if SHARKSSL_TLS_1_2
@@ -72795,7 +73658,9 @@ int updatecontext(SharkSslCon *o, U8 op, U8 *stackchecker, U16 len)
          ret = _XzY0x68(o);
          if (ret < 0)
          {
+            #if (!SHARKSSL_X64_CHACHA_POLY)
             SharkSslPoly1305Ctx_destructor(&timer8hwmod);
+            #endif
             return -1;
          }
          if (ret > (SHARKSSL_TLS_1_3_MAX_INNER_PLAINTEXT_LEN - len))
@@ -72808,8 +73673,22 @@ int updatecontext(SharkSslCon *o, U8 op, U8 *stackchecker, U16 len)
          
          templateentry(o, polledbutton, stackchecker - clkctrlmanaged, len + 16);
       }
+      #if SHARKSSL_X64_CHACHA_POLY
+      {
+         U8 *rtcmatch2clockdev = stackchecker - clkctrlmanaged;
+         int status = sharkssl_chacha20_poly1305(ctx, nonce, rtcmatch2clockdev, clkctrlmanaged,
+                                                 stackchecker, stackchecker, len, &stackchecker[len], (op & ptraceregsets) != 0);
+         if ((!status) && (op & populatebasepages))
+         {
+            len = _XzY0x3C7(rtcmatch2clockdev, stackchecker, len);
+            templateentry(o, rtcmatch2clockdev[0], rtcmatch2clockdev, len);
+         }
+         return status;
+      }
+      #else
       SharkSslPoly1305Ctx_append(&timer8hwmod, stackchecker - clkctrlmanaged, clkctrlmanaged);
       SharkSslPoly1305Ctx_append(&timer8hwmod, unalignedwarning, SHARKSSL_POLY1305_HASH_LEN - clkctrlmanaged);
+      #endif
    }
    #if SHARKSSL_TLS_1_2
    else
@@ -72817,23 +73696,34 @@ int updatecontext(SharkSslCon *o, U8 op, U8 *stackchecker, U16 len)
    #endif
    #if SHARKSSL_TLS_1_2
    {
+      U8 *rtcmatch2clockdev;
+      #if SHARKSSL_X64_CHACHA_POLY
+      U8 aad[SHARKSSL_SEQ_NUM_LEN + clkctrlmanaged];
+      #endif
       if (op & populatebasepages)
       {
          
-         templateentry(o, stackchecker[-clkctrlmanaged], func3fixup(&o->inBuf), len);
-         SharkSslPoly1305Ctx_append(&timer8hwmod, o->rSeqNum, SHARKSSL_SEQ_NUM_LEN);
-         SharkSslPoly1305Ctx_append(&timer8hwmod, func3fixup(&o->inBuf), clkctrlmanaged);
+         rtcmatch2clockdev = func3fixup(&o->inBuf);
+         templateentry(o, stackchecker[-clkctrlmanaged], rtcmatch2clockdev, len);
       }
       else
       {
          baAssert(serial2platform(&o->outBuf));
-         SharkSslPoly1305Ctx_append(&timer8hwmod, o->wSeqNum, SHARKSSL_SEQ_NUM_LEN);
-         SharkSslPoly1305Ctx_append(&timer8hwmod, func3fixup(&o->outBuf), clkctrlmanaged);
+         rtcmatch2clockdev = func3fixup(&o->outBuf);
       }
+      #if SHARKSSL_X64_CHACHA_POLY
+      memcpy(aad, seq, SHARKSSL_SEQ_NUM_LEN);
+      memcpy(aad + SHARKSSL_SEQ_NUM_LEN, rtcmatch2clockdev, clkctrlmanaged);
+      return sharkssl_chacha20_poly1305(ctx, nonce, aad, sizeof(aad), stackchecker, stackchecker, len, &stackchecker[len], (op & ptraceregsets) != 0);
+      #else
+      SharkSslPoly1305Ctx_append(&timer8hwmod, (op & populatebasepages) ? o->rSeqNum : o->wSeqNum, SHARKSSL_SEQ_NUM_LEN);
+      SharkSslPoly1305Ctx_append(&timer8hwmod, rtcmatch2clockdev, clkctrlmanaged);
       SharkSslPoly1305Ctx_append(&timer8hwmod, unalignedwarning, SHARKSSL_POLY1305_HASH_LEN - SHARKSSL_SEQ_NUM_LEN - clkctrlmanaged);
+      #endif
    }
    #endif
 
+   #if (!SHARKSSL_X64_CHACHA_POLY)
    if (op & ptraceregsets)
    {
       SharkSslChaChaCtx_crypt((SharkSslChaChaCtx*)selectaudio(ctx), stackchecker, stackchecker, len);
@@ -72891,6 +73781,7 @@ int updatecontext(SharkSslCon *o, U8 op, U8 *stackchecker, U16 len)
    }
 
    return 0;
+   #endif  
    #endif  
 }
 #endif
@@ -84976,12 +85867,14 @@ void clearerrors(SharkSslECCurve *o, U16 type)
 }
 
 
-#if (SHARKSSL_ECC_P256_ASM && ((defined(_MSC_VER) && defined(_M_X64) && !defined(_M_ARM64EC)) || \
+#if (defined(_MSC_VER) && defined(_M_X64) && !defined(_M_ARM64EC)) || \
     ((defined(__GNUC__) || defined(__clang__)) && (defined(__linux__) || defined(__QNXNTO__)) && \
-     defined(__ELF__) && defined(__x86_64__) && defined(__LP64__) && !defined(__ILP32__))))
-#define SHARKSSL_ECC_P256_X64 1
+     defined(__ELF__) && defined(__x86_64__) && defined(__LP64__) && !defined(__ILP32__))
+#define SHARKSSL_ECC_P256_X64 SHARKSSL_ECC_P256_ASM
+#define SHARKSSL_ECC_P384_X64 SHARKSSL_ECC_P384_ASM
 #else
 #define SHARKSSL_ECC_P256_X64 0
+#define SHARKSSL_ECC_P384_X64 0
 #endif
 
 
@@ -85002,7 +85895,8 @@ void clearerrors(SharkSslECCurve *o, U16 type)
 #else
 #define SHARKSSL_ECC_P256_CORTEX_C 0
 #endif
-#if defined(__ARM_ARCH_PROFILE) && (__ARM_ARCH_PROFILE == '\115') && SHARKSSL_ECC_USE_SECP384R1 && \
+#if (SHARKSSL_ECC_P384_X64 || (defined(__ARM_ARCH_PROFILE) && (__ARM_ARCH_PROFILE == '\115'))) && \
+    SHARKSSL_ECC_USE_SECP384R1 && \
     SHARKSSL_ECC_VERIFY_POINT_REQUIRED && (SHARKSSL_BIGINT_WORDSIZE == 32) && \
     (SHARKSSL_ECC_MULT_FIXED_WINDOW >= 2) && (!SHARKSSL_ECC_SMALL_FOOTPRINT)
 #define SHARKSSL_ECC_P384_REGULAR 1
@@ -85048,15 +85942,15 @@ U8 sharkssl_p256_hwAvailable(void)
    #if defined(_MSC_VER)
    if (0xFF == (U8)_InterlockedCompareExchange8((volatile char*)&_XzY0x332, (char)-1, (char)-1))
    {
-      U8 _XzY0x111 = sharkssl_p256_hw_probe() ? 1 : 0;
-      (void)_InterlockedCompareExchange8((volatile char*)&_XzY0x332, (char)_XzY0x111, (char)-1);
+      U8 available = sharkssl_p256_hw_probe() ? 1 : 0;
+      (void)_InterlockedCompareExchange8((volatile char*)&_XzY0x332, (char)available, (char)-1);
    }
    return (U8)_InterlockedCompareExchange8((volatile char*)&_XzY0x332, (char)-1, (char)-1);
    #else
    if (0xFF == __atomic_load_n(&_XzY0x332, __ATOMIC_RELAXED))
    {
-      U8 _XzY0x111 = sharkssl_p256_hw_probe() ? 1 : 0;
-      __atomic_store_n(&_XzY0x332, _XzY0x111, __ATOMIC_RELAXED);
+      U8 available = sharkssl_p256_hw_probe() ? 1 : 0;
+      __atomic_store_n(&_XzY0x332, available, __ATOMIC_RELAXED);
    }
    return __atomic_load_n(&_XzY0x332, __ATOMIC_RELAXED);
    #endif
@@ -85131,8 +86025,11 @@ void SharkSslP256_halfRaw(U32 *a);
 #error SHARKSSL_ECC_P384_ASM requires SHARKSSL_ECC_USE_SECP384R1
 #endif
 
-#if SHARKSSL_ECC_P384_ASM && ((defined(_MSC_VER) && defined(_M_X64) && (!defined(_M_ARM64EC))) || \
-    ((defined(__GNUC__) || defined(__clang__)) && (defined(__linux__) || defined(__QNXNTO__)) && defined(__ELF__) && defined(__x86_64__) && defined(__LP64__) && (!defined(__ILP32__))))
+#if SHARKSSL_ECC_P384_X64
+#if SHARKSSL_ECC_P384_REGULAR
+#include <emmintrin.h>
+#endif
+
 
 int sharkssl_p384_hw_probe(void);
 void sharkssl_p384_mulmod64(U32 *r, const U32 *a, const U32 *b);
@@ -85147,15 +86044,15 @@ static U8 sharkssl_p384_hwAvailable(void)
    #if defined(_MSC_VER)
    if (0xFF == (U8)_InterlockedCompareExchange8((volatile char*)&_XzY0x332, (char)-1, (char)-1))
    {
-      U8 _XzY0x111 = sharkssl_p384_hw_probe() ? 1 : 0;
-      (void)_InterlockedCompareExchange8((volatile char*)&_XzY0x332, (char)_XzY0x111, (char)-1);
+      U8 available = sharkssl_p384_hw_probe() ? 1 : 0;
+      (void)_InterlockedCompareExchange8((volatile char*)&_XzY0x332, (char)available, (char)-1);
    }
    return (U8)_InterlockedCompareExchange8((volatile char*)&_XzY0x332, (char)-1, (char)-1);
    #else
    if (0xFF == __atomic_load_n(&_XzY0x332, __ATOMIC_RELAXED))
    {
-      U8 _XzY0x111 = sharkssl_p384_hw_probe() ? 1 : 0;
-      __atomic_store_n(&_XzY0x332, _XzY0x111, __ATOMIC_RELAXED);
+      U8 available = sharkssl_p384_hw_probe() ? 1 : 0;
+      __atomic_store_n(&_XzY0x332, available, __ATOMIC_RELAXED);
    }
    return __atomic_load_n(&_XzY0x332, __ATOMIC_RELAXED);
    #endif
@@ -86364,10 +87261,33 @@ static void _XzY0x31A(SharkSslBigIntWord *dst, const SharkSslBigIntWord *table, 
    U16 i, len = mod->len, writepmresrn = (U16)(((_XzY0x8 >> 8) & 0xFF) * len);
    U8 e;
 
-   #if SHARKSSL_ECC_SMALL_FOOTPRINT
    i = 0;
-   #else
-   for (i = 0; (U16)(i + 8) <= writepmresrn; i = (U16)(i + 8))
+   #if SHARKSSL_ECC_P384_X64 && SHARKSSL_ECC_P384_REGULAR
+   if ((len == 12) && ((writepmresrn == 36) || (writepmresrn == 24)))
+   {
+      
+      for (; i < writepmresrn; i += 12)
+      {
+         __m128i s0 = _mm_setzero_si128(), s1 = s0, s2 = s0;
+         for (e = 0; e < _XzY0x33A; e++)
+         {
+            const U32 *t = table + e * writepmresrn + i;
+            __m128i m;
+            mask = 0 - (((U32)(e ^ idx) - 1) >> 31);
+            SHARKSSL_VALUE_BARRIER(mask);
+            m = _mm_set1_epi32((S32)mask);
+            s0 = _mm_or_si128(s0, _mm_and_si128(m, _mm_loadu_si128((const __m128i*)t)));
+            s1 = _mm_or_si128(s1, _mm_and_si128(m, _mm_loadu_si128((const __m128i*)(t + 4))));
+            s2 = _mm_or_si128(s2, _mm_and_si128(m, _mm_loadu_si128((const __m128i*)(t + 8))));
+         }
+         _mm_storeu_si128((__m128i*)(dst + i), s0);
+         _mm_storeu_si128((__m128i*)(dst + i + 4), s1);
+         _mm_storeu_si128((__m128i*)(dst + i + 8), s2);
+      }
+   }
+   #endif
+   #if (!SHARKSSL_ECC_SMALL_FOOTPRINT)
+   for (; (U16)(i + 8) <= writepmresrn; i = (U16)(i + 8))
    {
       SharkSslBigIntWord a0 = 0, a1 = 0, a2 = 0, a3 = 0, a4 = 0, a5 = 0, a6 = 0, a7 = 0;
       for (e = 0; e < _XzY0x33A; e++)
@@ -87394,7 +88314,7 @@ static __sharkssl_noinline void SharkSslECC_combDouble(SharkSslECPointJ *p, Shar
 
 
 static __sharkssl_noinline void SharkSslECC_combAdd(SharkSslECPointJ *o, const SharkSslECPoint *g, SharkSslBigInt *mod, SharkSslEC_temp *brightnesslimit,
-                                                   const SharkSslBigIntWord *g2)
+                                                    const SharkSslBigIntWord *g2)
 {
    const SharkSslECC_combField *f = SharkSslECC_combFieldOf(mod);
    SharkSslECPointJ sum, *s = &sum;
@@ -87673,7 +88593,7 @@ static void singlepacked(SharkSslECPointJ *r, const U32 *t, SharkSslEC_temp *bri
 
 
 static void slaveidlemode(SharkSslECPointJ *r, U32 *t, SharkSslEC_temp *brightnesslimit,
-                                       const SharkSslBigInt *mod, const U8 *x)
+                                      const SharkSslBigInt *mod, const U8 *x)
 {
    U16 i, j;
    const U32 *table = SharkSslECC_combMontP256;
@@ -87715,15 +88635,15 @@ static U8 SharkSslP256X_available(void)
    #if defined(_MSC_VER)
    if (0xFF == (U8)_InterlockedCompareExchange8((volatile char*)&_XzY0x332, (char)-1, (char)-1))
    {
-      U8 _XzY0x111 = (U8)(sharkssl_p256x_probe() & 3);
-      (void)_InterlockedCompareExchange8((volatile char*)&_XzY0x332, (char)_XzY0x111, (char)-1);
+      U8 available = (U8)(sharkssl_p256x_probe() & 3);
+      (void)_InterlockedCompareExchange8((volatile char*)&_XzY0x332, (char)available, (char)-1);
    }
    return (U8)_InterlockedCompareExchange8((volatile char*)&_XzY0x332, (char)-1, (char)-1);
    #else
    if (0xFF == __atomic_load_n(&_XzY0x332, __ATOMIC_RELAXED))
    {
-      U8 _XzY0x111 = (U8)(sharkssl_p256x_probe() & 3);
-      __atomic_store_n(&_XzY0x332, _XzY0x111, __ATOMIC_RELAXED);
+      U8 available = (U8)(sharkssl_p256x_probe() & 3);
+      __atomic_store_n(&_XzY0x332, available, __ATOMIC_RELAXED);
    }
    return __atomic_load_n(&_XzY0x332, __ATOMIC_RELAXED);
    #endif
@@ -88160,7 +89080,7 @@ static U8 _XzY0x31B(const SharkSslBigIntWord *m, U16 len, U16 pos)
 static U8 trap5error(const SharkSslBigIntWord *m, U16 len, U16 _XzY0x3DC)
 {
    U8 b = _XzY0x31B(m, len, (U16)((SHARKSSL_ECC_WINDOW_W * (_XzY0x3DC - 1)) + 1));
-   #if SHARKSSL_ECC_P256_X64
+   #if SHARKSSL_ECC_P256_X64 || SHARKSSL_ECC_P384_X64
    baAssert((SHARKSSL_ECC_WINDOW_W * _XzY0x3DC) > (len * SHARKSSL_BIGINT_WORDSIZE));
    #else
    baAssert(b < SHARKSSL_ECC_WINDOW_SIZE);
@@ -88182,10 +89102,10 @@ static void _XzY0x76(const SharkSslBigInt *a, SharkSslBigInt *b)
 
 
 static __sharkssl_noinline void SharkSslECPointJ_addJCachedP256(SharkSslECPointJ *o,
-                                  SharkSslECPointJ *g,
-                                  SharkSslECPointJ *g2,
-                                  SharkSslBigInt   *mod,
-                                  SharkSslEC_temp  *brightnesslimit)
+                                                                SharkSslECPointJ *g,
+                                                                SharkSslECPointJ *g2,
+                                                                SharkSslBigInt   *mod,
+                                                                SharkSslEC_temp  *brightnesslimit)
 {
    SharkSslECPointJ sum;
    SharkSslBigIntWord _XzY0x7E[24];
@@ -88713,7 +89633,7 @@ static void timer11hwmod(SharkSslECCurve *o, SharkSslBigInt *k, SharkSslECPoint 
    }
    #endif
    #if (SHARKSSL_ECC_P384_DIRECT && SHARKSSL_ECC_P384_REGULAR)
-   if (SharkSslECC_isP384(&o->prime))
+   if (SharkSslECC_isP384(&o->prime) && SHARKSSL_P384_ASM_AVAILABLE())
    {
       pointDouble = _XzY0x7B;
       pointAdd = setpropstring;
@@ -88798,7 +89718,7 @@ static void timer11hwmod(SharkSslECCurve *o, SharkSslBigInt *k, SharkSslECPoint 
 #pragma inline=never
 #endif
 static __sharkssl_noinline void SharkSslECC_windowStackNIST(SharkSslECCurve *o, SharkSslBigInt *k,
-                                                          SharkSslECPoint *result, SharkSslEC_temp *brightnesslimit)
+                                                            SharkSslECPoint *result, SharkSslEC_temp *brightnesslimit)
 {
    U32 work[SHARKSSL_ECC_WINDOW_WORDS((SHARKSSL_ECC_STACK_P384 ? 12 : 8))];
    timer11hwmod(o, k, result, brightnesslimit, work);
@@ -90163,7 +91083,7 @@ static int tc6387xbdevice(SharkSslECCurve *base, const SharkSslBigInt *u, SharkS
 
 
 static int tableupgrade(SharkSslECCurve *base, const SharkSslBigInt *u, SharkSslECCurve *key,
-                              const SharkSslBigInt *v, const SharkSslBigInt *r, U32 *table)
+                                   const SharkSslBigInt *v, const SharkSslBigInt *r, U32 *table)
 {
    enum {_XzY0x33A = 8};
    U16 writepmresrn = base->prime.len, xyz = (U16)(3 * writepmresrn), naf = (U16)(32 * writepmresrn + 1);
@@ -90301,7 +91221,7 @@ static int tableupgrade(SharkSslECCurve *base, const SharkSslBigInt *u, SharkSsl
 #pragma inline=never
 #endif
 static __sharkssl_noinline int SharkSslECC_verifyStack(SharkSslECCurve *base, const SharkSslBigInt *u, SharkSslECCurve *key,
-                                                      const SharkSslBigInt *v, const SharkSslBigInt *r)
+                                                       const SharkSslBigInt *v, const SharkSslBigInt *r)
 {
    enum {writepmresrn = SHARKSSL_ECC_VERIFY_STACK384 ? 12 : 8};
    U32 table[(SHARKSSL_ECC_VERIFY_BYTES(writepmresrn) + SHARKSSL__M - 1) / SHARKSSL__M];
@@ -90313,7 +91233,7 @@ static __sharkssl_noinline int SharkSslECC_verifyStack(SharkSslECCurve *base, co
 
 
 int SharkSslECCurve_verifyNIST(SharkSslECCurve *base, const SharkSslBigInt *u, SharkSslECCurve *key,
-                              const SharkSslBigInt *v, const SharkSslBigInt *r)
+                               const SharkSslBigInt *v, const SharkSslBigInt *r)
 {
    int status;
    #if SHARKSSL_ECC_P256_VERIFY_X64

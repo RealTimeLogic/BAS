@@ -11,8 +11,8 @@
       "filename": "basapi.md",
       "url": "https://realtimelogic.com/downloads/basapi.md",
       "purpose": "BAS, Lua, LSP, Mako, Xedge, VFS, request, response, database, and runtime APIs",
-      "bytes": 2007066,
-      "sha256": "14eff73dbbf1b6b80ed546f9cd7f6e570f4bde1c6bef8e017e0557da667dd9d0"
+      "bytes": 2006784,
+      "sha256": "99cb8bd3313571bd1a886c2133a227fd1f1e8642bb8162e6070397256bbdb316"
     },
     {
       "filename": "esp32api.md",

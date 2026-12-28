@@ -10,7 +10,7 @@
 ;****************************************************************************
 ;*   PROGRAM MODULE
 ;*
-;*   $Id: SharkSslCrypto_X64.asm 7212 2026-12-17 17:19:40Z gianluca $
+;*   $Id: SharkSslCrypto_X64.asm 7259 2026-12-24 09:12:25Z gianluca $
 ;*
 ;*   COPYRIGHT:  Real Time Logic LLC, 2010 - 2026
 ;*
@@ -49,6 +49,12 @@ SHARKSSL_AES_NR EQU SHARKSSL_GCM_M0 - 4
 ALIGN 16
 reverse_key_words BYTE 3,2,1,0, 7,6,5,4, 11,10,9,8, 15,14,13,12
 byte_swap_mask BYTE 15,14,13,12,11,10,9,8,7,6,5,4,3,2,1,0
+gcm_bulk_mod QWORD 1, 0C200000000000000h
+gcm_bulk_poly QWORD 0C200000000000000h, 0
+gcm_bulk_inc LABEL DWORD
+IRP i, <1,2,3,4,5,6,7>
+    DWORD i, 0, 0, 0
+ENDM
 
 .code
 
@@ -850,5 +856,203 @@ gcm_blocks_done:
     pop rbx
     ret
 sharkssl_gcm_crypt_blocks ENDP
+
+; Process one or more complete 128-byte groups with the VEX.128 AES-NI path.
+; Keep the key schedule in its native format and the running hash in xmm8.
+; During encryption, authenticate the preceding output group. During
+; decryption, authenticate the input before it is overwritten in place.
+
+GCM_CTR8 MACRO
+    vmovdqa xmm13, XMMWORD PTR [byte_swap_mask]
+    vmovd xmm0, r11d
+    IRP i, <1,2,3,4,5,6,7>
+        vpaddd xmm&i, xmm0, XMMWORD PTR [gcm_bulk_inc+16*(i-1)]
+    ENDM
+    IRP i, <0,1,2,3,4,5,6,7>
+        vpshufb xmm&i, xmm&i, xmm13
+        vpxor xmm&i, xmm&i, xmm15
+    ENDM
+    add r11d, 8
+ENDM
+
+GCM_ROUND8 MACRO roundNo
+    vmovdqa xmm8, XMMWORD PTR [rax+16*(roundNo-8)]
+    IRP j, <0,1,2,3,4,5,6,7>
+        vaesenc xmm&j, xmm&j, xmm8
+    ENDM
+ENDM
+
+GCM_ACC8 MACRO blockNo
+    vmovdqu xmm12, XMMWORD PTR [r10+16*blockNo]
+    vpshufb xmm12, xmm12, XMMWORD PTR [byte_swap_mask]
+    IF blockNo EQ 0
+        vpxor xmm12, xmm12, xmm8
+    ENDIF
+    vmovdqu xmm13, XMMWORD PTR [rdi+16*(3-blockNo)]
+    IF blockNo EQ 0
+        vpclmulqdq xmm9, xmm12, xmm13, 00h
+        vpclmulqdq xmm11, xmm12, xmm13, 11h
+    ELSE
+        vpclmulqdq xmm14, xmm12, xmm13, 00h
+        vpxor xmm9, xmm9, xmm14
+        vpclmulqdq xmm14, xmm12, xmm13, 11h
+        vpxor xmm11, xmm11, xmm14
+    ENDIF
+    vpshufd xmm14, xmm12, 4Eh
+    vpxor xmm12, xmm12, xmm14
+    IF blockNo EQ 0
+        vpclmulqdq xmm10, xmm12, XMMWORD PTR [rdi+64+16*((7-blockNo)/2)], 16*((7-blockNo) AND 1)
+    ELSE
+        vpclmulqdq xmm12, xmm12, XMMWORD PTR [rdi+64+16*((7-blockNo)/2)], 16*((7-blockNo) AND 1)
+        vpxor xmm10, xmm10, xmm12
+    ENDIF
+ENDM
+
+GCM_REDUCE8 MACRO
+    vpxor xmm10, xmm10, xmm9
+    vpxor xmm10, xmm10, xmm11
+    vpclmulqdq xmm12, xmm9, XMMWORD PTR [gcm_bulk_poly], 00h
+    vpshufd xmm13, xmm9, 4Eh
+    vpxor xmm10, xmm10, xmm12
+    vpxor xmm10, xmm10, xmm13
+    vpclmulqdq xmm12, xmm10, XMMWORD PTR [gcm_bulk_poly], 00h
+    vpshufd xmm13, xmm10, 4Eh
+    vpxor xmm11, xmm11, xmm12
+    vpxor xmm8, xmm11, xmm13
+ENDM
+
+; Windows x64 passes __m128i by reference. Return the updated hash in xmm0.
+; Entry: rcx=ctx, rdx=&base, r8=&hash, r9=input, [rsp+40]=output,
+; [rsp+48]=len, [rsp+56]=encrypt, [rsp+64]=nr.
+; Frame: 416 bytes of scratch, 160 bytes for xmm6..15, 8 bytes of padding.
+PUBLIC sharkssl_x86_64_gcm_bulk
+sharkssl_x86_64_gcm_bulk PROC FRAME
+    push rdi
+    .pushreg rdi
+    push rsi
+    .pushreg rsi
+    sub rsp, 584
+    .allocstack 584
+    IRP i, <6,7,8,9,10,11,12,13,14,15>
+        vmovdqa XMMWORD PTR [rsp+416+16*(i-6)], xmm&i
+        .savexmm128 xmm&i, 416+16*(i-6)
+    ENDM
+    .endprolog
+
+    vmovdqu xmm15, XMMWORD PTR [rdx]
+    vmovdqu xmm8, XMMWORD PTR [r8]
+    mov rdi, rcx
+    mov rsi, r9
+    mov rdx, QWORD PTR [rsp+640]
+    mov ecx, DWORD PTR [rsp+648]
+    mov r8d, DWORD PTR [rsp+656]
+    mov r9d, DWORD PTR [rsp+664]
+
+    ; Cache the shuffled round keys. Duplicate the last key at offset 208
+    ; for AES-128 and AES-192 so the final round uses a fixed address.
+    vbroadcasti128 ymm5, XMMWORD PTR [reverse_key_words]
+    IRP i, <1,3,5,7,9,11,13>
+        vmovdqu ymm2, YMMWORD PTR [rdi+16*i]
+        vpshufb ymm2, ymm2, ymm5
+        vmovdqu YMMWORD PTR [rsp+16*(i-1)], ymm2
+        IF (i EQ 9) OR (i EQ 11)
+            cmp r9d, i+1
+            je gcm_bulk_keys_ready
+        ENDIF
+    ENDM
+gcm_bulk_keys_ready:
+    vextracti128 XMMWORD PTR [rsp+208], ymm2, 1
+    lea rax, [rsp+112]
+
+    ; Convert H powers in pairs and cache the two 64-bit cross terms together.
+    vbroadcasti128 ymm6, XMMWORD PTR [gcm_bulk_mod]
+    IRP i, <0,2,4,6>
+        vmovdqu ymm2, YMMWORD PTR [rdi+SHARKSSL_GCM_M0+16*i]
+        vpshufd ymm3, ymm2, 0FFh
+        vpsrad ymm3, ymm3, 31
+        vpand ymm3, ymm3, ymm6
+        vpsrlq ymm4, ymm2, 63
+        vpslldq ymm4, ymm4, 8
+        vpsllq ymm2, ymm2, 1
+        vpxor ymm3, ymm3, ymm4
+        vpxor ymm2, ymm2, ymm3
+        vpshufd ymm3, ymm2, 4Eh
+        vpxor ymm3, ymm2, ymm3
+        vmovdqu YMMWORD PTR [rsp+224+16*i], ymm2
+        vpermq ymm3, ymm3, 0D8h
+        vmovdqa XMMWORD PTR [rsp+352+8*i], xmm3
+    ENDM
+    lea rdi, [rsp+288]
+    mov r11d, 2
+    mov r10, rsi
+    test r8d, r8d
+    jz gcm_bulk_pipe
+
+    lea r10, [rdx-128]
+    GCM_CTR8
+    vmovdqa xmm9, xmm8
+    IRP i, <1,2,3,4,5,6,7,8>
+        GCM_ROUND8 i
+    ENDM
+    jmp gcm_bulk_round9
+
+ALIGN 16
+gcm_bulk_pipe:
+    GCM_CTR8
+    IRP i, <0,1,2,3,4,5,6,7>
+        GCM_ACC8 i
+        GCM_ROUND8 (i+1)
+    ENDM
+    GCM_REDUCE8
+    vmovdqa xmm9, xmm8
+gcm_bulk_round9:
+    GCM_ROUND8 9
+    cmp r9d, 10
+    je gcm_bulk_last
+    GCM_ROUND8 10
+    GCM_ROUND8 11
+    cmp r9d, 12
+    je gcm_bulk_last
+    GCM_ROUND8 12
+    GCM_ROUND8 13
+gcm_bulk_last:
+    vmovdqa xmm8, XMMWORD PTR [rsp+208]
+    IRP i, <0,1,2,3,4,5,6,7>
+        vaesenclast xmm&i, xmm&i, xmm8
+    ENDM
+    vmovdqa xmm8, xmm9
+    IRP i, <0,1,2,3,4,5,6,7>
+        vpxor xmm&i, xmm&i, XMMWORD PTR [rsi+16*i]
+        vmovdqu XMMWORD PTR [rdx+16*i], xmm&i
+    ENDM
+    add rsi, 128
+    add rdx, 128
+    add r10, 128
+    sub ecx, 128
+    jnz gcm_bulk_pipe
+    test r8d, r8d
+    jz gcm_bulk_result
+    IRP i, <0,1,2,3,4,5,6,7>
+        GCM_ACC8 i
+    ENDM
+    GCM_REDUCE8
+gcm_bulk_result:
+    ; Preserve xmm0, clear volatile temporaries and wipe the whole scratch area.
+    vmovdqa xmm0, xmm8
+    IRP i, <1,2,3,4,5>
+        vpxor xmm&i, xmm&i, xmm&i
+    ENDM
+    IRP i, <0,1,2,3,4,5,6,7,8,9,10,11,12>
+        vmovdqu YMMWORD PTR [rsp+32*i], ymm1
+    ENDM
+    IRP i, <6,7,8,9,10,11,12,13,14,15>
+        vmovdqa xmm&i, XMMWORD PTR [rsp+416+16*(i-6)]
+    ENDM
+    vzeroupper
+    add rsp, 584
+    pop rsi
+    pop rdi
+    ret
+sharkssl_x86_64_gcm_bulk ENDP
 
 END

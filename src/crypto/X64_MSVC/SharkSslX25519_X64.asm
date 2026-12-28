@@ -10,7 +10,7 @@
 ;****************************************************************************
 ;*   PROGRAM MODULE
 ;*
-;*   $Id: SharkSslX25519_X64.asm 7212 2026-12-17 17:19:40Z gianluca $
+;*   $Id: SharkSslX25519_X64.asm 7269 2026-12-28 15:10:51Z gianluca $
 ;*
 ;*   COPYRIGHT:  Real Time Logic LLC, 2010 - 2026
 ;*
@@ -654,6 +654,987 @@ sharkssl_ed25519_reduce_adx PROC FRAME
     FIELD_CANONICAL
     ret
 sharkssl_ed25519_reduce_adx ENDP
+IFNDEF SHARKSSL_ECC_ED25519_ASM
+SHARKSSL_ECC_ED25519_ASM EQU 1
+ENDIF
+IF SHARKSSL_ECC_ED25519_ASM
+
+; Fold the overflow word by 38 and store the residue at dst.
+FIELD_FOLD_D MACRO hi, dst
+    imul rbx, hi, 38
+    add r8, rbx
+    adc r9, 0
+    adc r10, 0
+    adc r11, 0
+    sbb rax, rax
+    and eax, 38
+    add r8, rax
+    mov QWORD PTR [dst+0], r8
+    mov QWORD PTR [dst+8], r9
+    mov QWORD PTR [dst+16], r10
+    mov QWORD PTR [dst+24], r11
+ENDM
+; The same, with the residue doubled before the store.
+FIELD_FOLD_DOUBLE MACRO hi, dst
+    imul rbx, hi, 38
+    add r8, rbx
+    adc r9, 0
+    adc r10, 0
+    adc r11, 0
+    sbb rax, rax
+    and eax, 38
+    add r8, rax
+    add r8, r8
+    adc r9, r9
+    adc r10, r10
+    adc r11, r11
+    sbb rax, rax
+    and eax, 38
+    add r8, rax
+    adc r9, 0
+    adc r10, 0
+    adc r11, 0
+    sbb rax, rax
+    and eax, 38
+    add r8, rax
+    mov QWORD PTR [dst+0], r8
+    mov QWORD PTR [dst+8], r9
+    mov QWORD PTR [dst+16], r10
+    mov QWORD PTR [dst+24], r11
+ENDM
+; The same, subtracted from the four words at mem.
+FIELD_FOLD_SUB MACRO hi, dst, mem
+    imul rbx, hi, 38
+    add r8, rbx
+    adc r9, 0
+    adc r10, 0
+    adc r11, 0
+    sbb rax, rax
+    and eax, 38
+    add r8, rax
+    mov r12, QWORD PTR [mem+0]
+    mov r13, QWORD PTR [mem+8]
+    mov r14, QWORD PTR [mem+16]
+    mov r15, QWORD PTR [mem+24]
+    sub r12, r8
+    sbb r13, r9
+    sbb r14, r10
+    sbb r15, r11
+    sbb rax, rax
+    and eax, 38
+    sub r12, rax
+    sbb r13, 0
+    sbb r14, 0
+    sbb r15, 0
+    sbb rax, rax
+    and eax, 38
+    sub r12, rax
+    mov QWORD PTR [dst+0], r12
+    mov QWORD PTR [dst+8], r13
+    mov QWORD PTR [dst+16], r14
+    mov QWORD PTR [dst+24], r15
+ENDM
+; The same, added to and subtracted from the words at mem.
+FIELD_FOLD_SUMDIFF MACRO hi, sum, diff, mem
+    imul rbx, hi, 38
+    add r8, rbx
+    adc r9, 0
+    adc r10, 0
+    adc r11, 0
+    sbb rax, rax
+    and eax, 38
+    add r8, rax
+    mov r12, QWORD PTR [mem+0]
+    mov r13, QWORD PTR [mem+8]
+    mov r14, QWORD PTR [mem+16]
+    mov r15, QWORD PTR [mem+24]
+    mov rcx, r12
+    mov rdx, r13
+    mov rbp, r14
+    mov rbx, r15
+    add rcx, r8
+    adc rdx, r9
+    adc rbp, r10
+    adc rbx, r11
+    sbb rax, rax
+    and eax, 38
+    add rcx, rax
+    adc rdx, 0
+    adc rbp, 0
+    adc rbx, 0
+    sbb rax, rax
+    and eax, 38
+    add rcx, rax
+    mov QWORD PTR [sum+0], rcx
+    mov QWORD PTR [sum+8], rdx
+    mov QWORD PTR [sum+16], rbp
+    mov QWORD PTR [sum+24], rbx
+    sub r12, r8
+    sbb r13, r9
+    sbb r14, r10
+    sbb r15, r11
+    sbb rax, rax
+    and eax, 38
+    sub r12, rax
+    sbb r13, 0
+    sbb r14, 0
+    sbb r15, 0
+    sbb rax, rax
+    and eax, 38
+    sub r12, rax
+    mov QWORD PTR [diff+0], r12
+    mov QWORD PTR [diff+8], r13
+    mov QWORD PTR [diff+16], r14
+    mov QWORD PTR [diff+24], r15
+ENDM
+FIELD_REDUCE_D MACRO dst
+    mov edx, 38
+    xor ebp, ebp
+    mulx rax, rcx, r12
+    xor r12d, r12d
+    adcx r8, rcx
+    adox r9, rax
+    mulx rax, rcx, r13
+    adcx r9, rcx
+    adox r10, rax
+    mulx rax, rcx, r14
+    adcx r10, rcx
+    adox r11, rax
+    mulx rax, rcx, r15
+    adcx r11, rcx
+    adox r12, rax
+    adcx r12, rbp
+    FIELD_FOLD_D r12, dst
+ENDM
+FIELD_REDUCE_DOUBLE MACRO dst
+    mov edx, 38
+    xor ebp, ebp
+    mulx rax, rcx, r12
+    xor r12d, r12d
+    adcx r8, rcx
+    adox r9, rax
+    mulx rax, rcx, r13
+    adcx r9, rcx
+    adox r10, rax
+    mulx rax, rcx, r14
+    adcx r10, rcx
+    adox r11, rax
+    mulx rax, rcx, r15
+    adcx r11, rcx
+    adox r12, rax
+    adcx r12, rbp
+    FIELD_FOLD_DOUBLE r12, dst
+ENDM
+FIELD_REDUCE_SUB MACRO dst, mem
+    mov edx, 38
+    xor ebp, ebp
+    mulx rax, rcx, r12
+    xor r12d, r12d
+    adcx r8, rcx
+    adox r9, rax
+    mulx rax, rcx, r13
+    adcx r9, rcx
+    adox r10, rax
+    mulx rax, rcx, r14
+    adcx r10, rcx
+    adox r11, rax
+    mulx rax, rcx, r15
+    adcx r11, rcx
+    adox r12, rax
+    adcx r12, rbp
+    FIELD_FOLD_SUB r12, dst, mem
+ENDM
+FIELD_REDUCE_SUMDIFF MACRO sum, diff, mem
+    mov edx, 38
+    xor ebp, ebp
+    mulx rax, rcx, r12
+    xor r12d, r12d
+    adcx r8, rcx
+    adox r9, rax
+    mulx rax, rcx, r13
+    adcx r9, rcx
+    adox r10, rax
+    mulx rax, rcx, r14
+    adcx r10, rcx
+    adox r11, rax
+    mulx rax, rcx, r15
+    adcx r11, rcx
+    adox r12, rax
+    adcx r12, rbp
+    FIELD_FOLD_SUMDIFF r12, sum, diff, mem
+ENDM
+; Multiply the operands at opa and opb into dst.
+FIELD_PRODUCT_D MACRO dst, opa, opb
+    mov rdx, QWORD PTR [opa+0]
+    xor ebp, ebp
+    mulx r9, r8, QWORD PTR [opb+0]
+    mulx r10, rax, QWORD PTR [opb+8]
+    adcx r9, rax
+    mulx r11, rax, QWORD PTR [opb+16]
+    adcx r10, rax
+    mulx r12, rax, QWORD PTR [opb+24]
+    adcx r11, rax
+    adcx r12, rbp
+    xor r13d, r13d
+    mov rdx, QWORD PTR [opa+8]
+    mulx rax, rcx, QWORD PTR [opb+0]
+    adcx r9, rcx
+    adox r10, rax
+    mulx rax, rcx, QWORD PTR [opb+8]
+    adcx r10, rcx
+    adox r11, rax
+    mulx rax, rcx, QWORD PTR [opb+16]
+    adcx r11, rcx
+    adox r12, rax
+    mulx rax, rcx, QWORD PTR [opb+24]
+    adcx r12, rcx
+    adox r13, rax
+    adcx r13, rbp
+    xor r14d, r14d
+    mov rdx, QWORD PTR [opa+16]
+    mulx rax, rcx, QWORD PTR [opb+0]
+    adcx r10, rcx
+    adox r11, rax
+    mulx rax, rcx, QWORD PTR [opb+8]
+    adcx r11, rcx
+    adox r12, rax
+    mulx rax, rcx, QWORD PTR [opb+16]
+    adcx r12, rcx
+    adox r13, rax
+    mulx rax, rcx, QWORD PTR [opb+24]
+    adcx r13, rcx
+    adox r14, rax
+    adcx r14, rbp
+    xor r15d, r15d
+    mov rdx, QWORD PTR [opa+24]
+    mulx rax, rcx, QWORD PTR [opb+0]
+    adcx r11, rcx
+    adox r12, rax
+    mulx rax, rcx, QWORD PTR [opb+8]
+    adcx r12, rcx
+    adox r13, rax
+    mulx rax, rcx, QWORD PTR [opb+16]
+    adcx r13, rcx
+    adox r14, rax
+    mulx rax, rcx, QWORD PTR [opb+24]
+    adcx r14, rcx
+    adox r15, rax
+    adcx r15, rbp
+    FIELD_REDUCE_D dst
+ENDM
+; The same, with the product doubled.
+FIELD_PRODUCT_DOUBLE MACRO dst, opa, opb
+    mov rdx, QWORD PTR [opa+0]
+    xor ebp, ebp
+    mulx r9, r8, QWORD PTR [opb+0]
+    mulx r10, rax, QWORD PTR [opb+8]
+    adcx r9, rax
+    mulx r11, rax, QWORD PTR [opb+16]
+    adcx r10, rax
+    mulx r12, rax, QWORD PTR [opb+24]
+    adcx r11, rax
+    adcx r12, rbp
+    xor r13d, r13d
+    mov rdx, QWORD PTR [opa+8]
+    mulx rax, rcx, QWORD PTR [opb+0]
+    adcx r9, rcx
+    adox r10, rax
+    mulx rax, rcx, QWORD PTR [opb+8]
+    adcx r10, rcx
+    adox r11, rax
+    mulx rax, rcx, QWORD PTR [opb+16]
+    adcx r11, rcx
+    adox r12, rax
+    mulx rax, rcx, QWORD PTR [opb+24]
+    adcx r12, rcx
+    adox r13, rax
+    adcx r13, rbp
+    xor r14d, r14d
+    mov rdx, QWORD PTR [opa+16]
+    mulx rax, rcx, QWORD PTR [opb+0]
+    adcx r10, rcx
+    adox r11, rax
+    mulx rax, rcx, QWORD PTR [opb+8]
+    adcx r11, rcx
+    adox r12, rax
+    mulx rax, rcx, QWORD PTR [opb+16]
+    adcx r12, rcx
+    adox r13, rax
+    mulx rax, rcx, QWORD PTR [opb+24]
+    adcx r13, rcx
+    adox r14, rax
+    adcx r14, rbp
+    xor r15d, r15d
+    mov rdx, QWORD PTR [opa+24]
+    mulx rax, rcx, QWORD PTR [opb+0]
+    adcx r11, rcx
+    adox r12, rax
+    mulx rax, rcx, QWORD PTR [opb+8]
+    adcx r12, rcx
+    adox r13, rax
+    mulx rax, rcx, QWORD PTR [opb+16]
+    adcx r13, rcx
+    adox r14, rax
+    mulx rax, rcx, QWORD PTR [opb+24]
+    adcx r14, rcx
+    adox r15, rax
+    adcx r15, rbp
+    FIELD_REDUCE_DOUBLE dst
+ENDM
+; Square the four words at opa into dst.
+FIELD_SQUARE_D MACRO dst, opa
+    mov r8, QWORD PTR [opa+0]
+    mov rbx, QWORD PTR [opa+8]
+    mov rsi, QWORD PTR [opa+16]
+    mov r15, QWORD PTR [opa+24]
+    mov rdx, r8
+    xor ebp, ebp
+    mulx r10, r9, rbx
+    mulx r11, rax, rsi
+    adcx r10, rax
+    mulx r12, rax, r15
+    adcx r11, rax
+    adcx r12, rbp
+    xor r13d, r13d
+    mov rdx, rbx
+    mulx rax, rcx, rsi
+    adcx r11, rcx
+    adox r12, rax
+    mulx rax, rcx, r15
+    adcx r12, rcx
+    adox r13, rax
+    adcx r13, rbp
+    mov rdx, rsi
+    mulx r14, rax, r15
+    add r13, rax
+    adc r14, 0
+    xor ebp, ebp
+    mov rdx, r8
+    mulx rax, r8, rdx
+    adcx r9, r9
+    adox r9, rax
+    mov rdx, rbx
+    mulx rax, rcx, rdx
+    adcx r10, r10
+    adox r10, rcx
+    adcx r11, r11
+    adox r11, rax
+    mov rdx, rsi
+    mulx rax, rcx, rdx
+    adcx r12, r12
+    adox r12, rcx
+    adcx r13, r13
+    adox r13, rax
+    mov rdx, r15
+    mov r15, rbp
+    mulx rax, rcx, rdx
+    adcx r14, r14
+    adox r14, rcx
+    adcx r15, r15
+    adox r15, rax
+    FIELD_REDUCE_D dst
+ENDM
+; The same, with the square doubled.
+FIELD_SQUARE_DOUBLE MACRO dst, opa
+    mov r8, QWORD PTR [opa+0]
+    mov rbx, QWORD PTR [opa+8]
+    mov rsi, QWORD PTR [opa+16]
+    mov r15, QWORD PTR [opa+24]
+    mov rdx, r8
+    xor ebp, ebp
+    mulx r10, r9, rbx
+    mulx r11, rax, rsi
+    adcx r10, rax
+    mulx r12, rax, r15
+    adcx r11, rax
+    adcx r12, rbp
+    xor r13d, r13d
+    mov rdx, rbx
+    mulx rax, rcx, rsi
+    adcx r11, rcx
+    adox r12, rax
+    mulx rax, rcx, r15
+    adcx r12, rcx
+    adox r13, rax
+    adcx r13, rbp
+    mov rdx, rsi
+    mulx r14, rax, r15
+    add r13, rax
+    adc r14, 0
+    xor ebp, ebp
+    mov rdx, r8
+    mulx rax, r8, rdx
+    adcx r9, r9
+    adox r9, rax
+    mov rdx, rbx
+    mulx rax, rcx, rdx
+    adcx r10, r10
+    adox r10, rcx
+    adcx r11, r11
+    adox r11, rax
+    mov rdx, rsi
+    mulx rax, rcx, rdx
+    adcx r12, r12
+    adox r12, rcx
+    adcx r13, r13
+    adox r13, rax
+    mov rdx, r15
+    mov r15, rbp
+    mulx rax, rcx, rdx
+    adcx r14, r14
+    adox r14, rcx
+    adcx r15, r15
+    adox r15, rax
+    FIELD_REDUCE_DOUBLE dst
+ENDM
+; Square opa, then add it to and subtract it from mem.
+FIELD_SQUARE_SUMDIFF MACRO sum, diff, mem, opa
+    mov r8, QWORD PTR [opa+0]
+    mov rbx, QWORD PTR [opa+8]
+    mov rsi, QWORD PTR [opa+16]
+    mov r15, QWORD PTR [opa+24]
+    mov rdx, r8
+    xor ebp, ebp
+    mulx r10, r9, rbx
+    mulx r11, rax, rsi
+    adcx r10, rax
+    mulx r12, rax, r15
+    adcx r11, rax
+    adcx r12, rbp
+    xor r13d, r13d
+    mov rdx, rbx
+    mulx rax, rcx, rsi
+    adcx r11, rcx
+    adox r12, rax
+    mulx rax, rcx, r15
+    adcx r12, rcx
+    adox r13, rax
+    adcx r13, rbp
+    mov rdx, rsi
+    mulx r14, rax, r15
+    add r13, rax
+    adc r14, 0
+    xor ebp, ebp
+    mov rdx, r8
+    mulx rax, r8, rdx
+    adcx r9, r9
+    adox r9, rax
+    mov rdx, rbx
+    mulx rax, rcx, rdx
+    adcx r10, r10
+    adox r10, rcx
+    adcx r11, r11
+    adox r11, rax
+    mov rdx, rsi
+    mulx rax, rcx, rdx
+    adcx r12, r12
+    adox r12, rcx
+    adcx r13, r13
+    adox r13, rax
+    mov rdx, r15
+    mov r15, rbp
+    mulx rax, rcx, rdx
+    adcx r14, r14
+    adox r14, rcx
+    adcx r15, r15
+    adox r15, rax
+    FIELD_REDUCE_SUMDIFF sum, diff, mem
+ENDM
+; Square the sum of opa and opb, then subtract it from mem.
+FIELD_SUMSQUARE_SUB MACRO dst, mem, opa, opb
+    mov r8, QWORD PTR [opa+0]
+    mov rbx, QWORD PTR [opa+8]
+    mov rsi, QWORD PTR [opa+16]
+    mov r15, QWORD PTR [opa+24]
+    add r8, QWORD PTR [opb+0]
+    adc rbx, QWORD PTR [opb+8]
+    adc rsi, QWORD PTR [opb+16]
+    adc r15, QWORD PTR [opb+24]
+    sbb rax, rax
+    and eax, 38
+    add r8, rax
+    adc rbx, 0
+    adc rsi, 0
+    adc r15, 0
+    sbb rax, rax
+    and eax, 38
+    add r8, rax
+    mov rdx, r8
+    xor ebp, ebp
+    mulx r10, r9, rbx
+    mulx r11, rax, rsi
+    adcx r10, rax
+    mulx r12, rax, r15
+    adcx r11, rax
+    adcx r12, rbp
+    xor r13d, r13d
+    mov rdx, rbx
+    mulx rax, rcx, rsi
+    adcx r11, rcx
+    adox r12, rax
+    mulx rax, rcx, r15
+    adcx r12, rcx
+    adox r13, rax
+    adcx r13, rbp
+    mov rdx, rsi
+    mulx r14, rax, r15
+    add r13, rax
+    adc r14, 0
+    xor ebp, ebp
+    mov rdx, r8
+    mulx rax, r8, rdx
+    adcx r9, r9
+    adox r9, rax
+    mov rdx, rbx
+    mulx rax, rcx, rdx
+    adcx r10, r10
+    adox r10, rcx
+    adcx r11, r11
+    adox r11, rax
+    mov rdx, rsi
+    mulx rax, rcx, rdx
+    adcx r12, r12
+    adox r12, rcx
+    adcx r13, r13
+    adox r13, rax
+    mov rdx, r15
+    mov r15, rbp
+    mulx rax, rcx, rdx
+    adcx r14, r14
+    adox r14, rcx
+    adcx r15, r15
+    adox r15, rax
+    FIELD_REDUCE_SUB dst, mem
+ENDM
+; sum = opa + opb and diff = opa - opb, modulo 2p.
+FIELD_SUMDIFF_D MACRO sum, diff, opa, opb
+    mov r8, QWORD PTR [opa+0]
+    mov r9, QWORD PTR [opa+8]
+    mov r10, QWORD PTR [opa+16]
+    mov r11, QWORD PTR [opa+24]
+    mov r12, r8
+    mov r13, r9
+    mov r14, r10
+    mov r15, r11
+    add r8, QWORD PTR [opb+0]
+    adc r9, QWORD PTR [opb+8]
+    adc r10, QWORD PTR [opb+16]
+    adc r11, QWORD PTR [opb+24]
+    sbb rax, rax
+    and eax, 38
+    add r8, rax
+    adc r9, 0
+    adc r10, 0
+    adc r11, 0
+    sbb rax, rax
+    and eax, 38
+    add r8, rax
+    mov QWORD PTR [sum+0], r8
+    mov QWORD PTR [sum+8], r9
+    mov QWORD PTR [sum+16], r10
+    mov QWORD PTR [sum+24], r11
+    sub r12, QWORD PTR [opb+0]
+    sbb r13, QWORD PTR [opb+8]
+    sbb r14, QWORD PTR [opb+16]
+    sbb r15, QWORD PTR [opb+24]
+    sbb rax, rax
+    and eax, 38
+    sub r12, rax
+    sbb r13, 0
+    sbb r14, 0
+    sbb r15, 0
+    sbb rax, rax
+    and eax, 38
+    sub r12, rax
+    mov QWORD PTR [diff+0], r12
+    mov QWORD PTR [diff+8], r13
+    mov QWORD PTR [diff+16], r14
+    mov QWORD PTR [diff+24], r15
+ENDM
+; dst = opa + opb, modulo 2p.
+FIELD_ADD_D MACRO dst, opa, opb
+    mov r8, QWORD PTR [opa+0]
+    mov r9, QWORD PTR [opa+8]
+    mov r10, QWORD PTR [opa+16]
+    mov r11, QWORD PTR [opa+24]
+    add r8, QWORD PTR [opb+0]
+    adc r9, QWORD PTR [opb+8]
+    adc r10, QWORD PTR [opb+16]
+    adc r11, QWORD PTR [opb+24]
+    sbb rax, rax
+    and eax, 38
+    add r8, rax
+    adc r9, 0
+    adc r10, 0
+    adc r11, 0
+    sbb rax, rax
+    and eax, 38
+    add r8, rax
+    mov QWORD PTR [dst+0], r8
+    mov QWORD PTR [dst+8], r9
+    mov QWORD PTR [dst+16], r10
+    mov QWORD PTR [dst+24], r11
+ENDM
+
+    ; p = 2p, with T when the flag asks
+ed_body_double PROC
+    FIELD_SQUARE_D rsp+8, rdi+0
+    FIELD_SQUARE_SUMDIFF rsp+40, rsp+72, rsp+8, rdi+32
+    FIELD_SQUARE_DOUBLE rsp+104, rdi+64
+    FIELD_ADD_D rsp+136, rsp+72, rsp+104
+    FIELD_SUMSQUARE_SUB rsp+168, rsp+40, rdi+0, rdi+32
+    FIELD_PRODUCT_D rdi+0, rsp+168, rsp+136
+    FIELD_PRODUCT_D rdi+32, rsp+72, rsp+40
+    FIELD_PRODUCT_D rdi+64, rsp+136, rsp+72
+    cmp DWORD PTR [rsp+200], 0
+    je ed_double_done8
+    FIELD_PRODUCT_D rdi+96, rsp+168, rsp+40
+ed_double_done8:
+    ret
+ed_body_double ENDP
+
+    ; p = p +- q, the sign from the flag
+ed_body_add PROC
+    cmp DWORD PTR [rsp+336], 0
+    jne ed_add_negative8
+    FIELD_SUMDIFF_D rsp+296, rsp+264, rsi+32, rsi+0
+    jmp ed_add_signed8
+ed_add_negative8:
+    FIELD_SUMDIFF_D rsp+264, rsp+296, rsi+32, rsi+0
+ed_add_signed8:
+    FIELD_SUMDIFF_D rsp+40, rsp+8, rdi+32, rdi+0
+    FIELD_PRODUCT_D rsp+8, rsp+8, rsp+264
+    FIELD_PRODUCT_D rsp+40, rsp+40, rsp+296
+    FIELD_PRODUCT_D rsp+72, rdi+96, rsi+96
+    mov rbx, QWORD PTR [rsp+328]
+    FIELD_PRODUCT_D rsp+72, rsp+72, rbx+0
+    FIELD_PRODUCT_DOUBLE rsp+104, rdi+64, rsi+64
+    FIELD_SUMDIFF_D rsp+168, rsp+136, rsp+40, rsp+8
+    cmp DWORD PTR [rsp+336], 0
+    jne ed_add_exchange8
+    FIELD_SUMDIFF_D rsp+232, rsp+200, rsp+104, rsp+72
+    jmp ed_add_tail8
+ed_add_exchange8:
+    FIELD_SUMDIFF_D rsp+200, rsp+232, rsp+104, rsp+72
+ed_add_tail8:
+    FIELD_PRODUCT_D rdi+0, rsp+136, rsp+200
+    FIELD_PRODUCT_D rdi+32, rsp+232, rsp+168
+    FIELD_PRODUCT_D rdi+64, rsp+200, rsp+232
+    FIELD_PRODUCT_D rdi+96, rsp+136, rsp+168
+    ret
+ed_body_add ENDP
+
+    ; void sharkssl_ed25519_double_adx(U64 *p, U32 needT)
+PUBLIC sharkssl_ed25519_double_adx
+sharkssl_ed25519_double_adx PROC FRAME
+    push rdi
+    .pushreg rdi
+    push rsi
+    .pushreg rsi
+    push rbx
+    .pushreg rbx
+    push rbp
+    .pushreg rbp
+    push r12
+    .pushreg r12
+    push r13
+    .pushreg r13
+    push r14
+    .pushreg r14
+    push r15
+    .pushreg r15
+    sub rsp, 336
+    .allocstack 336
+    .endprolog
+    mov rdi, rcx
+    mov DWORD PTR [rsp+192], edx
+    call ed_body_double
+    add rsp, 336
+    pop r15
+    pop r14
+    pop r13
+    pop r12
+    pop rbp
+    pop rbx
+    pop rsi
+    pop rdi
+    ret
+sharkssl_ed25519_double_adx ENDP
+
+    ; void sharkssl_ed25519_add_adx(U64 *p, const U64 *q, const U64 *d2, U32 negative)
+PUBLIC sharkssl_ed25519_add_adx
+sharkssl_ed25519_add_adx PROC FRAME
+    push rdi
+    .pushreg rdi
+    push rsi
+    .pushreg rsi
+    push rbx
+    .pushreg rbx
+    push rbp
+    .pushreg rbp
+    push r12
+    .pushreg r12
+    push r13
+    .pushreg r13
+    push r14
+    .pushreg r14
+    push r15
+    .pushreg r15
+    sub rsp, 336
+    .allocstack 336
+    .endprolog
+    mov rdi, rcx
+    mov rsi, rdx
+    mov QWORD PTR [rsp+320], r8
+    mov DWORD PTR [rsp+328], r9d
+    call ed_body_add
+    add rsp, 336
+    pop r15
+    pop r14
+    pop r13
+    pop r12
+    pop rbp
+    pop rbx
+    pop rsi
+    pop rdi
+    ret
+sharkssl_ed25519_add_adx ENDP
+
+    ; void sharkssl_ed25519_chain_adx(U64 *a, const U32 *plan, U32 steps, U64 *bucket, const U64 *d2)
+PUBLIC sharkssl_ed25519_chain_adx
+sharkssl_ed25519_chain_adx PROC FRAME
+    push rdi
+    .pushreg rdi
+    push rsi
+    .pushreg rsi
+    push rbx
+    .pushreg rbx
+    push rbp
+    .pushreg rbp
+    push r12
+    .pushreg r12
+    push r13
+    .pushreg r13
+    push r14
+    .pushreg r14
+    push r15
+    .pushreg r15
+    sub rsp, 384
+    .allocstack 384
+    .endprolog
+    mov rdi, rcx
+    mov QWORD PTR [rsp+344], rdx
+    mov DWORD PTR [rsp+352], r8d
+    mov QWORD PTR [rsp+360], r9
+    mov rax, QWORD PTR [rsp+488]
+    mov QWORD PTR [rsp+320], rax
+    mov QWORD PTR [rsp+336], rdi
+ed_chain_step:
+    mov rbx, QWORD PTR [rsp+344]
+    mov eax, DWORD PTR [rbx]
+    add QWORD PTR [rsp+344], 4
+    mov rdi, QWORD PTR [rsp+336]
+    mov DWORD PTR [rsp+368], eax
+    movzx ecx, ax
+    mov DWORD PTR [rsp+356], ecx
+    mov DWORD PTR [rsp+192], 0
+    test ecx, ecx
+    jz ed_chain_digit
+ed_chain_plain:
+    call ed_body_double
+    dec DWORD PTR [rsp+356]
+    jnz ed_chain_plain
+ed_chain_digit:
+    mov DWORD PTR [rsp+192], 1
+    call ed_body_double
+    mov rsi, rdi
+    mov eax, DWORD PTR [rsp+368]
+    shr eax, 16
+    test al, 16
+    jz ed_chain_first_done
+    mov edx, eax
+    and edx, 15
+    shl edx, 7
+    mov rdi, QWORD PTR [rsp+360]
+    add rdi, rdx
+    test al, 32
+    jnz ed_chain_first_copy
+    shr eax, 6
+    and eax, 1
+    mov DWORD PTR [rsp+328], eax
+    call ed_body_add
+    mov rdi, rsi
+    jmp ed_chain_first_done
+ed_chain_first_copy:
+    movups xmm0, XMMWORD PTR [rsi+0]
+    movups XMMWORD PTR [rdi+0], xmm0
+    movups xmm0, XMMWORD PTR [rsi+16]
+    movups XMMWORD PTR [rdi+16], xmm0
+    movups xmm0, XMMWORD PTR [rsi+32]
+    movups XMMWORD PTR [rdi+32], xmm0
+    movups xmm0, XMMWORD PTR [rsi+48]
+    movups XMMWORD PTR [rdi+48], xmm0
+    movups xmm0, XMMWORD PTR [rsi+64]
+    movups XMMWORD PTR [rdi+64], xmm0
+    movups xmm0, XMMWORD PTR [rsi+80]
+    movups XMMWORD PTR [rdi+80], xmm0
+    movups xmm0, XMMWORD PTR [rsi+96]
+    movups XMMWORD PTR [rdi+96], xmm0
+    movups xmm0, XMMWORD PTR [rsi+112]
+    movups XMMWORD PTR [rdi+112], xmm0
+    mov rdi, rsi
+ed_chain_first_done:
+    mov eax, DWORD PTR [rsp+368]
+    shr eax, 24
+    test al, 16
+    jz ed_chain_second_done
+    mov edx, eax
+    and edx, 15
+    shl edx, 7
+    mov rdi, QWORD PTR [rsp+360]
+    add rdi, rdx
+    test al, 32
+    jnz ed_chain_second_copy
+    shr eax, 6
+    and eax, 1
+    mov DWORD PTR [rsp+328], eax
+    call ed_body_add
+    mov rdi, rsi
+    jmp ed_chain_second_done
+ed_chain_second_copy:
+    movups xmm0, XMMWORD PTR [rsi+0]
+    movups XMMWORD PTR [rdi+0], xmm0
+    movups xmm0, XMMWORD PTR [rsi+16]
+    movups XMMWORD PTR [rdi+16], xmm0
+    movups xmm0, XMMWORD PTR [rsi+32]
+    movups XMMWORD PTR [rdi+32], xmm0
+    movups xmm0, XMMWORD PTR [rsi+48]
+    movups XMMWORD PTR [rdi+48], xmm0
+    movups xmm0, XMMWORD PTR [rsi+64]
+    movups XMMWORD PTR [rdi+64], xmm0
+    movups xmm0, XMMWORD PTR [rsi+80]
+    movups XMMWORD PTR [rdi+80], xmm0
+    movups xmm0, XMMWORD PTR [rsi+96]
+    movups XMMWORD PTR [rdi+96], xmm0
+    movups xmm0, XMMWORD PTR [rsi+112]
+    movups XMMWORD PTR [rdi+112], xmm0
+    mov rdi, rsi
+ed_chain_second_done:
+    dec DWORD PTR [rsp+352]
+    jnz ed_chain_step
+    add rsp, 384
+    pop r15
+    pop r14
+    pop r13
+    pop r12
+    pop rbp
+    pop rbx
+    pop rsi
+    pop rdi
+    ret
+sharkssl_ed25519_chain_adx ENDP
+
+    ; void sharkssl_ed25519_sqrMul_adx(U64 *r, const U64 *a, U32 n, const U64 *b)
+PUBLIC sharkssl_ed25519_sqrMul_adx
+sharkssl_ed25519_sqrMul_adx PROC FRAME
+    push rdi
+    .pushreg rdi
+    push rsi
+    .pushreg rsi
+    push rbx
+    .pushreg rbx
+    push rbp
+    .pushreg rbp
+    push r12
+    .pushreg r12
+    push r13
+    .pushreg r13
+    push r14
+    .pushreg r14
+    push r15
+    .pushreg r15
+    sub rsp, 64
+    .allocstack 64
+    .endprolog
+    mov QWORD PTR [rsp+32], rcx
+    mov rdi, rdx
+    mov DWORD PTR [rsp+48], r8d
+    mov QWORD PTR [rsp+40], r9
+    FIELD_SQUARE_D rsp+0, rdi+0
+    dec DWORD PTR [rsp+48]
+    jz ed_sqrmul_last
+ed_sqrmul_loop:
+    FIELD_SQUARE_D rsp+0, rsp+0
+    dec DWORD PTR [rsp+48]
+    jnz ed_sqrmul_loop
+ed_sqrmul_last:
+    mov rsi, QWORD PTR [rsp+32]
+    mov rdi, QWORD PTR [rsp+40]
+    FIELD_PRODUCT_D rsi+0, rsp+0, rdi+0
+    add rsp, 64
+    pop r15
+    pop r14
+    pop r13
+    pop r12
+    pop rbp
+    pop rbx
+    pop rsi
+    pop rdi
+    ret
+sharkssl_ed25519_sqrMul_adx ENDP
+
+    ; void sharkssl_ed25519_sqrMul2_adx(U64 *r, const U64 *a, U32 n, const U64 *b)
+PUBLIC sharkssl_ed25519_sqrMul2_adx
+sharkssl_ed25519_sqrMul2_adx PROC FRAME
+    push rdi
+    .pushreg rdi
+    push rsi
+    .pushreg rsi
+    push rbx
+    .pushreg rbx
+    push rbp
+    .pushreg rbp
+    push r12
+    .pushreg r12
+    push r13
+    .pushreg r13
+    push r14
+    .pushreg r14
+    push r15
+    .pushreg r15
+    sub rsp, 96
+    .allocstack 96
+    .endprolog
+    mov QWORD PTR [rsp+64], rcx
+    mov rdi, rdx
+    mov DWORD PTR [rsp+80], r8d
+    mov QWORD PTR [rsp+72], r9
+    FIELD_SQUARE_D rsp+0, rdi+0
+    FIELD_SQUARE_D rsp+32, rdi+32
+    dec DWORD PTR [rsp+80]
+    jz ed_sqrmul2_last
+ed_sqrmul2_loop:
+    FIELD_SQUARE_D rsp+0, rsp+0
+    FIELD_SQUARE_D rsp+32, rsp+32
+    dec DWORD PTR [rsp+80]
+    jnz ed_sqrmul2_loop
+ed_sqrmul2_last:
+    mov rsi, QWORD PTR [rsp+64]
+    mov rdi, QWORD PTR [rsp+72]
+    FIELD_PRODUCT_D rsi+0, rsp+0, rdi+0
+    FIELD_PRODUCT_D rsi+32, rsp+32, rdi+32
+    add rsp, 96
+    pop r15
+    pop r14
+    pop r13
+    pop r12
+    pop rbp
+    pop rbx
+    pop rsi
+    pop rdi
+    ret
+sharkssl_ed25519_sqrMul2_adx ENDP
+ENDIF
 
 FIELD_RESULT MACRO outptr
     lea rcx, [rsp+96]
@@ -1138,6 +2119,9 @@ xb_digit:
     xor eax, esi
     lea ecx, [r8-1]
     and eax, ecx
+    ; Bit 9 of the level marks a public scalar: read its entry directly.
+    test DWORD PTR [rsp+468], 512
+    jnz xb_direct
     dec eax
     mov ecx, r8d
     vmovd xmm3, eax
@@ -1153,6 +2137,17 @@ xb_read:
     add rdi, 384
     sub ecx, 4
     jnz xb_read
+    jmp xb_selected
+xb_direct:
+    lea eax, [rax+rax*2]
+    shl eax, 5
+    vmovdqu ymm0, YMMWORD PTR [rdi+rax]
+    vmovdqu ymm1, YMMWORD PTR [rdi+rax+32]
+    vmovdqu ymm2, YMMWORD PTR [rdi+rax+64]
+    lea eax, [r8+r8*2]
+    shl eax, 5
+    add rdi, rax
+xb_selected:
     mov QWORD PTR [rsp+440], rdi
     ; To negate the point, exchange (y+x)/2 and (y-x)/2 and negate dxy.
     ; For 0 <= t < p, 2p - t is the complement of t less 37.

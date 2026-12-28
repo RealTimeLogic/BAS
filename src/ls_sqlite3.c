@@ -3,7 +3,7 @@
 ** Author: Tiago Dionizio, Eduardo Quintao
 ** See Copyright Notice in license.html
 
-** $Id: ls_sqlite3.c 6657 2026-10-28 18:19:39Z wini $
+** $Id: ls_sqlite3.c 7268 2026-12-28 15:01:04Z wini $
 */
 
 #ifdef _WIN32
@@ -30,7 +30,12 @@
 #define BASQLWEAKKEY "_BASQL3WK"
 
 #include "balua.h"
+#if defined(MAKO_USE_SYSTEM_SQLITE) && MAKO_USE_SYSTEM_SQLITE
+/* Do not pick up an adjacent amalgamation header for the system library. */
+#include <sqlite3.h>
+#else
 #include "sqlite3.h"
+#endif
 #include "lua.h"
 #include "lauxlib.h"
 #include "luasql.h"

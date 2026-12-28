@@ -10,7 +10,7 @@
  ****************************************************************************
  *   PROGRAM MODULE
  *
- *   $Id: SharkSslEx.h 7245 2026-12-21 18:19:10Z wini $
+ *   $Id: SharkSslEx.h 7255 2026-12-22 19:11:01Z wini $
  *
  *   COPYRIGHT:  Real Time Logic LLC, 2013 - 2026
  *
@@ -170,6 +170,7 @@ typedef enum
 
 /** @} */ /* end group SharkSslInfoAndCodes */ 
 
+#if (SHARKSSL_SSL_SERVER_CODE || SHARKSSL_SSL_CLIENT_CODE)
 /**
  * @addtogroup SharkSslApi
  * @{
@@ -199,6 +200,7 @@ SHARKSSL_API SharkSslConTrust SharkSslCon_trusted(
    SharkSslCon *o, const char *name, SharkSslCertInfo **cPtr);
 
 /** @} */ /* end group SharkSslApi */ 
+#endif
 
 #ifdef __cplusplus
 }

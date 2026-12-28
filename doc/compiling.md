@@ -10,9 +10,29 @@ Both use the Barracuda App Server (BAS) library in this repository. You can star
 | --- | --- |
 | Evaluate BAS or use a precompiled package | Select your platform on the [BAS download page](https://realtimelogic.com/downloads/bas/). |
 | Build or customize Mako Server for an HLOS | See [Mako Server (HLOS)](#mako-server-hlos). |
+| Package Mako for Linux | Choose [SQLite](#including-sqlite), [configuration and trace paths](#mako-server-macros), and [resource timestamps](#linux). |
 | Integrate Xedge into an RTOS or firmware | See [Xedge (RTOS)](#xedge-rtos), [RTOS Build Examples](#rtos-build-examples), and [Porting Layers](#porting-layers). |
 
 For native Barracuda Embedded Web Server (BWS), REST, WebSocket, and Modern C++ projects, use the example chooser in the repository [README](../README.md#examples). The README also explains the available licenses.
+
+## Native BWS options
+
+Compile `src/BWS.c`, the port sources, and the application with matching
+definitions. Set `BA_ENABLE_AUTHENTICATION=0` to omit the Basic, Digest,
+and form authenticators. Sessions remain available.
+
+With SharkSSL enabled, initialize its RNG or configured provider before
+accepting connections. For HTTP-only BWS, `BA_ENABLE_SHARKSSL=0` removes
+SharkSSL. Sessions and Digest then use Windows or POSIX system randomness
+through `baHostGetEntropy()`, declared in `inc/BaServerLib.h`. With MinGW,
+link `-lbcrypt`.
+
+For other targets, build with `-DBA_BWS_GET_ENTROPY=myBoardRandom` and
+provide `int myBoardRandom(U8* buf, U16 len)` with C linkage. Fill the
+entire buffer with fresh secure random bytes and return zero. Return a
+nonzero value on failure. The function may be called concurrently.
+If randomness is unavailable, BWS refuses to create a session or issue a
+Digest nonce. Keep SharkSSL enabled for Mako and standalone Xedge.
 
 ## Shared BAS source
 
@@ -70,6 +90,12 @@ For a standard build, go to [Windows](#windows) or [Linux](#linux). The followin
 
 ![Mako Server Build Process](https://realtimelogic.com/ba/doc/en/examples/MakoServer/Build-Mako-Diagram.svg)
 
+### Random number initialization
+
+Before creating Lua, native Mako and xlua request 48 bytes from the operating system. Windows uses `BCryptGenRandom`. Linux uses `getrandom` where available. Older Linux and other POSIX hosts read `/dev/urandom`. The compiled softTPM secret belongs to key derivation and never seeds the generator.
+
+If startup cannot obtain the full buffer or SharkSSL rejects it, the host warns and continues. Scripts can run, but requests for secure random bytes fail. Mako leaves HTTPS, automatic certificate management and the built-in file server disabled when they need unavailable randomness. It keeps the configured HTTP setting. Restore the platform random source and restart the host. PSA provider initialization failures still stop startup.
+
 ### Preserve the softTPM product secret
 
 `mako.mk` selects `MAKO_SOFTTPM_KEY_HEADER="NewEncryptionKey.h"` when it
@@ -126,6 +152,16 @@ ChaCha20, Poly1305 and the dedicated X25519 hook. The x64 and ARM64 backends
 also enable BigInt, P-256 and P-384 assembly for configured algorithms. x64
 supports VAES, with an additional assembler check for GCC builds. Common C
 keeps the compiler's baseline CPU target.
+
+If you copy sources into your own project, keep the private headers
+[SharkSslChaChaPoly.h](../src/crypto/SharkSslChaChaPoly.h),
+[X64/SharkSslChaChaPoly_X64.h](../src/crypto/X64/SharkSslChaChaPoly_X64.h)
+and [X64/SharkSslAesGcm_X64.h](../src/crypto/X64/SharkSslAesGcm_X64.h)
+in their original locations under `src/crypto/`. The C files include them
+directly. After an update, rebuild the selected library and the matching
+`SharkSslCrypto_X64` and `SharkSslCrypto_X64_AVX2` assembly objects together.
+The combined x64 ChaCha20-Poly1305 path uses both
+`SHARKSSL_OPTIMIZED_CHACHA_ASM` and `SHARKSSL_OPTIMIZED_POLY1305_ASM`.
 
 Runtime CPU checks retain the constant-time C fallback when the required
 instructions are unavailable. The old `SHARKSSL_AES_SOFTWARE_CT` and
@@ -243,10 +279,11 @@ no additional object file.
 GCC/Clang System V AMD64 ELF (LP64) builds use `SharkSslMLDSA_X64.S`;
 MSVC uses `SharkSslMLDSA_X64.asm` with `ml64`. Both require
 `src/crypto/X64/SharkSslMLDSA_X64.inc` and
-`src/crypto/X64/SharkSslMLDSAKeccak4_X64.inc`. Keep the target header
-`TargConfig.h` on the compiler include path. The matrix header compiles into the existing
-aggregate, and `src/crypto/SharkSslKeccakIota.inc` must ship in portable and
-embedded packages too. The make dependencies rebuild the aggregate when the
+`src/crypto/X64/SharkSslMLDSAKeccak4_X64.inc`. The C code in `BAS.c` and
+`BWS.c` also includes [SharkSslMLDSAKeccak_X64.inc](../src/crypto/X64/SharkSslMLDSAKeccak_X64.inc).
+Keep both Keccak files in `src/crypto/X64` and leave them out of the object list.
+Keep the target header `TargConfig.h` on the compiler include path. Include
+`src/crypto/SharkSslKeccakIota.inc` in portable and embedded packages too. The make dependencies rebuild the aggregate when the
 constants change. The shared Keccak interface is available when any of
 `SHARKSSL_USE_SHAKE`, `SHARKSSL_USE_MLKEM`, or `SHARKSSL_USE_MLDSA` is enabled.
 
@@ -285,6 +322,15 @@ for provisioning instructions and for checking a signature through
 P-256, SHA-256, and HMAC independently of Keccak.
 
 ### Windows
+
+For Sparkplug B, place [lua-protobuf](https://github.com/starwing/lua-protobuf)
+beside BAS and BAS-Resources. Run the BAS-Resources `build/mako.cmd` script
+to create a matching `mako.zip`. The Visual Studio project enables the native
+`pb` module when it finds `../lua-protobuf/pb.c` relative to BAS. Use
+`/p:UseLuaProtobuf=true` to require it or `/p:UseLuaProtobuf=false` to omit it.
+If the checkout is elsewhere, pass `/p:LuaProtobufDir=C:\path\to\lua-protobuf`
+and supply a ZIP containing `SparkplugB.lua` and `rtl-sparkplug.pb` under `.lua/`.
+See the [resource build guide](https://github.com/RealTimeLogic/BAS-Resources/blob/main/build/README.md#sparkplug-b-descriptor).
 
 Open [mako.sln](../examples/MakoServer/VcMake/mako.sln) and select Debug or Release,
 with Win32 or x64. The project uses the installed Visual Studio C++ toolset and
@@ -368,6 +414,22 @@ For Linux and embedded Linux, see [Embedded Linux Web Interface Design](https://
 # Run in Bash from the directory that will contain the BAS checkout.
 bash <(wget -O - https://raw.githubusercontent.com/RealTimeLogic/BAS/main/LinuxBuild.sh)
 ```
+
+To use the distribution's [SQLite library](#including-sqlite), install its
+development package and export `MAKO_USE_SYSTEM_SQLITE=1` before running the
+script. This skips the SQLite download, even on the first build.
+
+For a repeatable `mako.zip`, set the optional `SOURCE_DATE_EPOCH` environment
+variable to a nonnegative integer number of seconds since the Unix epoch.
+From the BAS root, force the ZIP target to run when the timestamp changes.
+
+```sh
+# Use the same release time and minification settings on each build host.
+SOURCE_DATE_EPOCH=1700000000 MinifyMakoZip=no make -f mako.mk -B mako.zip
+```
+
+The [BAS-Resources build guide](https://github.com/RealTimeLogic/BAS-Resources/blob/main/build/README.md#reproducible-zip-files-on-linux)
+describes the required tools. The timestamp applies to locally built resources.
 
 The script builds `mako.zip` from source by default. To compile the executable
 and download the ready-to-run [Developer Edition resources](https://makoserver.net/documentation/developer-package/),
@@ -463,7 +525,29 @@ cl /O2^
 
 ### Including SQLite
 
-Mako Server can optionally be linked with SQLite and the [Lua SQLite bindings](https://realtimelogic.com/ba/doc/en/lua/luasql.html). Before running the command below, [download SQLite](https://www.sqlite.org/download.html) and copy `sqlite3.c` and `sqlite3.h` to `src`.
+On POSIX, install the SQLite development package (on Debian or Ubuntu,
+`libsqlite3-dev`) to build with the system library. From the BAS root:
+
+```sh
+# Use the system header and library even if src contains a downloaded SQLite.
+make -f mako.mk MAKO_USE_SYSTEM_SQLITE=1
+```
+
+The optional integer Make variable `MAKO_USE_SYSTEM_SQLITE` accepts two values.
+
+| Value | Direct build with `mako.mk` | `LinuxBuild.sh` |
+| --- | --- | --- |
+| `0` (default) | Compiles `src/sqlite3.c` if present. Without it, Mako omits SQL support. | Downloads SQLite when the local source is missing, then uses the bundled copy. |
+| `1` | Uses the target's `sqlite3.h` and links with `-lsqlite3`, even when local files exist. | Skips the download and passes the system selection to Make. |
+
+Check the Make output for `SQLite: system`, `SQLite: bundled`, or `SQLite: none`.
+Both SQLite builds expose the [Lua SQLite bindings](https://realtimelogic.com/ba/doc/en/lua/luasql.html).
+For cross-compilation, use the target's development files. The target library
+determines which extensions are available. Make adds `-lsqlite3` even when
+you override `XLIB`.
+
+To compile with bundled SQLite directly using GCC, [download SQLite](https://www.sqlite.org/download.html)
+and copy both `sqlite3.c` and `sqlite3.h` to `src`.
 
 ```sh
 # Run from the repository root with the required port sources.
@@ -575,11 +659,30 @@ Boolean switches accept numeric `0` or `1`. Options with several choices use the
 
 ### Mako Server Macros
 
+For a service that requires one configuration file, use `mako -c /etc/mako-server/mako.conf`.
+Without `-c`, Mako uses the search order below. To change the build defaults,
+export `CFLAGS` so Make can add its own flags. Clean the objects after
+changing these macros.
+
+```sh
+# Use distribution paths and preserve earlier trace entries across restarts.
+export CFLAGS='-DMAKO_SYSTEM_CONFIG_DIR=\"/etc/mako-server\" -DMAKO_SYSTEM_LOG_FILE=\"/var/log/mako-server.log\" -DMAKO_ENABLE_SYSTEM_LOG_APPEND=1'
+make -f mako.mk clean
+make -f mako.mk
+```
+
+- `MAKO_SYSTEM_CONFIG_DIR` is an optional directory string. It replaces the executable directory in the search for `mako.conf`. The current and home directories remain fallbacks. The executable directory still supplies `mako.zip`.
+- `MAKO_SYSTEM_LOG_FILE` is an optional POSIX filename string. The default is `"/var/log/mako.log"`. For a service running with `-s` or `-d`, ensure that the directory exists and the service can write the file.
+- `MAKO_ENABLE_SYSTEM_LOG_APPEND` is an optional integer. Use `0` (default) to truncate the system trace on open or `1` to append. Restart Mako after renaming a log. If opening the system file fails, fallback files still open in truncate mode.
+
+Other Mako features can be selected independently.
+
 - `BA_ENABLE_SHARKTRUST=0`: Do not include `tokengen.c`; disables the built-in SharkTrustX key.
 - `MAKO_ENABLE_LUA_MODULE_INTERFACE=1`: Enable loading [external Lua modules](https://makoserver.net/documentation/c-modules/). When using source builds, you can alternatively integrate additional [Lua bindings](https://realtimelogic.info/swig/) directly into your build.
 
 ### Xedge Macros
 
+- `XEDGE_USE_DEFAULT_ENTROPY=0` selects the platform hook `void xedgeGetEntropy(U8* buf, U16 len)` for native SharkSSL. This is the RTOS default. Fill all `len` bytes (currently 48) from a secure platform source before returning. If the read fails or times out, clear the buffer and handle the failure without returning. Xedge seeds SharkSSL and clears the buffer when the hook returns. Desktop Windows and POSIX builds default to 1 and supply the hook. PSA uses `xedgeInitPsa()`.
 - `BA_ENABLE_SHARKTRUST=0`: Disable SharkTrustX integration.
 - `BA_ENABLE_SOFTTPM_KEY_MATERIAL=0`: Exclude native softTPM key material (the default for a PSA consumer). Native builds default to 1 and include `EncryptionKey.h`; set the string macro `XEDGE_SOFTTPM_KEY_HEADER` to a generated header name to replace it.
 - `XEDGE_ENABLE_DISK_IO=0`: Build without local file-system integration (default: 1). When disk I/O is enabled, `XEDGE_USE_DEFAULT_DISK_IO_INIT` selects the supplied initializer; it defaults to 1 on Windows/POSIX and 0 on embedded targets, where the application supplies `xedgeInitDiskIo()`.

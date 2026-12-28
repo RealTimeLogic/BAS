@@ -33,6 +33,7 @@
 #include <stdlib.h>
 #ifdef _WIN32
 #include <direct.h>
+#define chdir _chdir
 #elif !__CODEWARRIOR__
 #include <unistd.h>
 #endif

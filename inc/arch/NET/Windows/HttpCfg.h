@@ -10,7 +10,7 @@
  ****************************************************************************
  *   PROGRAM MODULE
  *
- *   $Id: HttpCfg.h 7202 2026-12-16 19:37:27Z wini $
+ *   $Id: HttpCfg.h 7272 2026-12-28 23:22:56Z wini $
  *
  *   COPYRIGHT:  Real Time Logic LLC, 2002 - 2026
  *
@@ -55,6 +55,8 @@
 #endif
 
 #include <TargConfig.h>
+/* IPv4 also needs socklen_t and the multicast declarations. */
+#include <WS2tcpip.h>
 #ifndef BA_HAVE_TCP_KEEPALIVE_TUNING
 #define BA_HAVE_TCP_KEEPALIVE_TUNING BA_ENABLE_IPV6
 #endif
@@ -62,7 +64,6 @@
 #if BA_HAVE_TCP_KEEPALIVE_TUNING
 #include <Mstcpip.h>
 #endif
-#include <WS2tcpip.h>
 #ifndef BA_USE_GETADDRINFO
 #define BA_USE_GETADDRINFO 1
 #endif
@@ -167,54 +168,51 @@
       (addrMA)->isIp6=isIp6M; \
    }\
 } while(0)
-
-
-#define HttpSockaddr_gethostbyname(o, host, useIp6, status) do {\
-   *(status)=0;\
-   if(host) {\
-      struct addrinfo hints;\
-      struct addrinfo * retAddrInfoPtr;\
-      memset(&hints,0,sizeof(hints)); \
-      hints.ai_flags = AI_ALL;\
-      hints.ai_family = useIp6 ? AF_INET6 : AF_INET;\
-      if(!getaddrinfo(host, 0, &hints, &retAddrInfoPtr))\
-      {\
-         struct addrinfo * addrInfoPtr;\
-         addrInfoPtr = retAddrInfoPtr;\
-         if (addrInfoPtr->ai_family == AF_INET && !useIp6)\
-         {\
-            struct sockaddr_in * tempSockInPtr =\
-               (struct sockaddr_in*)addrInfoPtr->ai_addr;\
-            *((U32*)(o)->addr) = tempSockInPtr->sin_addr.s_addr;\
-            (o)->isIp6=FALSE;\
-         }\
-         else if(useIp6)\
-         {\
-            struct sockaddr_in6 * tempSockIn6Ptr =\
-               (struct sockaddr_in6*)addrInfoPtr->ai_addr;\
-            memcpy((o)->addr, &tempSockIn6Ptr->sin6_addr, 16);\
-            (o)->isIp6=TRUE;\
-         }\
-         else\
-            *(status)=-1;\
-      }\
-      else\
-         *(status)=-1;\
-   }\
-   else if(useIp6) {\
-      memset((o)->addr, 0, 16);\
-      (o)->isIp6=TRUE;\
-   }\
-   else {\
-      unsigned long ipAddr;\
-      ipAddr = baHtonl(INADDR_ANY);\
-      *((U32*)(o)->addr) = (U32)ipAddr;\
-      (o)->isIp6=FALSE;\
-   }\
-} while(0)
-
 #endif
 
+/* Keep the Windows lookup independent of the connect/sendto API.
+   IPv4-only builds explicitly selecting getaddrinfo already use the
+   generic BSD resolver. Leave custom port hooks in control. */
+#if (BA_ENABLE_IPV6 || !defined(BA_USE_GETADDRINFO) || !BA_USE_GETADDRINFO) && \
+    !defined(HttpSockaddr_gethostbyname) && !defined(socketInetAddr) && \
+    !defined(socketGethostbyname)
+#define HttpSockaddr_gethostbynameIp4(o, host, status) do { \
+   const char* winHost = (const char*)(host); \
+   (o)->isIp6=FALSE; \
+   *(status)=0; \
+   if(winHost) { \
+      struct addrinfo winHints, *winResult; \
+      memset(&winHints, 0, sizeof(winHints)); \
+      winHints.ai_family=AF_INET; \
+      /* Preserve inet_addr's short numeric forms, including 127.1. */ \
+      if(!BA_ENABLE_IPV6 && *winHost >= '0' && *winHost <= '9') \
+         winHints.ai_flags=AI_NUMERICHOST; \
+      *(status)=getaddrinfo(winHost, 0, &winHints, &winResult); \
+      if(*(status) == EAI_NONAME && winHints.ai_flags) { \
+         winHints.ai_flags=0; \
+         *(status)=getaddrinfo(winHost, 0, &winHints, &winResult); \
+      } \
+      if(!*(status)) { \
+         memcpy((o)->addr, &((struct sockaddr_in*)winResult->ai_addr)->sin_addr, 4); \
+         freeaddrinfo(winResult); \
+      } \
+      else \
+         *(status)=-1; \
+   } \
+   else \
+      memset((o)->addr, 0, 4); \
+} while(0)
+
+#define HttpSockaddr_gethostbyname(o, host, useIp6, status) do { \
+   if(useIp6) { \
+      HttpSockaddr_gethostbynameIp6(o, host, status); \
+      if(*(status)) \
+         *(status)=-1; \
+   } \
+   else \
+      HttpSockaddr_gethostbynameIp4(o, host, status); \
+} while(0)
+#endif
 
 #if BA_HAVE_TCP_KEEPALIVE_TUNING
 #define HttpSocket_setKeepAliveEx(o,enable,time,interval,statusPtr) do { \

@@ -10,7 +10,7 @@
  ****************************************************************************
  *   PROGRAM MODULE
  *
- *   $Id: HttpCfg.h 7202 2026-12-16 19:37:27Z wini $
+ *   $Id: HttpCfg.h 7272 2026-12-28 23:22:56Z wini $
  *
  *   COPYRIGHT:  Real Time Logic LLC, 2002 - 2026
  *
@@ -157,7 +157,7 @@
             *((U32*)(o)->addr) = tempSockInPtr->sin_addr.s_addr;\
             (o)->isIp6=FALSE;\
          }\
-         else if(useIp6)\
+         else if(addrInfoPtr->ai_family == AF_INET6 && useIp6)\
          {\
             struct sockaddr_in6 * tempSockIn6Ptr =\
                (struct sockaddr_in6*)addrInfoPtr->ai_addr;\
@@ -166,6 +166,7 @@
          }\
          else\
             *(status)=-1;\
+         freeaddrinfo(retAddrInfoPtr);\
       }\
       else\
          *(status)=-1;\

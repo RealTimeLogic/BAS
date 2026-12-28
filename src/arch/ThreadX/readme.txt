@@ -152,9 +152,24 @@ standalone Xedge build guide. Changing the secret changes derived keys,
 so plan migration of identities and encrypted data before replacing it on
 a deployed device.
 
-Seed native SharkSSL from your platform's cryptographic entropy source
-before using TLS or other cryptographic services. See "Memory and BAS
-initialization" below. For the softTPM security model, see:
+Implement xedgeGetEntropy() in the board startup code. XedgeStartup.c
+shows how to use the NXP true random number generator (TRNG).
+
+  void xedgeGetEntropy(U8* buf, U16 len);
+
+Return only after you have filled all len bytes of buf (currently 48)
+with fresh, unpredictable bytes. If the TRNG reports an error during
+initialization or a read, XedgeStartup.c clears the buffer, prints the
+error and halts the board. Choose how your board handles an error or
+timeout. If you can't fill the buffer, don't return to Xedge.
+
+Each call to barracuda() runs xedgeGetEntropy() once. Xedge passes the
+bytes to sharkssl_entropyEx() and clears the buffer. Xedge can't tell
+how unpredictable the bytes are. If your MCU has no hardware random
+number generator, see the timing jitter example in
+doc/en/C/reference/html/GuidesXedge.html#xedge-timing-jitter.
+
+For more on how softTPM protects keys, see
   https://realtimelogic.com/ba/doc/en/SoftTPM.html
 
 Debugger restarts and hook lifetime
@@ -162,8 +177,9 @@ Debugger restarts and hook lifetime
 
 When built with BA_ENABLE_LUA_DEBUGGER=1, Xedge can restart its Lua
 environment at the debugger's request. barracuda() shuts down the old BAS
-objects and Lua VM, then creates replacements within the same call. It
-reloads .config and calls the enabled initialization hooks again.
+objects and Lua VM, then creates replacements within the same call.
+Xedge reloads .config and runs the enabled per-VM hooks again. It does
+not call xedgeGetEntropy() a second time.
 
 The ThreadX kernel and your platform services continue running during this
 restart. Put Lua bindings and other per-VM setup in xedgeOpenAUX(), so each
@@ -308,15 +324,15 @@ Use baSetUnixTime with seconds since the Unix epoch to set or update the
 clock. Register your platform's fatal-error handler and trace output before
 entering the server.
 
-For native SharkSSL, seed the random generator before entering barracuda()
-or starting any other random-number consumer. Obtain the seed from your
-platform's cryptographic entropy source and pass the complete buffer to
-sharkssl_entropyEx(const U8* entropy, U16 len) in one call. entropy points to
-the seed bytes; len is their count. Check its int return value: zero means
-ready; nonzero is a startup failure. Then erase the temporary buffer with
-sharkssl_clear. Do not split the initial seed into word-sized calls. BAS's
-compatibility bootstrap does not replace your platform's entropy source
-or discard its earlier contribution.
+Xedge calls xedgeGetEntropy() for you. If you use the built-in
+SharkSSL random number generator in your own host, initialize it before
+you start worker threads or request random bytes. Creating a Lua state
+does not initialize the generator.
+
+Read at least 48 bytes from your platform's cryptographic random source
+and pass them in one call to sharkssl_entropyEx(const U8* entropy, U16 len).
+Check that the function returns zero. Use sharkssl_clear() to erase the
+temporary buffer whether the call succeeds or fails.
 
 Lua obtains current time from baGetUnixTime(), which returns BaTime. With
 BA_USE_C_RUNTIME_TIME=1, Lua retains C-runtime calendar conversion and

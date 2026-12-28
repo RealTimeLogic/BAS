@@ -88,12 +88,6 @@
         dest: "{{ builddir }}/lua-protobuf"
         update: yes
 
-    - name: Clone CBOR if not present
-      git:
-        repo: https://github.com/spc476/CBOR.git
-        dest: "{{ builddir }}/CBOR"
-        update: yes
-
     - name: Check if sqlite3.c exists
       stat:
         path: "{{ builddir }}/BAS/src/sqlite3.c"

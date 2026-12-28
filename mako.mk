@@ -14,7 +14,7 @@
 # The makefile is designed for the "Embedded Linux Web Based Device
 # Management" tutorial and will auto include the generated Lua
 # bindings if found. The makefile will also auto include SQLite, Lua
-# Protobuf, CBOR, and LPeg if found. LPeg can be installed as follows:
+# Protobuf and LPeg if found. LPeg can be installed as follows:
 # wget http://www.inf.puc-rio.br/~roberto/lpeg/lpeg-1.0.2.tar.gz
 # cd src
 # tar xvzf ../lpeg-1.0.2.tar.gz
@@ -74,7 +74,6 @@ endif
 #Optional
 export LPEGDIR=../LPeg
 export PROTOBUFDIR=../lua-protobuf
-export CBORDIR=../CBOR
 
 ifeq ($(WINDOWS),1)
 
@@ -162,13 +161,33 @@ else
 CFLAGS += $(D)BA_ENABLE_LUA_OPCUA=0
 endif
 
-#Do we have SQLite?
-ifneq (,$(wildcard src/sqlite3.c))
-$(info Including SQLite)
-SOURCE += ls_sqlite3.c luasql.c sqlite3.c
+# Explicit system selection takes priority over any downloaded amalgamation.
+MAKO_USE_SYSTEM_SQLITE ?= 0
+ifeq ($(MAKO_USE_SYSTEM_SQLITE),1)
+ifeq ($(WINDOWS),1)
+$(error MAKO_USE_SYSTEM_SQLITE requires a POSIX build)
+endif
+MAKO_SQL_MODE := system
+else ifneq ($(MAKO_USE_SYSTEM_SQLITE),0)
+$(error MAKO_USE_SYSTEM_SQLITE must be 0 or 1)
+else ifneq (,$(wildcard src/sqlite3.c))
+MAKO_SQL_MODE := bundled
+SOURCE += sqlite3.c
 else
-$(info Excluding SQLite)
+MAKO_SQL_MODE := none
 CFLAGS += $(D)MAKO_SQL_BACKEND=MAKO_SQL_NONE
+endif
+$(info SQLite: $(MAKO_SQL_MODE))
+ifneq ($(MAKO_SQL_MODE),none)
+SOURCE += ls_sqlite3.c luasql.c
+endif
+
+# Rebuild the two consumers when changing mode in the same object directory.
+ifneq ($(WINDOWS),1)
+$(ODIR)/MakoMain.o $(ODIR)/ls_sqlite3.o: $(ODIR)/.mako-sql-$(MAKO_SQL_MODE)
+$(ODIR)/.mako-sql-$(MAKO_SQL_MODE): | $(ODIR)
+	$(RM) $(ODIR)/.mako-sql-*
+	@echo $(MAKO_SQL_MODE) > "$@"
 endif
 
 #Do we have LPEG?
@@ -188,20 +207,16 @@ ifneq (,$(wildcard $(PROTOBUFDIR)/pb.c))
 $(info Including Lua Protobuf)
 CFLAGS += $(D)BA_ENABLE_LUA_PROTOBUF=1
 SOURCE += pb.c
+ifeq ($(UNAME_S),Linux)
+# lua-protobuf traverses field tables through different pointer types.
+# GCC can otherwise omit every field during ordered descriptor encoding.
+$(ODIR)/pb.o: private override CFLAGS += -fno-strict-aliasing
+$(ODIR)/pb.o: mako.mk
+endif
+mako.zip: $(wildcard $(BASRESDIR)/src/sparkplug/SparkplugB.lua $(BASRESDIR)/src/sparkplug/rtl-sparkplug.pb)
 VPATH += $(PROTOBUFDIR)
 else
 $(info Excluding Lua Protobuf)
-endif
-
-#Do we have CBOR?
-#https://github.com/spc476/CBOR
-ifneq (,$(wildcard $(CBORDIR)/cbor_c.c))
-$(info Including CBOR)
-CFLAGS += $(D)BA_ENABLE_LUA_CBOR=1
-SOURCE += cbor_c.c dnf.c
-VPATH += $(CBORDIR)
-else
-$(info Excluding Lua CBOR)
 endif
 
 ifneq (,$(wildcard MyCustomBindings.c))
@@ -235,10 +250,16 @@ MFT = $(D)
 O = .$(OBJEXT)
 include SharkSslAsm.mk
 
+ifeq ($(MAKO_SQL_MODE),system)
+# The x64 backend's private include path also exposes src/sqlite3.h.
+$(ODIR)/ls_sqlite3.o: private override CFLAGS := $(filter-out -I$(SHARKSSL_CRYPTO_DIR)/..,$(CFLAGS)) -DMAKO_USE_SYSTEM_SQLITE=1
+endif
+
 OBJS = $(SOURCE:%.c=$(ODIR)/%.$(OBJEXT)) $(SHARKSSL_ASM_OBJS)
 $(OBJS): $(SHARKSSL_STAMP)
 $(ODIR)/BAS.$(OBJEXT): src/crypto/SharkSslCryptoASM.h
-$(ODIR)/MakoMain.$(OBJEXT): $(ENCRYPTION_KEY_HEADER)
+$(ODIR)/MakoMain.$(OBJEXT): $(ENCRYPTION_KEY_HEADER) examples/MakoServer/src/MakoConfig.h inc/BaServerLib.h
+mako.zip: $(wildcard $(BASRESDIR)/src/mako/.config $(BASRESDIR)/src/mako/.openports $(BASRESDIR)/src/core/.lua/smq/cluster.lua)
 $(OBJS) $(SHARKSSL_STAMP): | $(ODIR)
 
 $(ODIR):
@@ -252,7 +273,7 @@ $(TARGET): $(ENCRYPTION_KEY_HEADER) $(OBJS) mako.zip
 ifeq ($(WINDOWS),1)
 	$(CC) /nologo /Fe$@ $(OBJS) $(XLIB)
 else
-	$(CC) -o $@ $(HEXEFLAGS) $(OBJS) $(XLIB)
+	$(CC) -o $@ $(HEXEFLAGS) $(OBJS) $(if $(filter system,$(MAKO_SQL_MODE)),-lsqlite3) $(XLIB)
 endif
 
 # Implicit rules for making object files from .c files
@@ -280,7 +301,7 @@ clean:
 ifeq ($(WINDOWS),1)
 	del /Q $(subst /,\,$(TARGET)) $(subst /,\,$(ODIR))\*.obj $(subst /,\,$(ODIR))\.sharkssl-* 2>NUL || exit 0
 else
-	rm -f $(TARGET) $(ODIR)/*.o $(ODIR)/.sharkssl-*
+	rm -f $(TARGET) $(ODIR)/*.o $(ODIR)/.sharkssl-* $(ODIR)/.mako-sql-*
 endif
 
 $(ENCRYPTION_KEY_HEADER):

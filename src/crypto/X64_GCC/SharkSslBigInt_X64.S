@@ -10,7 +10,7 @@
  ****************************************************************************
  *   PROGRAM MODULE
  *
- *   $Id: SharkSslBigInt_X64.S 7222 2026-12-18 14:44:54Z gianluca $
+ *   $Id: SharkSslBigInt_X64.S 7270 2026-12-28 15:24:18Z gianluca $
  *
  *   COPYRIGHT:  Real Time Logic LLC, 2026
  *
@@ -694,26 +694,122 @@ sharkssl_bigint_redc_x64:
    mov QWORD PTR [rdi - \displ], rax
 .endm
 
+/* Carry both chains across groups. LEA, JRCXZ and JMP preserve CF/OF. */
 .macro mont_row
    xor r10d, r10d
-.Lmont_eight\@:
-   xor eax, eax
-   mont_step 0, r10, r9
-   mont_step 8, r9, r10
-   mont_step 16, r10, r9
-   mont_step 24, r9, r10
-   mont_step 32, r10, r9
-   mont_step 40, r9, r10
-   mont_step 48, r10, r9
-   mont_step 56, r9, r10
+   test ecx, 8
+   jz .Lmont_sixteen\@
+   .irp off,0,16,32,48
+      mont_step \off, r10, r9
+      mont_step (\off+8), r9, r10
+   .endr
+   lea rsi, [rsi - 64]
+   lea rdi, [rdi - 64]
+   lea ecx, [rcx - 8]
+   jrcxz .Lmont_short\@
+   jmp .Lmont_sixteen\@
+.Lmont_short\@:
+   jmp .Lmont_done\@
+.Lmont_sixteen\@:
+   .irp off,0,16,32,48,64,80,96,112
+      mont_step \off, r10, r9
+      mont_step (\off+8), r9, r10
+   .endr
+   lea rsi, [rsi - 128]
+   lea rdi, [rdi - 128]
+   lea ecx, [rcx - 16]
+   jrcxz .Lmont_done\@
+   jmp .Lmont_sixteen\@
+.Lmont_done\@:
    mov eax, 0
    adcx r10, rax
    adox r10, rax
-   sub rsi, 64
-   sub rdi, 64
-   sub ecx, 8
-   jnz .Lmont_eight\@
 .endm
+
+/**
+ * Compute R^2 mod m only for a normalized PUBLIC verification modulus.
+ * m and result use BigInt word order. The 2n-word scratch holds the
+ * shifted remainder, initially (R-m)*R. The top bit of m is set, so
+ * R-m < m. Each iteration of normalized long division advances one
+ * radix-2^64 digit. The trial quotient is an upper bound and at most
+ * two add-backs are necessary. DIV and the corrections use public
+ * modulus data only. No signature, digest or private key is read.
+ */
+.p2align 4
+.globl sharkssl_bigint_public_r2_x64
+.hidden sharkssl_bigint_public_r2_x64
+.type sharkssl_bigint_public_r2_x64, @function
+sharkssl_bigint_public_r2_x64:
+   .cfi_startproc
+   save_regs
+   mov r8d, edx
+   mov rbx, rcx
+   shr r8d, 1
+   lea r12, [rbx + r8*8]
+   mov rcx, r8
+   clc
+.Lr2_init:
+   mov rax, QWORD PTR [rsi + rcx*8 - 8]
+   movq xmm0, rax
+   pshufd xmm0, xmm0, 0xb1
+   movq rax, xmm0
+   mov QWORD PTR [rdi + rcx*8 - 8], rax
+   mov QWORD PTR [r12 + rcx*8 - 8], 0
+   mov rdx, 0
+   sbb rdx, rax
+   mov QWORD PTR [rbx + rcx*8 - 8], rdx
+   dec ecx
+   jnz .Lr2_init
+   pxor xmm0, xmm0
+   mov r11, QWORD PTR [rdi]
+.Lr2_next:
+   mov rdx, QWORD PTR [rbx]
+   mov rax, QWORD PTR [rbx + 8]
+   mov r9, -1
+   cmp rdx, r11
+   jae .Lr2_max
+   div r11
+   mov r9, rax
+.Lr2_max:
+   mov rcx, r8
+   xor r10d, r10d
+.Lr2_mul:
+   mov rax, r9
+   mul QWORD PTR [rdi + rcx*8 - 8]
+   add rax, r10
+   adc rdx, 0
+   sub QWORD PTR [rbx + rcx*8], rax
+   adc rdx, 0
+   mov r10, rdx
+   dec ecx
+   jnz .Lr2_mul
+   mov rdx, QWORD PTR [rbx]
+   sub rdx, r10
+   jnc .Lr2_advance
+.Lr2_fix:
+   mov rcx, r8
+   clc
+.Lr2_add:
+   mov rax, QWORD PTR [rdi + rcx*8 - 8]
+   adc QWORD PTR [rbx + rcx*8], rax
+   dec ecx
+   jnz .Lr2_add
+   adc rdx, 0
+   jnz .Lr2_fix
+.Lr2_advance:
+   add rbx, 8
+   cmp rbx, r12
+   jne .Lr2_next
+   mov ecx, r8d
+.Lr2_out:
+   mov rax, QWORD PTR [r12 + rcx*8 - 8]
+   rol rax, 32
+   mov QWORD PTR [rdi + rcx*8 - 8], rax
+   dec ecx
+   jnz .Lr2_out
+   restore_regs
+   .cfi_endproc
+.size sharkssl_bigint_public_r2_x64, .-sharkssl_bigint_public_r2_x64
 
 .p2align 4
 .globl sharkssl_bigint_monpro_x64
@@ -799,19 +895,33 @@ sharkssl_bigint_monpro_x64:
 .Lmont_four:
    shr ecx, 2
    jz .Lmont_store
+   test ecx, 1
+   jz .Lmont_loop
+   .irp off,0,16
+      mont_step \off, r10, r9
+      mont_step (\off+8), r9, r10
+   .endr
+   lea rsi, [rsi - 32]
+   lea rdi, [rdi - 32]
+   lea ecx, [rcx - 1]
+   jrcxz .Lmont_last
+   jmp .Lmont_loop
+.Lmont_last:
+   jmp .Lmont_carry
 .Lmont_loop:
-   xor eax, eax
-   mont_step 0, r10, r9
-   mont_step 8, r9, r10
-   mont_step 16, r10, r9
-   mont_step 24, r9, r10
+   .irp off,0,16,32,48
+      mont_step \off, r10, r9
+      mont_step (\off+8), r9, r10
+   .endr
+   lea rsi, [rsi - 64]
+   lea rdi, [rdi - 64]
+   lea ecx, [rcx - 2]
+   jrcxz .Lmont_carry
+   jmp .Lmont_loop
+.Lmont_carry:
    mov eax, 0
    adcx r10, rax
    adox r10, rax
-   sub rsi, 32
-   sub rdi, 32
-   dec ecx
-   jnz .Lmont_loop
 .Lmont_store:
    mov QWORD PTR [rdi], r10
    sub rbx, 16
@@ -823,19 +933,21 @@ sharkssl_bigint_monpro_x64:
    mov ecx, ebp
    xor eax, eax
 .Lmont_diag:
-   mov rdx, QWORD PTR [rsi - 8]
-   mulx r9, rax, rdx
-   mov rdi, QWORD PTR [rbx]
-   mov r10, QWORD PTR [rbx - 8]
-   adcx rdi, rdi
-   adox rdi, rax
-   adcx r10, r10
-   adox r10, r9
-   mov QWORD PTR [rbx], rdi
-   mov QWORD PTR [rbx - 8], r10
-   lea rsi, [rsi - 8]
-   lea rbx, [rbx - 16]
-   lea rcx, [rcx - 1]
+   .irp off,0,8,16,24
+      mov rdx, QWORD PTR [rsi - 8 - \off]
+      mulx r9, rax, rdx
+      mov rdi, QWORD PTR [rbx - 2*\off]
+      mov r10, QWORD PTR [rbx - 2*\off - 8]
+      adcx rdi, rdi
+      adox rdi, rax
+      adcx r10, r10
+      adox r10, r9
+      mov QWORD PTR [rbx - 2*\off], rdi
+      mov QWORD PTR [rbx - 2*\off - 8], r10
+   .endr
+   lea rsi, [rsi - 32]
+   lea rbx, [rbx - 64]
+   lea rcx, [rcx - 4]
    jrcxz .Lmont_reduce
    jmp .Lmont_diag
 

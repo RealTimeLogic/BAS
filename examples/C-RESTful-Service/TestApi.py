@@ -14,6 +14,9 @@ def print_response(r):
 def post_user(name, email):
     return requests.post(BASE_URL, json={"name": name, "email": email})
 
+r = requests.get(BASE_URL)
+assert r.status_code == 200 and r.json() == [], "Start with a fresh REST server"
+
 print("Creating 5 users:")
 for i in range(5):
     r = post_user(f"User{i+1}", f"user{i+1}@example.com")
@@ -37,6 +40,27 @@ print("Creating 6 more users to test DB full condition:")
 for i in range(6):
     r = post_user(f"ExtraUser{i+1}", f"extrauser{i+1}@example.com")
     print_response(r)
+    if i < 5:
+        assert r.status_code == 201 and r.json()["id"] == i + 6
+    else:
+        assert r.status_code == 500 and r.json()["error"] == "DB full"
+
+# Check the last slot, the first invalid ID, and reuse after deletion.
+r = requests.get(BASE_URL)
+assert r.status_code == 200 and [u["id"] for u in r.json()] == list(range(1, 11))
+last = f"{BASE_URL}/10"
+r = requests.get(last)
+assert r.status_code == 200 and r.json()["name"] == "ExtraUser5"
+r = requests.put(last, json={"name": "Updated", "email": "updated@example.com"})
+assert r.status_code == 200 and r.json()["id"] == 10
+r = requests.get(last)
+assert r.status_code == 200 and r.json()["name"] == "Updated"
+r = requests.get(f"{BASE_URL}/11")
+assert r.status_code == 404
+r = requests.delete(last)
+assert r.status_code == 204
+r = post_user("Replacement", "replacement@example.com")
+assert r.status_code == 201 and r.json()["id"] == 10
 
 # Delete every second user: 1, 3, 5, 7, 9
 print("Deleting every second user (1, 3, 5, 7, 9):")

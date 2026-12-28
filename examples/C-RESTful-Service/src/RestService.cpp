@@ -56,8 +56,9 @@ static void usersService(const char* path, const char* method, JVal* val, HttpRe
       {
          resp->setStatus(200);
          enc->beginArray();
-         for (ix = 0, user = users[0]; ix < MAX_USERS; user = users[++ix])
+         for (ix = 0; ix < MAX_USERS; ++ix)
          {
+            user = users[ix];
             if(user)
             {
                enc->set("{dss}", "id", ix + 1, "name", user->name, "email", user->email);
@@ -77,9 +78,9 @@ static void usersService(const char* path, const char* method, JVal* val, HttpRe
             val->get(&errObj, "{ss}", "name", &username, "email", &email);
             if(username && email)
             {
-               for (ix = 0, user = users[0]; ix < MAX_USERS; user = users[++ix])
+               for (ix = 0; ix < MAX_USERS; ++ix)
                {
-                  if(!user)
+                  if(!users[ix])
                      break;
                }
                if(ix < MAX_USERS)
@@ -103,7 +104,7 @@ static void usersService(const char* path, const char* method, JVal* val, HttpRe
          }
       }
    }
-   else if(*path == '/' && strlen(path + 1) > 0 && (id = atoi(path + 1)) > 0 && id < MAX_USERS)
+   else if(*path == '/' && strlen(path + 1) > 0 && (id = atoi(path + 1)) > 0 && id <= MAX_USERS)
    {
       if(strcmp(method, "GET") == 0)
       {

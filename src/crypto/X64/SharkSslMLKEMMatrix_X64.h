@@ -10,7 +10,7 @@
  ****************************************************************************
  *   PROGRAM MODULE
  *
- *   $Id: SharkSslMLKEMMatrix_X64.h 7247 2026-12-21 20:34:02Z gianluca $
+ *   $Id: SharkSslMLKEMMatrix_X64.h 7266 2026-12-28 09:56:55Z gianluca $
  *
  *   COPYRIGHT:  Real Time Logic LLC, 2026
  *
@@ -36,6 +36,10 @@
 #ifndef SHARKSSL_MLKEM_MATRIX_X64_H
 #define SHARKSSL_MLKEM_MATRIX_X64_H
 
+/* Share the four-way permutation when the ML-DSA assembly is linked. */
+#if SHARKSSL_USE_MLDSA && SHARKSSL_OPTIMIZED_MLDSA_ASM
+#define SHARKSSL_KECCAK4_SEED_ONLY
+#endif
 #include "SharkSslKeccak4_X64.h"
 
 
@@ -125,9 +129,14 @@ static SHARKSSL_X64_AVX2 U32 sharkssl_mlkem_sampleBlock(U16 *poly, U32 count, co
  * matrix fits in four streams. Keep the second row in extra[].
  */
 static SHARKSSL_X64_AVX2_ENTRY void sharkssl_mlkem_matrixRowAvx2(SharkSslMLKEMWorkspace *o,
-   SharkSslMLKEMPoly *extra, const SharkSslMLKEMPoly *vector, const U8 *rho, U32 row, U32 k, int transpose)
+                                                                 SharkSslMLKEMPoly *extra, const SharkSslMLKEMPoly *vector,
+                                                                 const U8 *rho, U32 row, U32 k, int transpose)
 {
+   #ifdef SHARKSSL_KECCAK4_SEED_ONLY
+   __m256i state[50];
+   #else
    __m256i state[25];
+   #endif
    U16 *poly[4] = { o->accumulator, o->temporary, extra[0], extra[1] };
    U32 count[4] = {0};
    U32 first = (MLK_SHAKE_SUFFIX << 16) | (transpose ? row : row << 8);
@@ -150,7 +159,11 @@ static SHARKSSL_X64_AVX2_ENTRY void sharkssl_mlkem_matrixRowAvx2(SharkSslMLKEMWo
    do
    {
       pending = 0;
+      #ifdef SHARKSSL_KECCAK4_SEED_ONLY
+      sharkssl_mldsa_permute4_avx2(state, state+25, mldsaPermuteTable);
+      #else
       sharkssl_keccak_permute4(state);
+      #endif
       for (i = 0; i < streams; ++i)
       {
          count[i] = sharkssl_mlkem_sampleBlock(poly[i], count[i], (const U8 *)state+i*sizeof(U64));

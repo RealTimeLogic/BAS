@@ -10,7 +10,7 @@
  ****************************************************************************
  *   PROGRAM MODULE
  *
- *   $Id: balua.h 7245 2026-12-21 18:19:10Z wini $
+ *   $Id: balua.h 7268 2026-12-28 15:01:04Z wini $
  *
  *   COPYRIGHT:  Real Time Logic LLC, 2008 - 2026
  *
@@ -102,6 +102,10 @@ extern "C" {
 /** Create a BAS Lua VM.
     Use this macro instead of calling _balua_create() directly so the
     runtime can verify the BAS library version.
+    Native hosts must initialize SharkSSL with at least 48 secure platform
+    bytes via sharkssl_entropyEx before cryptographic use and worker startup.
+    Lua state creation supplies no cryptographic entropy. A working Lua
+    state does not imply that secure randomness is available.
     @param p Required pointer to initialized BaLua_param. The structure is copied;
     referenced resources are borrowed. In a normal server build, set L to NULL
     and provide vmio. BA_ENABLE_SERVER=0 instead requires an existing L.

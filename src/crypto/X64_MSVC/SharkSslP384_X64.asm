@@ -10,7 +10,7 @@
 ; ***************************************************************************
 ;   PROGRAM MODULE
 ; 
-;   $Id: SharkSslP384_X64.asm 7182 2026-12-14 06:53:10Z gianluca $
+;   $Id: SharkSslP384_X64.asm 7261 2026-12-26 13:14:37Z gianluca $
 ; 
 ;   COPYRIGHT:  Real Time Logic LLC, 2026
 ; 
@@ -46,8 +46,8 @@
 ; Raw operands/results: twelve native U32 words, most significant first,
 ; canonical in [0,p). Full inputs are loaded before stores: exact aliases
 ; r == a, r == b and a == b work. All schedules/addresses are fixed.
-; Multiply uses BMI2 MULX and RORX. The caller must probe BMI2 first.
-; Add/sub use baseline x64 instructions; no vector state is used.
+; Multiply, add and subtract require BMI2. The caller probes it first.
+; SSE2 clears the product scratch space.
 ; 
 ; Six U64 limbs form the product. With R=2^384 and
 ; Q=R-p=1-2^32+2^96+2^128, split T=L+H*R and fold L+H*Q.
@@ -388,29 +388,20 @@ field_p384_reduce:
    mov QWORD PTR [rdx + 8], rax
    ror rcx, 32
    mov QWORD PTR [rdx], rcx
+; The eight saved registers and the 72-byte frame align the scratch area.
+   pxor xmm0, xmm0
+   movdqa XMMWORD PTR [rsp], xmm0
+   movdqa XMMWORD PTR [rsp + 16], xmm0
+   movdqa XMMWORD PTR [rsp + 32], xmm0
+   movdqa XMMWORD PTR [rsp + 48], xmm0
    xor eax, eax
-   mov QWORD PTR [rsp + 0], rax
-   mov QWORD PTR [rsp + 8], rax
-   mov QWORD PTR [rsp + 16], rax
-   mov QWORD PTR [rsp + 24], rax
-   mov QWORD PTR [rsp + 32], rax
-   mov QWORD PTR [rsp + 40], rax
-   mov QWORD PTR [rsp + 48], rax
-   mov QWORD PTR [rsp + 56], rax
    mov QWORD PTR [rsp + 64], rax
    xor ecx, ecx
    xor edx, edx
-   xor esi, esi
-   xor ebx, ebx
-   xor ebp, ebp
    xor r8d, r8d
    xor r9d, r9d
    xor r10d, r10d
    xor r11d, r11d
-   xor r12d, r12d
-   xor r13d, r13d
-   xor r14d, r14d
-   xor r15d, r15d
    add rsp, 72
    pop r15
    pop r14
@@ -439,111 +430,76 @@ sharkssl_p384_addmod64 PROC FRAME
    .pushreg rsi
    push rbx
    .pushreg rbx
-   push rbp
-   .pushreg rbp
    push r12
    .pushreg r12
-   push r13
-   .pushreg r13
-   push r14
-   .pushreg r14
-   push r15
-   .pushreg r15
    sub rsp, 8
    .allocstack 8
    .endprolog
    mov rdi, rcx
    mov rsi, rdx
    mov rdx, r8
-   mov r8, QWORD PTR [rsi + 40]
-   ror r8, 32
-   mov r9, QWORD PTR [rsi + 32]
-   ror r9, 32
-   mov r10, QWORD PTR [rsi + 24]
-   ror r10, 32
-   mov r11, QWORD PTR [rsi + 16]
-   ror r11, 32
-   mov r12, QWORD PTR [rsi + 8]
-   ror r12, 32
-   mov r13, QWORD PTR [rsi + 0]
-   ror r13, 32
-   mov r14, QWORD PTR [rdx + 40]
-   ror r14, 32
-   mov r15, QWORD PTR [rdx + 32]
-   ror r15, 32
-   mov rbx, QWORD PTR [rdx + 24]
-   ror rbx, 32
-   mov rbp, QWORD PTR [rdx + 16]
-   ror rbp, 32
-   mov rcx, QWORD PTR [rdx + 8]
-   ror rcx, 32
-   mov rax, QWORD PTR [rdx + 0]
-   ror rax, 32
-   add r8, r14
-   adc r9, r15
+   rorx r8, QWORD PTR [rsi + 40], 32
+   rorx rbx, QWORD PTR [rdx + 40], 32
+   add r8, rbx
+   rorx r9, QWORD PTR [rsi + 32], 32
+   rorx rbx, QWORD PTR [rdx + 32], 32
+   adc r9, rbx
+   rorx r10, QWORD PTR [rsi + 24], 32
+   rorx rbx, QWORD PTR [rdx + 24], 32
    adc r10, rbx
-   adc r11, rbp
-   adc r12, rcx
-   adc r13, rax
+   rorx r11, QWORD PTR [rsi + 16], 32
+   rorx rbx, QWORD PTR [rdx + 16], 32
+   adc r11, rbx
+   rorx rax, QWORD PTR [rsi + 8], 32
+   rorx rbx, QWORD PTR [rdx + 8], 32
+   adc rax, rbx
+   rorx rcx, QWORD PTR [rsi + 0], 32
+   rorx rbx, QWORD PTR [rdx + 0], 32
+   adc rcx, rbx
+; Include the carry in the subtraction. Add p back only on borrow.
    mov edx, 0
    adc rdx, 0
-   mov r14, r8
-   mov r15, r9
-   mov rbx, r10
-   mov rbp, r11
-   mov rcx, r12
-   mov rax, r13
-   mov rsi, 0ffffffffh
-   sub r14, rsi
-   mov rsi, 0ffffffff00000000h
-   sbb r15, rsi
-   mov rsi, -2
-   sbb rbx, rsi
-   mov rsi, -1
-   sbb rbp, rsi
-   mov rsi, -1
-   sbb rcx, rsi
-   mov rsi, -1
-   sbb rax, rsi
+   mov esi, 0ffffffffh
+   sub r8, rsi
+   not rsi
+   sbb r9, rsi
+   sbb r10, -2
+   sbb r11, -1
+   sbb rax, -1
+   sbb rcx, -1
    sbb rdx, 0
-   cmovnc r8, r14
-   cmovnc r9, r15
-   cmovnc r10, rbx
-   cmovnc r11, rbp
-   cmovnc r12, rcx
-   cmovnc r13, rax
-   ror r8, 32
+   mov esi, edx
+   mov rbx, rdx
+   shl rbx, 32
+   mov r12, rdx
+   and r12, -2
+   add r8, rsi
+   adc r9, rbx
+   adc r10, r12
+   adc r11, rdx
+   adc rax, rdx
+   adc rcx, rdx
+   rorx r8, r8, 32
    mov QWORD PTR [rdi + 40], r8
-   ror r9, 32
+   rorx r9, r9, 32
    mov QWORD PTR [rdi + 32], r9
-   ror r10, 32
+   rorx r10, r10, 32
    mov QWORD PTR [rdi + 24], r10
-   ror r11, 32
+   rorx r11, r11, 32
    mov QWORD PTR [rdi + 16], r11
-   ror r12, 32
-   mov QWORD PTR [rdi + 8], r12
-   ror r13, 32
-   mov QWORD PTR [rdi + 0], r13
+   rorx rax, rax, 32
+   mov QWORD PTR [rdi + 8], rax
+   rorx rcx, rcx, 32
+   mov QWORD PTR [rdi + 0], rcx
    xor eax, eax
    xor ecx, ecx
    xor edx, edx
-   xor esi, esi
-   xor ebx, ebx
-   xor ebp, ebp
    xor r8d, r8d
    xor r9d, r9d
    xor r10d, r10d
    xor r11d, r11d
-   xor r12d, r12d
-   xor r13d, r13d
-   xor r14d, r14d
-   xor r15d, r15d
    add rsp, 8
-   pop r15
-   pop r14
-   pop r13
    pop r12
-   pop rbp
    pop rbx
    pop rsi
    pop rdi
@@ -559,97 +515,66 @@ sharkssl_p384_submod64 PROC FRAME
    .pushreg rsi
    push rbx
    .pushreg rbx
-   push rbp
-   .pushreg rbp
    push r12
    .pushreg r12
-   push r13
-   .pushreg r13
-   push r14
-   .pushreg r14
-   push r15
-   .pushreg r15
    sub rsp, 8
    .allocstack 8
    .endprolog
    mov rdi, rcx
    mov rsi, rdx
    mov rdx, r8
-   mov r8, QWORD PTR [rsi + 40]
-   ror r8, 32
-   mov r9, QWORD PTR [rsi + 32]
-   ror r9, 32
-   mov r10, QWORD PTR [rsi + 24]
-   ror r10, 32
-   mov r11, QWORD PTR [rsi + 16]
-   ror r11, 32
-   mov r12, QWORD PTR [rsi + 8]
-   ror r12, 32
-   mov r13, QWORD PTR [rsi + 0]
-   ror r13, 32
-   mov r14, QWORD PTR [rdx + 40]
-   ror r14, 32
-   mov r15, QWORD PTR [rdx + 32]
-   ror r15, 32
-   mov rbx, QWORD PTR [rdx + 24]
-   ror rbx, 32
-   mov rbp, QWORD PTR [rdx + 16]
-   ror rbp, 32
-   mov rcx, QWORD PTR [rdx + 8]
-   ror rcx, 32
-   mov rax, QWORD PTR [rdx + 0]
-   ror rax, 32
-   sub r8, r14
-   sbb r9, r15
+   rorx r8, QWORD PTR [rsi + 40], 32
+   rorx rbx, QWORD PTR [rdx + 40], 32
+   sub r8, rbx
+   rorx r9, QWORD PTR [rsi + 32], 32
+   rorx rbx, QWORD PTR [rdx + 32], 32
+   sbb r9, rbx
+   rorx r10, QWORD PTR [rsi + 24], 32
+   rorx rbx, QWORD PTR [rdx + 24], 32
    sbb r10, rbx
-   sbb r11, rbp
-   sbb r12, rcx
-   sbb r13, rax
+   rorx r11, QWORD PTR [rsi + 16], 32
+   rorx rbx, QWORD PTR [rdx + 16], 32
+   sbb r11, rbx
+   rorx rax, QWORD PTR [rsi + 8], 32
+   rorx rbx, QWORD PTR [rdx + 8], 32
+   sbb rax, rbx
+   rorx rcx, QWORD PTR [rsi + 0], 32
+   rorx rbx, QWORD PTR [rdx + 0], 32
+   sbb rcx, rbx
+; The borrow selects either p or zero for the correction.
    sbb rdx, rdx
-   mov r14d, 0ffffffffh
-   and r14, rdx
-   mov r15, 0ffffffff00000000h
-   and r15, rdx
-   mov rbx, -2
-   and rbx, rdx
-   add r8, r14
-   adc r9, r15
-   adc r10, rbx
+   mov esi, edx
+   mov rbx, rdx
+   shl rbx, 32
+   mov r12, rdx
+   and r12, -2
+   add r8, rsi
+   adc r9, rbx
+   adc r10, r12
    adc r11, rdx
-   adc r12, rdx
-   adc r13, rdx
-   ror r8, 32
+   adc rax, rdx
+   adc rcx, rdx
+   rorx r8, r8, 32
    mov QWORD PTR [rdi + 40], r8
-   ror r9, 32
+   rorx r9, r9, 32
    mov QWORD PTR [rdi + 32], r9
-   ror r10, 32
+   rorx r10, r10, 32
    mov QWORD PTR [rdi + 24], r10
-   ror r11, 32
+   rorx r11, r11, 32
    mov QWORD PTR [rdi + 16], r11
-   ror r12, 32
-   mov QWORD PTR [rdi + 8], r12
-   ror r13, 32
-   mov QWORD PTR [rdi + 0], r13
+   rorx rax, rax, 32
+   mov QWORD PTR [rdi + 8], rax
+   rorx rcx, rcx, 32
+   mov QWORD PTR [rdi + 0], rcx
    xor eax, eax
    xor ecx, ecx
    xor edx, edx
-   xor esi, esi
-   xor ebx, ebx
-   xor ebp, ebp
    xor r8d, r8d
    xor r9d, r9d
    xor r10d, r10d
    xor r11d, r11d
-   xor r12d, r12d
-   xor r13d, r13d
-   xor r14d, r14d
-   xor r15d, r15d
    add rsp, 8
-   pop r15
-   pop r14
-   pop r13
    pop r12
-   pop rbp
    pop rbx
    pop rsi
    pop rdi

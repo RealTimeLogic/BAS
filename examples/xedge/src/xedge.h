@@ -10,7 +10,7 @@
  ****************************************************************************
  *   PROGRAM MODULE
  *
- *   $Id: xedge.h 7038 2026-11-30 20:47:21Z wini $
+ *   $Id: xedge.h 7271 2026-12-28 16:57:15Z wini $
  *
  *   COPYRIGHT:  Real Time Logic LLC, 2026
  *
@@ -34,7 +34,7 @@
  */
 
 /*
-  Declarations for xedgeInitPsa, xedgeInitDiskIo, and xedgeOpenAUX.
+  Declarations for the entropy, PSA, disk and auxiliary startup hooks.
   See details below.
   In addition:
   API designed to simplify the two following options as detailed in
@@ -80,12 +80,6 @@ void xedgeWait4Network(void);
  */
 void setDispExit(void);
 
-/* Native hosts may supply a checked, secure 48-byte initial buffer through
- * sharkssl_entropyEx before barracuda. balua_create retains a platform-neutral
- * weak bootstrap and preserves earlier seed contributions. Shared Lua Internet
- * reseeding runs later, after the standalone clock/SNTP gate opens; it is
- * supplemental public input and is not a security barrier before key creation.
- */
 #if SHARKSSL_PSA_CONSUMER
 /* Required platform hook in PSA builds. No arguments; return int 0 on success
  * or a nonzero error code to stop startup. Initialize entropy, hardware, and
@@ -101,6 +95,18 @@ void setDispExit(void);
  * See PsaSimInit.c for the Windows simulator implementation.
  */
 int xedgeInitPsa(void);
+#else
+/* Called once per barracuda() invocation before the dispatcher, ZIP or Lua.
+ * On an RTOS, fill all len bytes (currently 48) from a secure random source.
+ * Limit the wait for the source. If you cannot fill buf, clear it and
+ * handle the failure here without returning. Do not retain buf or call Lua.
+ * When you return, Xedge seeds the generator and clears buf.
+ * Desktop hosts supply the hook unless XEDGE_USE_DEFAULT_ENTROPY=0.
+ */
+#ifdef __cplusplus
+extern "C"
+#endif
+void xedgeGetEntropy(U8* buf, U16 len);
 #endif
 
 #if XEDGE_ENABLE_DISK_IO

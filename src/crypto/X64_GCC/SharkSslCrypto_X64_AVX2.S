@@ -11,7 +11,7 @@
  ****************************************************************************
  *   PROGRAM MODULE
  *
- *   $Id: SharkSslCrypto_X64_AVX2.S 6818 2026-11-08 21:18:02Z gianluca $
+ *   $Id: SharkSslCrypto_X64_AVX2.S 7260 2026-12-26 11:34:48Z gianluca $
  *
  *   COPYRIGHT:  Real Time Logic LLC, 2010 - 2026
  *
@@ -74,26 +74,28 @@ chacha_rol8_shuf: .byte 3,0,1,2, 7,4,5,6, 11,8,9,10, 15,12,13,14
 .endm
 
 /*  Rotate four independent B words with one saved helper for the whole group. */
-/*  ymm0 holds an A word; it is restored before the next arithmetic phase. */
-.macro CHACHA_ROT4 b0, b1, b2, b3, n
-    vmovdqu YMMWORD PTR [rsp+512], ymm0
-    vpslld ymm0, ymm\b0, \n
+/*  The fused loop uses YMM0. The pure loop saves YMM2 earlier for the shuffle mask. */
+.macro CHACHA_ROT4 b0, b1, b2, b3, n, tmp
+    .if !\tmp
+    vmovdqu YMMWORD PTR [rsp+512], ymm\tmp
+    .endif
+    vpslld ymm\tmp, ymm\b0, \n
     vpsrld ymm\b0, ymm\b0, (32 - \n)
-    vpor ymm\b0, ymm\b0, ymm0
-    vpslld ymm0, ymm\b1, \n
+    vpor ymm\b0, ymm\b0, ymm\tmp
+    vpslld ymm\tmp, ymm\b1, \n
     vpsrld ymm\b1, ymm\b1, (32 - \n)
-    vpor ymm\b1, ymm\b1, ymm0
-    vpslld ymm0, ymm\b2, \n
+    vpor ymm\b1, ymm\b1, ymm\tmp
+    vpslld ymm\tmp, ymm\b2, \n
     vpsrld ymm\b2, ymm\b2, (32 - \n)
-    vpor ymm\b2, ymm\b2, ymm0
-    vpslld ymm0, ymm\b3, \n
+    vpor ymm\b2, ymm\b2, ymm\tmp
+    vpslld ymm\tmp, ymm\b3, \n
     vpsrld ymm\b3, ymm\b3, (32 - \n)
-    vpor ymm\b3, ymm\b3, ymm0
-    vmovdqu ymm0, YMMWORD PTR [rsp+512]
+    vpor ymm\b3, ymm\b3, ymm\tmp
+    vmovdqu ymm\tmp, YMMWORD PTR [rsp+512]
 .endm
 
 /*  Execute each phase of four independent quarter-rounds before moving on. */
-.macro CHACHA_QR4 b0, b1, b2, b3, c0, c1, c2, c3, d0, d1, d2, d3
+.macro CHACHA_QR4 b0, b1, b2, b3, c0, c1, c2, c3, d0, d1, d2, d3, tmp=0
     vpaddd ymm0, ymm0, ymm\b0
     vpaddd ymm1, ymm1, ymm\b1
     vpaddd ymm2, ymm2, ymm\b2
@@ -102,10 +104,19 @@ chacha_rol8_shuf: .byte 3,0,1,2, 7,4,5,6, 11,8,9,10, 15,12,13,14
     vpxor ymm\d1, ymm\d1, ymm1
     vpxor ymm\d2, ymm\d2, ymm2
     vpxor ymm\d3, ymm\d3, ymm3
+    .if \tmp
+    vmovdqu YMMWORD PTR [rsp+512], ymm\tmp
+    vmovdqu ymm\tmp, YMMWORD PTR [rip+chacha_rol16_shuf]
+    vpshufb ymm\d0, ymm\d0, ymm\tmp
+    vpshufb ymm\d1, ymm\d1, ymm\tmp
+    vpshufb ymm\d2, ymm\d2, ymm\tmp
+    vpshufb ymm\d3, ymm\d3, ymm\tmp
+    .else
     CHACHA_ROT16 \d0
     CHACHA_ROT16 \d1
     CHACHA_ROT16 \d2
     CHACHA_ROT16 \d3
+    .endif
     vpaddd ymm\c0, ymm\c0, ymm\d0
     vpaddd ymm\c1, ymm\c1, ymm\d1
     vpaddd ymm\c2, ymm\c2, ymm\d2
@@ -114,7 +125,7 @@ chacha_rol8_shuf: .byte 3,0,1,2, 7,4,5,6, 11,8,9,10, 15,12,13,14
     vpxor ymm\b1, ymm\b1, ymm\c1
     vpxor ymm\b2, ymm\b2, ymm\c2
     vpxor ymm\b3, ymm\b3, ymm\c3
-    CHACHA_ROT4 \b0, \b1, \b2, \b3, 12
+    CHACHA_ROT4 \b0, \b1, \b2, \b3, 12, \tmp
     vpaddd ymm0, ymm0, ymm\b0
     vpaddd ymm1, ymm1, ymm\b1
     vpaddd ymm2, ymm2, ymm\b2
@@ -123,10 +134,19 @@ chacha_rol8_shuf: .byte 3,0,1,2, 7,4,5,6, 11,8,9,10, 15,12,13,14
     vpxor ymm\d1, ymm\d1, ymm1
     vpxor ymm\d2, ymm\d2, ymm2
     vpxor ymm\d3, ymm\d3, ymm3
+    .if \tmp
+    vmovdqu YMMWORD PTR [rsp+512], ymm\tmp
+    vmovdqu ymm\tmp, YMMWORD PTR [rip+chacha_rol8_shuf]
+    vpshufb ymm\d0, ymm\d0, ymm\tmp
+    vpshufb ymm\d1, ymm\d1, ymm\tmp
+    vpshufb ymm\d2, ymm\d2, ymm\tmp
+    vpshufb ymm\d3, ymm\d3, ymm\tmp
+    .else
     CHACHA_ROT8 \d0
     CHACHA_ROT8 \d1
     CHACHA_ROT8 \d2
     CHACHA_ROT8 \d3
+    .endif
     vpaddd ymm\c0, ymm\c0, ymm\d0
     vpaddd ymm\c1, ymm\c1, ymm\d1
     vpaddd ymm\c2, ymm\c2, ymm\d2
@@ -135,12 +155,12 @@ chacha_rol8_shuf: .byte 3,0,1,2, 7,4,5,6, 11,8,9,10, 15,12,13,14
     vpxor ymm\b1, ymm\b1, ymm\c1
     vpxor ymm\b2, ymm\b2, ymm\c2
     vpxor ymm\b3, ymm\b3, ymm\c3
-    CHACHA_ROT4 \b0, \b1, \b2, \b3, 7
+    CHACHA_ROT4 \b0, \b1, \b2, \b3, 7, \tmp
 .endm
 
-.macro CHACHA_DOUBLE_ROUND 
-    CHACHA_QR4 4,5,6,7, 8,9,10,11, 12,13,14,15
-    CHACHA_QR4 5,6,7,4, 10,11,8,9, 15,12,13,14
+.macro CHACHA_DOUBLE_ROUND
+    CHACHA_QR4 4,5,6,7, 8,9,10,11, 12,13,14,15, 2
+    CHACHA_QR4 5,6,7,4, 10,11,8,9, 15,12,13,14, 2
 .endm
 
 /*  Transpose word group g (words 4g..4g+3, word-major across 8 blocks). */
@@ -196,7 +216,7 @@ chacha_rol8_shuf: .byte 3,0,1,2, 7,4,5,6, 11,8,9,10, 15,12,13,14
 /*  word i of block j. Stack layout after the prologue: */
 /*    [rsp+0..512)    16 x 32-byte spill slots, i at [rsp+32*i] */
 /*    [rsp+512..544)  rotate scratch slot */
-/*    [rsp+544..704)  saved xmm6..xmm15 */
+/*  All XMM and YMM registers are caller-saved on SysV. */
 /*  [rsp+32*i] first holds the original state word i, then the final */
 /*  keystream word i during the transpose. */
 
@@ -341,53 +361,56 @@ sharkssl_chacha_crypt_avx2:
 .cfi_endproc
 .size .Lsharkssl_chacha_crypt_avx2, .-.Lsharkssl_chacha_crypt_avx2
 
+/* Transpose four words per block in place using four temporary registers. */
+.macro CHACHA_LANES a,b,c,d, t,u,v,w
+    vpunpckldq ymm\t, ymm\a, ymm\b
+    vpunpckhdq ymm\u, ymm\a, ymm\b
+    vpunpckldq ymm\v, ymm\c, ymm\d
+    vpunpckhdq ymm\w, ymm\c, ymm\d
+    vpunpcklqdq ymm\a, ymm\t, ymm\v
+    vpunpckhqdq ymm\b, ymm\t, ymm\v
+    vpunpcklqdq ymm\c, ymm\u, ymm\w
+    vpunpckhqdq ymm\d, ymm\u, ymm\w
+.endm
+
+/* Emit one half of blocks k and k+4 at the requested byte offset. */
+.macro CHACHA_HALF a,b, t,u, offset
+    vperm2i128 ymm\t, ymm\a, ymm\b, 0x20
+    vperm2i128 ymm\u, ymm\a, ymm\b, 0x31
+    vpxor ymm\t, ymm\t, YMMWORD PTR [rdx+\offset]
+    vmovdqu YMMWORD PTR [r8+\offset], ymm\t
+    vpxor ymm\u, ymm\u, YMMWORD PTR [rdx+256+\offset]
+    vmovdqu YMMWORD PTR [r8+256+\offset], ymm\u
+.endm
+
 .type .Lchacha_bulk, @function
 .Lchacha_bulk:
 .cfi_startproc
-    sub rsp, 704
-.cfi_adjust_cfa_offset 704
-    vmovdqu XMMWORD PTR [rsp+544], xmm6
-    vmovdqu XMMWORD PTR [rsp+560], xmm7
-    vmovdqu XMMWORD PTR [rsp+576], xmm8
-    vmovdqu XMMWORD PTR [rsp+592], xmm9
-    vmovdqu XMMWORD PTR [rsp+608], xmm10
-    vmovdqu XMMWORD PTR [rsp+624], xmm11
-    vmovdqu XMMWORD PTR [rsp+640], xmm12
-    vmovdqu XMMWORD PTR [rsp+656], xmm13
-    vmovdqu XMMWORD PTR [rsp+672], xmm14
-    vmovdqu XMMWORD PTR [rsp+688], xmm15
+    push rbp
+.cfi_adjust_cfa_offset 8
+.cfi_offset rbp,-16
+    mov rbp, rsp
+.cfi_def_cfa_register rbp
+    and rsp, -32
+    sub rsp, 544
 
     xor eax, eax
     cmp r9d, 512
     jb chacha_done
 
+    /* Keep the broadcast constants and key across all batches. */
+    .irp i,0,1,2,3,4,5,6,7,8,9,10,11
+        vpbroadcastd ymm\i, DWORD PTR [rcx+4*\i]
+        vmovdqu YMMWORD PTR [rsp+32*\i], ymm\i
+    .endr
+
+    jmp .Lchacha_first
+.p2align 5
     chacha_loop:
-/*  Broadcast the 16 state words across 8 lanes; word 12 receives the */
-/*  per-block counter increment. Keep the originals in the spill slots. */
-    vpbroadcastd ymm0, DWORD PTR [rcx]
-    vmovdqu YMMWORD PTR [rsp], ymm0
-    vpbroadcastd ymm1, DWORD PTR [rcx+4]
-    vmovdqu YMMWORD PTR [rsp+32], ymm1
-    vpbroadcastd ymm2, DWORD PTR [rcx+8]
-    vmovdqu YMMWORD PTR [rsp+64], ymm2
-    vpbroadcastd ymm3, DWORD PTR [rcx+12]
-    vmovdqu YMMWORD PTR [rsp+96], ymm3
-    vpbroadcastd ymm4, DWORD PTR [rcx+16]
-    vmovdqu YMMWORD PTR [rsp+128], ymm4
-    vpbroadcastd ymm5, DWORD PTR [rcx+20]
-    vmovdqu YMMWORD PTR [rsp+160], ymm5
-    vpbroadcastd ymm6, DWORD PTR [rcx+24]
-    vmovdqu YMMWORD PTR [rsp+192], ymm6
-    vpbroadcastd ymm7, DWORD PTR [rcx+28]
-    vmovdqu YMMWORD PTR [rsp+224], ymm7
-    vpbroadcastd ymm8, DWORD PTR [rcx+32]
-    vmovdqu YMMWORD PTR [rsp+256], ymm8
-    vpbroadcastd ymm9, DWORD PTR [rcx+36]
-    vmovdqu YMMWORD PTR [rsp+288], ymm9
-    vpbroadcastd ymm10, DWORD PTR [rcx+40]
-    vmovdqu YMMWORD PTR [rsp+320], ymm10
-    vpbroadcastd ymm11, DWORD PTR [rcx+44]
-    vmovdqu YMMWORD PTR [rsp+352], ymm11
+    .irp i,0,1,2,3,4,5,6,7,8,9,10,11
+        vmovdqu ymm\i, YMMWORD PTR [rsp+32*\i]
+    .endr
+.Lchacha_first:
     vpbroadcastd ymm12, DWORD PTR [rcx+48]
     vpaddd ymm12, ymm12, YMMWORD PTR [rip+chacha_counter_increment]
     vmovdqu YMMWORD PTR [rsp+384], ymm12
@@ -409,9 +432,13 @@ sharkssl_chacha_crypt_avx2:
     vpbroadcastd ymm15, DWORD PTR [rcx+60]
     vmovdqu YMMWORD PTR [rsp+480], ymm15
 
-.rept 10
+    /* Run one double round per iteration. */
+    mov r11d, 10
+.p2align 6
+.Lchacha_pair:
     CHACHA_DOUBLE_ROUND
-.endr
+    dec r11d
+    jnz .Lchacha_pair
 
 /*  Add the original state, counter included. */
     vpaddd ymm0, ymm0, YMMWORD PTR [rsp]
@@ -431,35 +458,26 @@ sharkssl_chacha_crypt_avx2:
     vpaddd ymm14, ymm14, YMMWORD PTR [rsp+448]
     vpaddd ymm15, ymm15, YMMWORD PTR [rsp+480]
 
-/*  Spill the final keystream words, then transpose word-major into */
-/*  block-major order. */
-    vmovdqu YMMWORD PTR [rsp], ymm0
-    vmovdqu YMMWORD PTR [rsp+32], ymm1
-    vmovdqu YMMWORD PTR [rsp+64], ymm2
-    vmovdqu YMMWORD PTR [rsp+96], ymm3
-    vmovdqu YMMWORD PTR [rsp+128], ymm4
-    vmovdqu YMMWORD PTR [rsp+160], ymm5
-    vmovdqu YMMWORD PTR [rsp+192], ymm6
-    vmovdqu YMMWORD PTR [rsp+224], ymm7
-    vmovdqu YMMWORD PTR [rsp+256], ymm8
-    vmovdqu YMMWORD PTR [rsp+288], ymm9
-    vmovdqu YMMWORD PTR [rsp+320], ymm10
-    vmovdqu YMMWORD PTR [rsp+352], ymm11
-    vmovdqu YMMWORD PTR [rsp+384], ymm12
-    vmovdqu YMMWORD PTR [rsp+416], ymm13
-    vmovdqu YMMWORD PTR [rsp+448], ymm14
-    vmovdqu YMMWORD PTR [rsp+480], ymm15
+    /* Spill only the last four words. Reuse emitted registers for the second half. */
+    .irp i,12,13,14,15
+        vmovdqu YMMWORD PTR [rsp+32*\i], ymm\i
+    .endr
+    CHACHA_LANES 0,1,2,3, 12,13,14,15
+    CHACHA_LANES 4,5,6,7, 12,13,14,15
+    CHACHA_HALF 0,4, 12,13, 0
+    CHACHA_HALF 1,5, 12,13, 64
+    CHACHA_HALF 2,6, 12,13, 128
+    CHACHA_HALF 3,7, 12,13, 192
 
-    CHACHA_TRANSPOSE_GROUP 0
-    CHACHA_TRANSPOSE_GROUP 1
-    CHACHA_TRANSPOSE_GROUP 2
-    CHACHA_TRANSPOSE_GROUP 3
-
-/*  Emit the 8 blocks and XOR with the input. */
-    CHACHA_EMIT_BLOCK 0
-    CHACHA_EMIT_BLOCK 1
-    CHACHA_EMIT_BLOCK 2
-    CHACHA_EMIT_BLOCK 3
+    .irp i,12,13,14,15
+        vmovdqu ymm\i, YMMWORD PTR [rsp+32*\i]
+    .endr
+    CHACHA_LANES 8,9,10,11, 0,1,2,3
+    CHACHA_LANES 12,13,14,15, 0,1,2,3
+    CHACHA_HALF 8,12, 0,1, 32
+    CHACHA_HALF 9,13, 0,1, 96
+    CHACHA_HALF 10,14, 0,1, 160
+    CHACHA_HALF 11,15, 0,1, 224
 
 /*  Advance the 64-bit block counter at ctx->state[12..13]. */
     add DWORD PTR [rcx+48], 8
@@ -474,25 +492,283 @@ sharkssl_chacha_crypt_avx2:
 
     chacha_done:
 /*  Wipe the state, keystream and rotate scratch slots. */
-    vpxor xmm0, xmm0, xmm0
+    vzeroall
 .irp off, 0,32,64,96,128,160,192,224,256,288,320,352,384,416,448,480,512
     vmovdqu YMMWORD PTR [rsp+\off], ymm0
 .endr
-    vmovdqu xmm6, XMMWORD PTR [rsp+544]
-    vmovdqu xmm7, XMMWORD PTR [rsp+560]
-    vmovdqu xmm8, XMMWORD PTR [rsp+576]
-    vmovdqu xmm9, XMMWORD PTR [rsp+592]
-    vmovdqu xmm10, XMMWORD PTR [rsp+608]
-    vmovdqu xmm11, XMMWORD PTR [rsp+624]
-    vmovdqu xmm12, XMMWORD PTR [rsp+640]
-    vmovdqu xmm13, XMMWORD PTR [rsp+656]
-    vmovdqu xmm14, XMMWORD PTR [rsp+672]
-    vmovdqu xmm15, XMMWORD PTR [rsp+688]
-    vzeroupper
-    add rsp, 704
-.cfi_adjust_cfa_offset -704
+    mov rsp, rbp
+    pop rbp
+.cfi_def_cfa rsp,8
+.cfi_restore rbp
     ret
 .cfi_endproc
 .size .Lchacha_bulk, .-.Lchacha_bulk
+
+
+/* RFC 8439 always pads the input segments to full 16-byte blocks.
+ * r8:r9:r10 are the low, middle and top limbs. Clamping makes r1 a
+ * multiple of four. Its coefficient at bit 128 becomes 5 * (r1 / 4).
+ * The top limb is at most four after folding and six before multiplication.
+ * With both key limbs below 2^60 all intermediate sums fit their registers. */
+.macro CCP_MUL
+    mov rax, r8
+    mul r11
+    mov r14, rax
+    mov r15, rdx
+    mov rax, r9
+    mul r13
+    add r14, rax
+    adc r15, rdx
+    mov rbx, r10
+    imul rbx, r11
+    imul r10, r13
+    add r15, r10
+    mov rax, r8
+    mul r12
+    add r15, rax
+    adc rbx, rdx
+    mov rax, r9
+    mul r11
+    add r15, rax
+    adc rbx, rdx
+
+    mov r10, rbx
+    and r10d, 3
+    shr rbx, 2
+    lea rax, [rbx+4*rbx]
+    mov r8, r14
+    mov r9, r15
+    add r8, rax
+    adc r9, 0
+    adc r10, 0
+.endm
+
+/* Process one public-length segment, reading only its available bytes. */
+.macro CCP_SEGMENT
+    cmp ecx, 16
+    jb .Lccp_tail\@
+.p2align 4
+.Lccp_loop\@:
+    add r8, QWORD PTR [rsi]
+    adc r9, QWORD PTR [rsi+8]
+    adc r10, 1
+    CCP_MUL
+    add rsi, 16
+    sub ecx, 16
+    cmp ecx, 16
+    jae .Lccp_loop\@
+.Lccp_tail\@:
+    test ecx, ecx
+    jz .Lccp_done\@
+    cmp ecx, 5
+    je .Lccp_five\@
+    cmp ecx, 13
+    je .Lccp_thirteen\@
+    pxor xmm5, xmm5
+    movdqu XMMWORD PTR [rsp], xmm5
+    mov rdi, rsp
+    rep movsb
+    mov rax, QWORD PTR [rsp]
+    mov rdx, QWORD PTR [rsp+8]
+    jmp .Lccp_add\@
+.Lccp_five\@:
+    movzx eax, BYTE PTR [rsi+4]
+    shl rax, 32
+    mov edx, DWORD PTR [rsi]
+    or rax, rdx
+    xor edx, edx
+    jmp .Lccp_add\@
+.Lccp_thirteen\@:
+    movzx edx, BYTE PTR [rsi+12]
+    shl rdx, 32
+    mov eax, DWORD PTR [rsi+8]
+    or rdx, rax
+    mov rax, QWORD PTR [rsi]
+.Lccp_add\@:
+    add r8, rax
+    adc r9, rdx
+    adc r10, 1
+    CCP_MUL
+.Lccp_done\@:
+.endm
+
+.macro CCP_BLOCK
+    add r8, QWORD PTR [rsi]
+    adc r9, QWORD PTR [rsi+8]
+    adc r10, 1
+    CCP_MUL
+    add rsi, 16
+.endm
+
+/* SysV: key, AAD, AAD length, ciphertext, ciphertext length, optional job.
+ * Return the tag in XMM0. A null job needs only scalar integer and SSE2
+ * instructions. The caller checks AVX2 support before passing a job.
+ * [rsp..rsp+543] is the usual ChaCha spill area, also used to pad a
+ * partial MAC block. Above it are the job, pad and public lengths. */
+/* Keep the original alignment of the fused entry point. */
+.p2align 5
+.skip 16,0x90
+.globl sharkssl_ccp_tag_x64
+.type sharkssl_ccp_tag_x64, @function
+sharkssl_ccp_tag_x64:
+.cfi_startproc
+    push rbx
+.cfi_adjust_cfa_offset 8
+.cfi_offset rbx, -16
+    push r12
+.cfi_adjust_cfa_offset 8
+.cfi_offset r12, -24
+    push r13
+.cfi_adjust_cfa_offset 8
+.cfi_offset r13, -32
+    push r14
+.cfi_adjust_cfa_offset 8
+.cfi_offset r14, -40
+    push r15
+.cfi_adjust_cfa_offset 8
+.cfi_offset r15, -48
+    sub rsp, 592
+.cfi_adjust_cfa_offset 592
+    mov QWORD PTR [rsp+544], r9
+
+    movdqu xmm0, XMMWORD PTR [rdi+16]
+    movq xmm1, rcx
+    movd xmm2, edx
+    movd xmm3, r8d
+    mov ecx, edx
+    movabs r11, 0x0ffffffc0fffffff
+    movabs r12, 0x0ffffffc0ffffffc
+    and r11, QWORD PTR [rdi]
+    and r12, QWORD PTR [rdi+8]
+    mov r13, r12
+    shr r13, 2
+    add r13, r12
+    xor r8d, r8d
+    xor r9d, r9d
+    xor r10d, r10d
+    CCP_SEGMENT
+    movq rsi, xmm1
+    movd ecx, xmm3
+    mov rdi, QWORD PTR [rsp+544]
+    test rdi, rdi
+    jz .Lccp_scalar
+    movdqu XMMWORD PTR [rsp+560], xmm0
+    movd DWORD PTR [rsp+576], xmm2
+    movd DWORD PTR [rsp+580], xmm3
+    mov DWORD PTR [rsp+584], ecx
+.p2align 5
+.Lccp_group:
+    .irp i,0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15
+        vpbroadcastd ymm\i, DWORD PTR [rdi+4*\i]
+    .endr
+    vpaddd ymm12, ymm12, YMMWORD PTR [rip+chacha_counter_increment]
+    .irp i,0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15
+        vmovdqu YMMWORD PTR [rsp+32*\i], ymm\i
+    .endr
+    /* Ten double rounds overlap 30 MAC blocks. Fold the last two blocks
+     * during feed-forward, before emitting any ciphertext for this group. */
+    mov ecx, 5
+.p2align 5
+.Lccp_round:
+    .rept 2
+        CHACHA_QR4 4,5,6,7, 8,9,10,11, 12,13,14,15
+        CCP_BLOCK
+        CCP_BLOCK
+        CHACHA_QR4 5,6,7,4, 10,11,8,9, 15,12,13,14
+        CCP_BLOCK
+    .endr
+    dec ecx
+    jnz .Lccp_round
+    CCP_BLOCK
+    .irp i,0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15
+        vpaddd ymm\i, ymm\i, YMMWORD PTR [rsp+32*\i]
+        vmovdqu YMMWORD PTR [rsp+32*\i], ymm\i
+    .endr
+    CCP_BLOCK
+    .irp i,0,1,2,3
+        CHACHA_TRANSPOSE_GROUP \i
+    .endr
+    /* Preserve the low limb while CHACHA_EMIT_BLOCK uses r8 for output. */
+    mov rax, r8
+    mov rdx, QWORD PTR [rdi+64]
+    mov r8, QWORD PTR [rdi+72]
+    .irp i,0,1,2,3
+        CHACHA_EMIT_BLOCK \i
+    .endr
+    mov r8, rax
+    add QWORD PTR [rdi+64], 512
+    add QWORD PTR [rdi+72], 512
+    add DWORD PTR [rdi+48], 8
+    sub DWORD PTR [rsp+584], 512
+    sub DWORD PTR [rdi+80], 1
+    jnz .Lccp_group
+    vzeroall
+    .irp i,0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16
+        vmovdqu YMMWORD PTR [rsp+32*\i], ymm0
+    .endr
+    movdqu xmm0, XMMWORD PTR [rsp+560]
+    movdqu XMMWORD PTR [rsp+560], xmm1
+    movd xmm2, DWORD PTR [rsp+576]
+    movd xmm3, DWORD PTR [rsp+580]
+    mov ecx, DWORD PTR [rsp+584]
+.Lccp_scalar:
+    CCP_SEGMENT
+    movd eax, xmm2
+    movd edx, xmm3
+    add r8, rax
+    adc r9, rdx
+    adc r10, 1
+    CCP_MUL
+
+    /* Select h or h - (2^130 - 5) with a carry mask, then add the pad. */
+    mov rax, r8
+    mov rdx, r9
+    add rax, 5
+    adc rdx, 0
+    adc r10, 0
+    shr r10, 2
+    neg r10
+    xor rax, r8
+    xor rdx, r9
+    and rax, r10
+    and rdx, r10
+    xor rax, r8
+    xor rdx, r9
+    movq r8, xmm0
+    psrldq xmm0, 8
+    movq r9, xmm0
+    add rax, r8
+    adc rdx, r9
+    movq xmm0, rax
+    movq xmm1, rdx
+    punpcklqdq xmm0, xmm1
+    pxor xmm1, xmm1
+    movdqu XMMWORD PTR [rsp], xmm1
+    xor eax, eax
+    xor edx, edx
+    xor r8d, r8d
+    xor r9d, r9d
+    xor r10d, r10d
+    xor r11d, r11d
+    add rsp, 592
+.cfi_adjust_cfa_offset -592
+    pop r15
+.cfi_adjust_cfa_offset -8
+.cfi_restore r15
+    pop r14
+.cfi_adjust_cfa_offset -8
+.cfi_restore r14
+    pop r13
+.cfi_adjust_cfa_offset -8
+.cfi_restore r13
+    pop r12
+.cfi_adjust_cfa_offset -8
+.cfi_restore r12
+    pop rbx
+.cfi_adjust_cfa_offset -8
+.cfi_restore rbx
+    ret
+.cfi_endproc
+.size sharkssl_ccp_tag_x64, .-sharkssl_ccp_tag_x64
 
 .section .note.GNU-stack,"",@progbits

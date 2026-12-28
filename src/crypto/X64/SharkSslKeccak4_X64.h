@@ -10,7 +10,7 @@
  ****************************************************************************
  *   PROGRAM MODULE
  *
- *   $Id: SharkSslKeccak4_X64.h 7247 2026-12-21 20:34:02Z gianluca $
+ *   $Id: SharkSslKeccak4_X64.h 7266 2026-12-28 09:56:55Z gianluca $
  *
  *   COPYRIGHT:  Real Time Logic LLC, 2026
  *
@@ -72,7 +72,36 @@ static SHARKSSL_X64_AVX2 void sharkssl_keccak_seed4(__m256i state[25], const U8 
 }
 
 
-#ifndef SHARKSSL_KECCAK4_SEED_ONLY
+#ifdef SHARKSSL_KECCAK4_SEED_ONLY
+/**
+ * Round constants, then 32-byte operands for the rotations: four byte
+ * rotations, the 16-bit one, and powers of two for the word products.
+ */
+#define MLD_X4_LANES(v)  UINT64_C(v), UINT64_C(v), UINT64_C(v), UINT64_C(v)
+#define MLD_X4_BYTES(v)  UINT64_C(v), UINT64_C(v) + UINT64_C(0x0808080808080808), \
+                         UINT64_C(v), UINT64_C(v) + UINT64_C(0x0808080808080808)
+#define KECCAK_RC(v) UINT64_C(v)
+static const U64 mldsaPermuteTable[] =
+{
+   #include "../SharkSslKeccakIota.inc"
+   ,
+   MLD_X4_BYTES(0x0605040302010007), /* rotate left by 8 */
+   MLD_X4_BYTES(0x0007060504030201), /* 56 */
+   MLD_X4_BYTES(0x0403020100070605), /* 24 */
+   MLD_X4_BYTES(0x0201000706050403), /* 40 */
+   MLD_X4_BYTES(0x0504030201000706), /* 16 */
+   MLD_X4_LANES(0x0008000800080008), /* 2^3 */
+   MLD_X4_LANES(0x0040004000400040), /* 2^6 */
+   MLD_X4_LANES(0x0400040004000400), /* 2^10 */
+   MLD_X4_LANES(0x4000400040004000)  /* 2^14 */
+};
+#undef KECCAK_RC
+#undef MLD_X4_BYTES
+#undef MLD_X4_LANES
+
+/* Permute four states. The first bank holds the input and the result. */
+extern void sharkssl_mldsa_permute4_avx2(__m256i *state, __m256i *bank, const U64 *table);
+#else
 #define KECCAK_RC(v) UINT64_C(v)
 static const U64 sharkssl_keccak_iota4[24] =
 {

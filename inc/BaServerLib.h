@@ -10,7 +10,7 @@
  ****************************************************************************
  *   PROGRAM MODULE
  *
- *   $Id: BaServerLib.h 7198 2026-12-16 14:29:00Z wini $
+ *   $Id: BaServerLib.h 7272 2026-12-28 23:22:56Z wini $
  *
  *   COPYRIGHT:  Real Time Logic LLC, 2002 - 2026
  *
@@ -101,6 +101,18 @@ BAI_FUNC BaBool httpParseDate(const char* str, BaTime* result);
    @{
  */
  
+
+#if (BA_ENABLE_SHARKSSL && !SHARKSSL_PSA_CONSUMER) || \
+    (!BA_ENABLE_SHARKSSL && !defined(BA_BWS_GET_ENTROPY))
+/** Read len random bytes from the host operating system.
+ * Used for native SharkSSL seeding and by BWS without a port entropy hook
+ * when SharkSSL is disabled.
+ * @param[out] buf Caller-owned buffer. Clear it after use, even on failure.
+ * @param len Number of bytes to fill.
+ * @return Zero for a complete buffer, or -1 on failure. */
+BA_API int baHostGetEntropy(U8* buf, U16 len);
+#endif
+
 
 #ifdef INL_baConvBin2Hex
 

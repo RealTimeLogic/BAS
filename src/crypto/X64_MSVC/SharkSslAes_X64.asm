@@ -10,7 +10,7 @@
 ;****************************************************************************
 ;*   PROGRAM MODULE
 ;*
-;*   $Id: SharkSslAes_X64.asm 7164 2026-12-12 22:14:05Z gianluca $
+;*   $Id: SharkSslAes_X64.asm 7266 2026-12-28 09:56:55Z gianluca $
 ;*
 ;*   COPYRIGHT:  Real Time Logic LLC, 2026
 ;*
@@ -35,17 +35,32 @@
 
 ; SharkSSL AES-NI block cipher for Microsoft x64 MASM, the
 ; SHARKSSL_OPTIMIZED_AES_ASM backend of SharkSslAesCtx: ECB, CBC, CTR, CCM.
-; X64_GCC/SharkSslAes_X64.S is the same code with System V arguments.
+; X64_GCC/SharkSslAes_X64.S uses the System V ABI and a different
+; register allocation.
 ;
 ; rk holds the nr + 1 FIPS 197 round keys as bytes (a decryption context:
 ; the keys of the equivalent inverse cipher), written by SharkSslCrypto.c.
 ; AES-NI and the loads and stores are constant time: no key or data value
-; selects an address or a branch. The round count is public. Only the
-; volatile xmm0-xmm5 are used; they are cleared on return.
+; selects an address or a branch. Round and block counts are public.
+; Clear volatile vector temporaries and restore any nonvolatile registers.
 
 OPTION CASEMAP:NONE
 
+.data?
+aes_avx BYTE ?
+
 .code
+
+; Clear the upper halves only when the caller can use AVX. The probe
+; checks XSAVE, OSXSAVE, AVX and both required XCR0 bits before enabling
+; the instruction. Concurrent initializers publish the same byte.
+AES_ENTER MACRO
+    LOCAL legacy
+    cmp BYTE PTR [aes_avx], 0
+    je legacy
+    vzeroupper
+legacy:
+ENDM
 
 ; r10 = rk + 16 * nr, r11 = 16 - 16 * nr. Clobbers rax.
 AES_SETUP MACRO rk, nr32
@@ -165,7 +180,7 @@ ecb_done:
     AES_CLEAR
 ENDM
 
-; rcx = ctr, little-endian 128-bit; rsi:rdi = its low and high halves.
+; R8 = little-endian 128-bit counter, RSI:RDI = its low and high halves.
 AES_CTR_BLOCK MACRO x
     add rsi, 1
     adc rdi, 0
@@ -188,9 +203,22 @@ sharkssl_aes_hw_probe PROC FRAME
     mov eax, 1
     xor ecx, ecx
     cpuid
-    shr ecx, 25
-    and ecx, 1
-    mov edx, ecx
+    test ecx, 02000000h
+    jz probe_no_aes
+    and ecx, 01C000000h
+    cmp ecx, 01C000000h
+    jne probe_aes
+    xor ecx, ecx
+    xgetbv
+    and eax, 6
+    cmp eax, 6
+    jne probe_aes
+    mov BYTE PTR [aes_avx], 1
+probe_aes:
+    mov edx, 1
+    jmp probe_done
+probe_no_aes:
+    xor edx, edx
 probe_done:
     mov eax, edx
     pop rbx
@@ -221,147 +249,421 @@ sharkssl_aes_hw_ecb_decrypt PROC
     ret
 sharkssl_aes_hw_ecb_decrypt ENDP
 
-; void sharkssl_aes_hw_cbc_encrypt(const U32 *rk, U32 nr, U8 vect[16], const U8 *in, U8 *out, U32 blocks)
+; RCX = round keys, EDX = round count, R8 = IV, R9 = input.
+; R10 = output, R11D = blocks. Fold the next plaintext and key zero
+; into the current last round, keeping the dependency between blocks
+; to the AES rounds. Recover the ciphertext in a separate register.
 PUBLIC sharkssl_aes_hw_cbc_encrypt
 ALIGN 16
 sharkssl_aes_hw_cbc_encrypt PROC
-    AES_SETUP rcx, edx
-    mov rcx, r8
-    mov rdx, r9
-    mov r8, QWORD PTR [rsp+40]
-    mov r9d, DWORD PTR [rsp+48]
-    movdqu xmm0, XMMWORD PTR [rcx]
-cbc_enc_loop:
-    test r9, r9
-    jz cbc_enc_done
-    movdqu xmm4, XMMWORD PTR [rdx]
-    pxor xmm0, xmm4
-    AES_ROUNDS1 aesenc, aesenclast
+    mov r11d, DWORD PTR [rsp+48]
+    test r11d, r11d
+    jz enc_return
+    AES_ENTER
+    mov r10, QWORD PTR [rsp+40]
+    mov eax, edx
+    shl eax, 4
+    movdqu xmm0, XMMWORD PTR [r8]
+    movdqu xmm3, XMMWORD PTR [r9]
+    movdqu xmm5, XMMWORD PTR [rcx]
+    movdqu xmm1, XMMWORD PTR [rcx+16]
+    movdqu xmm2, XMMWORD PTR [rcx+rax]
+    pxor xmm3, xmm5
+    pxor xmm0, xmm3
+enc_block:
+    aesenc xmm0, xmm1
+    FOR offkey, <32,48,64,80,96,112,128,144>
+        movdqu xmm4, XMMWORD PTR [rcx+offkey]
+        aesenc xmm0, xmm4
+    ENDM
+    cmp edx, 10
+    je enc_last
+    movdqu xmm4, XMMWORD PTR [rcx+160]
+    aesenc xmm0, xmm4
+    movdqu xmm4, XMMWORD PTR [rcx+176]
+    aesenc xmm0, xmm4
+    cmp edx, 12
+    je enc_last
+    movdqu xmm4, XMMWORD PTR [rcx+192]
+    aesenc xmm0, xmm4
+    movdqu xmm4, XMMWORD PTR [rcx+208]
+    aesenc xmm0, xmm4
+enc_last:
+    dec r11d
+    jz enc_final
+    movdqu xmm3, XMMWORD PTR [r9+16]
+    pxor xmm3, xmm5
+    movdqa xmm4, xmm2
+    pxor xmm4, xmm3
+    aesenclast xmm0, xmm4
+    pxor xmm3, xmm0
+    movdqu XMMWORD PTR [r10], xmm3
+    add r9, 16
+    add r10, 16
+    jmp enc_block
+enc_final:
+    aesenclast xmm0, xmm2
+    movdqu XMMWORD PTR [r10], xmm0
     movdqu XMMWORD PTR [r8], xmm0
-    add rdx, 16
-    add r8, 16
-    dec r9
-    jmp cbc_enc_loop
-cbc_enc_done:
-    movdqu XMMWORD PTR [rcx], xmm0
     AES_CLEAR
+enc_return:
     ret
 sharkssl_aes_hw_cbc_encrypt ENDP
 
-; void sharkssl_aes_hw_cbc_decrypt(const U32 *rk, U32 nr, U8 vect[16], const U8 *in, U8 *out, U32 blocks)
-; Every group reads its ciphertext before it writes: in == out works.
+; Share one unaligned key load across all active lanes.
+AES_LANES MACRO op, lanes
+    op xmm0, xmm4
+IF lanes GE 2
+    op xmm1, xmm4
+ENDIF
+IF lanes GE 4
+    op xmm2, xmm4
+    op xmm3, xmm4
+ENDIF
+IF lanes GE 6
+    op xmm6, xmm4
+    op xmm7, xmm4
+ENDIF
+IF lanes GE 8
+    op xmm8, xmm4
+    op xmm9, xmm4
+ENDIF
+IF lanes EQ 9
+    op xmm10, xmm4
+ENDIF
+ENDM
+
+AES_PARALLEL MACRO op, last, lanes
+    LOCAL final_round
+    movdqu xmm4, XMMWORD PTR [rcx]
+    AES_LANES pxor, lanes
+    FOR offkey, <16,32,48,64,80,96,112,128,144>
+        movdqu xmm4, XMMWORD PTR [rcx+offkey]
+        AES_LANES op, lanes
+    ENDM
+    movdqu xmm4, XMMWORD PTR [rcx+160]
+    cmp edx, 10
+    je final_round
+    AES_LANES op, lanes
+    movdqu xmm4, XMMWORD PTR [rcx+176]
+    AES_LANES op, lanes
+    movdqu xmm4, XMMWORD PTR [rcx+192]
+    cmp edx, 12
+    je final_round
+    AES_LANES op, lanes
+    movdqu xmm4, XMMWORD PTR [rcx+208]
+    AES_LANES op, lanes
+    movdqu xmm4, XMMWORD PTR [rcx+224]
+final_round:
+    AES_LANES last, lanes
+ENDM
+
+; For a partial group align the second half to the end of the input.
+; Both halves read the original data before either stores. Duplicate
+; lanes have identical chaining bytes or counters and write the same
+; output, even for an in-place operation.
+AES_LANE MACRO action, lane, pos
+IFIDNI <action>, <load_input>
+    movdqu lane, XMMWORD PTR [r9+pos]
+ELSEIFIDNI <action>, <store_output>
+    movdqu XMMWORD PTR [r10+pos], lane
+ELSEIFIDNI <action>, <xor_input>
+    movdqu xmm4, XMMWORD PTR [r9+pos]
+    pxor lane, xmm4
+ELSEIFIDNI <action>, <xor_chain>
+    IFIDNI <lane>, <xmm0>
+        pxor xmm0, xmm5
+    ELSE
+        movdqu xmm4, XMMWORD PTR [r9+pos-16]
+        pxor lane, xmm4
+    ENDIF
+ELSE
+    .ERR <Unknown AES lane action>
+ENDIF
+ENDM
+
+AES_GROUP MACRO action, lanes
+    AES_LANE action, xmm0, 0
+IF lanes GE 2
+    AES_LANE action, xmm1, 16
+ENDIF
+IF lanes EQ 4
+    AES_LANE action, xmm2, rax
+    AES_LANE action, xmm3, rax+16
+ELSEIF lanes EQ 6
+    AES_LANE action, xmm2, 32
+    AES_LANE action, xmm3, rax
+    AES_LANE action, xmm6, rax+16
+    AES_LANE action, xmm7, rax+32
+ELSEIF lanes EQ 9
+    AES_LANE action, xmm2, 32
+    AES_LANE action, xmm3, 48
+    AES_LANE action, xmm6, 64
+    AES_LANE action, xmm7, 80
+    AES_LANE action, xmm8, 96
+    AES_LANE action, xmm9, 112
+    AES_LANE action, xmm10, 128
+ELSEIF lanes EQ 8
+    AES_LANE action, xmm2, 32
+    AES_LANE action, xmm3, 48
+    AES_LANE action, xmm6, rax
+    AES_LANE action, xmm7, rax+16
+    AES_LANE action, xmm8, rax+32
+    AES_LANE action, xmm9, rax+48
+ENDIF
+ENDM
+
+; RSI:RDI hold the low and high halves of the little-endian counter.
+; The borrow for overlapping lanes, like the carry, is branchless.
+AES_COUNTERS MACRO lanes
+    LOCAL full_width
+    AES_CTR_BLOCK xmm0
+IF lanes GE 2
+    AES_CTR_BLOCK xmm1
+ENDIF
+IF lanes EQ 8
+    AES_CTR_BLOCK xmm2
+    AES_CTR_BLOCK xmm3
+    mov eax, 64
+    cmp r11d, 8
+    jae full_width
+ENDIF
+IF lanes GE 4
+    mov eax, lanes
+    sub eax, r11d
+    sub rsi, rax
+    sbb rdi, 0
+    lea eax, [r11-lanes/2]
+    shl eax, 4
+full_width:
+ENDIF
+IF lanes EQ 4
+    AES_CTR_BLOCK xmm2
+    AES_CTR_BLOCK xmm3
+ELSEIF lanes EQ 8
+    AES_CTR_BLOCK xmm6
+    AES_CTR_BLOCK xmm7
+    AES_CTR_BLOCK xmm8
+    AES_CTR_BLOCK xmm9
+ENDIF
+ENDM
+
+AES_PROCESS MACRO isctr, lanes
+IF isctr
+    AES_COUNTERS lanes
+    AES_PARALLEL aesenc, aesenclast, lanes
+    AES_GROUP xor_input, lanes
+ELSE
+    IF lanes GE 4
+        lea eax, [r11-lanes/2]
+        shl eax, 4
+    ENDIF
+    AES_GROUP load_input, lanes
+    AES_PARALLEL aesdec, aesdeclast, lanes
+    AES_GROUP xor_chain, lanes
+    IF lanes GE 4
+        movdqu xmm5, XMMWORD PTR [r9+rax+8*lanes-16]
+    ELSE
+        movdqu xmm5, XMMWORD PTR [r9+16*lanes-16]
+    ENDIF
+ENDIF
+    AES_GROUP store_output, lanes
+ENDM
+
+; The final one to four blocks use only volatile vector registers.
+AES_TAIL MACRO isctr
+    LOCAL single_lane, pair, finish
+    cmp r11d, 2
+    je pair
+    jb single_lane
+    AES_PROCESS isctr, 4
+    jmp finish
+single_lane:
+    AES_PROCESS isctr, 1
+    jmp finish
+pair:
+    AES_PROCESS isctr, 2
+finish:
+ENDM
+
+; A partial group leaves a negative count, indicating that all valid
+; blocks were consumed. Only positive remainders need a short tail.
+AES_CTR_WIDE_LOOP MACRO
+    LOCAL wide, finish
+wide:
+    AES_PROCESS 1, 8
+    add r9, 128
+    add r10, 128
+    sub r11d, 8
+    jbe finish
+    cmp r11d, 4
+    ja wide
+finish:
+ENDM
+
+; The caller supplies four home slots above the return address. Use
+; these for XMM8 and XMM9, keeping the local save area at 40 bytes.
+AES_SAVE_WIDE MACRO home
+    sub rsp, 40
+    .allocstack 40
+    movdqa XMMWORD PTR [rsp], xmm6
+    .savexmm128 xmm6, 0
+    movdqa XMMWORD PTR [rsp+16], xmm7
+    .savexmm128 xmm7, 16
+    movdqa XMMWORD PTR [rsp+home], xmm8
+    .savexmm128 xmm8, home
+    movdqa XMMWORD PTR [rsp+home+16], xmm9
+    .savexmm128 xmm9, home+16
+ENDM
+
+AES_RESTORE_WIDE MACRO home
+    movdqa xmm6, XMMWORD PTR [rsp]
+    movdqa xmm7, XMMWORD PTR [rsp+16]
+    movdqa xmm8, XMMWORD PTR [rsp+home]
+    movdqa xmm9, XMMWORD PTR [rsp+home+16]
+    add rsp, 40
+ENDM
+
 PUBLIC sharkssl_aes_hw_cbc_decrypt
 ALIGN 16
 sharkssl_aes_hw_cbc_decrypt PROC
-    AES_SETUP rcx, edx
-    mov rcx, r8
-    mov rdx, r9
-    mov r8, QWORD PTR [rsp+40]
-    mov r9d, DWORD PTR [rsp+48]
-    movdqu xmm5, XMMWORD PTR [rcx]
-cbc_dec_four:
-    cmp r9, 4
-    jb cbc_dec_one
-    movdqu xmm0, XMMWORD PTR [rdx]
-    movdqu xmm1, XMMWORD PTR [rdx+16]
-    movdqu xmm2, XMMWORD PTR [rdx+32]
-    movdqu xmm3, XMMWORD PTR [rdx+48]
-    AES_ROUNDS4 aesdec, aesdeclast
-    pxor xmm0, xmm5
-    movdqu xmm4, XMMWORD PTR [rdx]
-    pxor xmm1, xmm4
-    movdqu xmm4, XMMWORD PTR [rdx+16]
-    pxor xmm2, xmm4
-    movdqu xmm4, XMMWORD PTR [rdx+32]
-    pxor xmm3, xmm4
-    movdqu xmm5, XMMWORD PTR [rdx+48]
-    movdqu XMMWORD PTR [r8], xmm0
-    movdqu XMMWORD PTR [r8+16], xmm1
-    movdqu XMMWORD PTR [r8+32], xmm2
-    movdqu XMMWORD PTR [r8+48], xmm3
-    add rdx, 64
-    add r8, 64
-    sub r9, 4
-    jmp cbc_dec_four
-cbc_dec_one:
-    test r9, r9
-    jz cbc_dec_done
-    movdqu xmm0, XMMWORD PTR [rdx]
-    AES_ROUNDS1 aesdec, aesdeclast
-    pxor xmm0, xmm5
-    movdqu xmm5, XMMWORD PTR [rdx]
-    movdqu XMMWORD PTR [r8], xmm0
-    add rdx, 16
-    add r8, 16
-    dec r9
-    jmp cbc_dec_one
-cbc_dec_done:
-    movdqu XMMWORD PTR [rcx], xmm5
-    AES_CLEAR
+    mov r11d, DWORD PTR [rsp+48]
+    test r11d, r11d
+    jz dec_return
+    AES_ENTER
+    mov r10, QWORD PTR [rsp+40]
+    movdqu xmm5, XMMWORD PTR [r8]
+    cmp r11d, 4
+    jbe aes_dec_tail
+    cmp r11d, 6
+    ja aes_dec_wide
+    jmp aes_dec_six
+dec_return:
     ret
 sharkssl_aes_hw_cbc_decrypt ENDP
 
-; void sharkssl_aes_hw_ctr(const U32 *rk, U32 nr, U8 ctr[16], const U8 *in, U8 *out, U32 blocks)
-; Each block increments the little-endian counter first, then encrypts it.
+ALIGN 16
+aes_dec_tail PROC
+    test r11d, r11d
+    jle dec_store
+    AES_TAIL 0
+dec_store:
+    movdqu XMMWORD PTR [r8], xmm5
+    AES_CLEAR
+    ret
+aes_dec_tail ENDP
+
+; Five or six blocks only need two nonvolatile registers.
+ALIGN 16
+aes_dec_six PROC FRAME
+    sub rsp, 8
+    .allocstack 8
+    movdqa XMMWORD PTR [rsp+16], xmm6
+    .savexmm128 xmm6, 16
+    movdqa XMMWORD PTR [rsp+32], xmm7
+    .savexmm128 xmm7, 32
+    .endprolog
+    AES_PROCESS 0, 6
+    movdqu XMMWORD PTR [r8], xmm5
+    AES_CLEAR
+    movdqa xmm6, XMMWORD PTR [rsp+16]
+    movdqa xmm7, XMMWORD PTR [rsp+32]
+    add rsp, 8
+    ret
+aes_dec_six ENDP
+
+ALIGN 16
+aes_dec_wide PROC FRAME
+    AES_SAVE_WIDE 48
+    ; The output pointer and block count are now in R10 and R11D.
+    ; Reuse their two eight-byte argument slots for the ninth lane.
+    movdqa XMMWORD PTR [rsp+80], xmm10
+    .savexmm128 xmm10, 80
+    .endprolog
+    cmp r11d, 9
+    jb dec_partial
+ALIGN 16
+dec_loop:
+    AES_GROUP load_input, 9
+    AES_PARALLEL aesdec, aesdeclast, 9
+    AES_GROUP xor_chain, 9
+    movdqu xmm5, XMMWORD PTR [r9+128]
+    AES_GROUP store_output, 9
+    add r9, 144
+    add r10, 144
+    sub r11d, 9
+    cmp r11d, 9
+    jae dec_loop
+    cmp r11d, 4
+    jbe dec_finish
+dec_partial:
+    AES_PROCESS 0, 8
+    xor r11d, r11d
+dec_finish:
+    movdqa xmm10, XMMWORD PTR [rsp+80]
+    AES_RESTORE_WIDE 48
+    jmp aes_dec_tail
+aes_dec_wide ENDP
+
 PUBLIC sharkssl_aes_hw_ctr
 ALIGN 16
-sharkssl_aes_hw_ctr PROC FRAME
+sharkssl_aes_hw_ctr PROC
+    mov r11d, DWORD PTR [rsp+48]
+    test r11d, r11d
+    jz ctr_return
+    AES_ENTER
+    mov r10, QWORD PTR [rsp+40]
+    cmp r11d, 4
+    ja aes_ctr_wide
+    jmp aes_ctr_tail
+ctr_return:
+    ret
+sharkssl_aes_hw_ctr ENDP
+
+ALIGN 16
+aes_ctr_tail PROC FRAME
+    push rsi
+    .pushreg rsi
+    mov QWORD PTR [rsp+16], rdi
+    .savereg rdi, 16
+    .endprolog
+    mov rsi, QWORD PTR [r8]
+    mov rdi, QWORD PTR [r8+8]
+    AES_TAIL 1
+    mov QWORD PTR [r8], rsi
+    mov QWORD PTR [r8+8], rdi
+    AES_CLEAR
+    mov rdi, QWORD PTR [rsp+16]
+    pop rsi
+    ret
+aes_ctr_tail ENDP
+
+ALIGN 16
+aes_ctr_wide PROC FRAME
     push rsi
     .pushreg rsi
     push rdi
     .pushreg rdi
+    AES_SAVE_WIDE 64
     .endprolog
-    AES_SETUP rcx, edx
-    mov rcx, r8
-    mov rdx, r9
-    mov r8, QWORD PTR [rsp+56]
-    mov r9d, DWORD PTR [rsp+64]
-    mov rsi, QWORD PTR [rcx]
-    mov rdi, QWORD PTR [rcx+8]
-ctr_four:
-    cmp r9, 4
-    jb ctr_one
-    AES_CTR_BLOCK xmm0
-    AES_CTR_BLOCK xmm1
-    AES_CTR_BLOCK xmm2
-    AES_CTR_BLOCK xmm3
-    AES_ROUNDS4 aesenc, aesenclast
-    movdqu xmm4, XMMWORD PTR [rdx]
-    pxor xmm0, xmm4
-    movdqu xmm4, XMMWORD PTR [rdx+16]
-    pxor xmm1, xmm4
-    movdqu xmm4, XMMWORD PTR [rdx+32]
-    pxor xmm2, xmm4
-    movdqu xmm4, XMMWORD PTR [rdx+48]
-    pxor xmm3, xmm4
-    movdqu XMMWORD PTR [r8], xmm0
-    movdqu XMMWORD PTR [r8+16], xmm1
-    movdqu XMMWORD PTR [r8+32], xmm2
-    movdqu XMMWORD PTR [r8+48], xmm3
-    add rdx, 64
-    add r8, 64
-    sub r9, 4
-    jmp ctr_four
-ctr_one:
-    test r9, r9
-    jz ctr_done
-    AES_CTR_BLOCK xmm0
-    AES_ROUNDS1 aesenc, aesenclast
-    movdqu xmm4, XMMWORD PTR [rdx]
-    pxor xmm0, xmm4
-    movdqu XMMWORD PTR [r8], xmm0
-    add rdx, 16
-    add r8, 16
-    dec r9
-    jmp ctr_one
-ctr_done:
-    mov QWORD PTR [rcx], rsi
-    mov QWORD PTR [rcx+8], rdi
+    mov rsi, QWORD PTR [r8]
+    mov rdi, QWORD PTR [r8+8]
+    AES_CTR_WIDE_LOOP
+    mov QWORD PTR [r8], rsi
+    mov QWORD PTR [r8+8], rdi
+    test r11d, r11d
+    jg ctr_remainder
     AES_CLEAR
+    AES_RESTORE_WIDE 64
     pop rdi
     pop rsi
     ret
-sharkssl_aes_hw_ctr ENDP
+ctr_remainder:
+    AES_RESTORE_WIDE 64
+    pop rdi
+    pop rsi
+    jmp aes_ctr_tail
+aes_ctr_wide ENDP
 
 ; CCM over complete blocks. rcx = state: the pending CBC-MAC block, then the
 ; counter block, whose last four bytes are a big-endian counter; rdx = in,

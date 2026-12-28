@@ -12,7 +12,7 @@
  ***************************************************************************
    PROGRAM MODULE
 
-   $Id: README.md 7252 2026-12-21 22:32:21Z gianluca $
+   $Id: README.md 7262 2026-12-27 21:12:29Z gianluca $
 
    COPYRIGHT:  Real Time Logic LLC, 2026
 
@@ -127,8 +127,21 @@ The optimization switches accept integer `0` or `1`; the
 or zero `SHARKSSL_X25519_ASM_HOOK` keeps the C X25519 path.
 Enable GCM and GHASH together. VAES, where available, also needs the
 AES-NI GCM files for fallback and partial-block processing.
-The AES-NI path encrypts eight counter blocks while authenticating
-the preceding eight ciphertext blocks with PCLMULQDQ.
+The eight-block AES-NI loop authenticates ciphertext with PCLMULQDQ.
+Encryption reads the previous output group. Decryption reads the current
+input group before overwriting it, including for in-place operations.
+
+Keep the private header [SharkSslAesGcm_X64.h](../X64/SharkSslAesGcm_X64.h)
+with the sources when building `SharkSslCrypto.c`. For one-shot AES-NI GCM
+with 0 to 16 bytes of AAD, it reuses the eight GHASH powers prepared at key
+setup. For payloads up to 96 bytes, one reduction covers the AAD, ciphertext
+and lengths. With AVX2 and OS support for YMM state, the dispatcher sends
+each complete 128-byte group to `sharkssl_x86_64_gcm_bulk`. Rebuild
+`SharkSslCrypto.c` and `SharkSslCrypto_X64.S` together. The kernel uses
+AVX2 for key and GHASH preparation, then 128-bit AES-NI rounds. It clears
+416 bytes of scratch space on return. The AES-NI fallback still handles
+CPUs without AVX2 and partial groups. Larger AAD, streaming, VAES and
+software paths are unchanged.
 
 Use the same AES context layout in C and every AES-GCM assembly object:
 
@@ -146,15 +159,73 @@ The separate AES block object needs no `SHARKSSL_GCM_M0` definition.
 Do not combine `SHARKSSL_OPTIMIZED_AES_ASM` with
 `SHARKSSL_PSA_CONSUMER_STANDALONE_AES`.
 
+### SHA-384 and SHA-512
+
+Rebuild `SharkSslCrypto.c` and `SharkSslSha512_X64.S` together when enabling
+`SHARKSSL_OPTIMIZED_SHA384_ASM`. The SysV implementation schedules two words
+at a time in XMM registers and uses scalar BMI2 rotations. Contiguous 128-byte
+blocks share one call and one scratch wipe. The schedule reuses the 128-byte
+buffer at offset 80 in the hash context. The C build checks this offset.
+The assembly reads each pair before replacing it and clears the schedule on
+return. The caller's input is read-only. Finalization handles one or two
+padding blocks directly.
+
+With both hashes enabled, HMAC compresses its key pads directly. The inner
+digest stays in the hash buffer while the outer pad doubles as the schedule.
+This is the last use of the key block. The assembly clears it on return.
+
+The runtime probe checks OSXSAVE before reading XCR0. A CPU with BMI2 alone
+uses the C fallback. Compile the C code for the oldest CPU you support if
+you distribute one binary across multiple CPU generations.
+
+### ChaCha20-Poly1305
+
+Enable both `SHARKSSL_OPTIMIZED_CHACHA_ASM` and `SHARKSSL_OPTIMIZED_POLY1305_ASM`
+with the native ChaCha20 and Poly1305 algorithms for the combined x64 path.
+Rebuild `SharkSslCrypto_X64_AVX2.S` with the C sources. That object now
+provides `sharkssl_ccp_tag_x64`. Include `src/crypto/SharkSslChaChaPoly.h`
+and `src/crypto/X64/SharkSslChaChaPoly_X64.h` when packaging the sources.
+
+Native TLS records and the SharkSSL PSA provider's single-part AEAD calls
+share the same record operation. The multipart PSA interface and standalone
+cipher APIs retain their existing implementations. The combined path uses
+scalar x64 Poly1305 and checks CPU and OS support before executing AVX2.
+For long records, it overlaps authentication with groups of eight ChaCha
+blocks. Without AVX2 it uses portable ChaCha20 and the scalar x64 MAC.
+
+Native TLS decryption uses an optional private buffer of up to 16 KiB in
+multiples of 512 bytes. Plaintext is released only after authentication.
+With `SHARKSSL_CRYPTO_USE_HEAP=0` or if allocation fails, the native path
+authenticates before decrypting in a second pass.
+
+Rebuild the SharkSSL PSA provider including `SharkSslPSAAead.c` and
+`SharkSslPSAKeys.c` together. With both x64 backends enabled, single-part
+ChaCha20-Poly1305 needs no record-sized heap allocation. A fixed stack
+buffer stages up to 1024 payload bytes plus the tag. For larger records
+the same storage holds a streaming context. Decryption authenticates the
+entire ciphertext before checking key revocation and writing plaintext.
+Encryption uses the combined implementation after the key check, except
+when it must first consume AAD that overlaps the destination. Partial
+input/output overlaps are handled after all checks have succeeded.
+Sensitive temporary storage is cleared before return.
+
+One volatile software key with an exact ChaCha20-Poly1305 policy can use
+an atomic key ID to track revocation. Acquisition and key copying take
+place under the store mutex. The final atomic exchange checks revocation
+before publishing output. Concurrent calls, persistent keys and wildcard
+policies use the general tracked key path, which may allocate a reference.
+No extra key material is retained between calls.
+
 ### ML-DSA
 
-Keep `SharkSslMLDSA512_X64.h` with the other private headers in
+Keep `SharkSslMLDSA512_X64.h` and its C include file
+`SharkSslMLDSAKeccak_X64.inc` with the other private headers in
 `src/crypto/X64`. GCC 8 and later and Clang 8 and later can compile the AVX-512
 kernels with the baseline x64 target. Set `SHARKSSL_MLDSA_AVX512=0`
 when compiling `SharkSslCryptoMLDSA.c` to omit them.
 
 On an AVX2 system, SharkSSL selects AVX-512 for the forward and inverse
-transforms, polynomial products, cached matrix rows and four-way Keccak
+transforms, polynomial products, cached matrix rows and Keccak
 when the CPU supports AVX-512F and AVX-512VL and the operating system
 saves the ZMM and mask registers. Otherwise these operations use AVX2.
 Without AVX2 support, SharkSSL uses C.
@@ -166,8 +237,8 @@ generate masks while computing the challenge for the current attempt.
 
 By default, SharkSSL multiplies each matrix row as it expands it.
 Set \ref SHARKSSL_MLDSA_SIGN_CACHE_MATRIX to `1` to reuse the expanded
-matrix across attempts within one signing call. Both settings support
-AVX2 and AVX-512.
+matrix across attempts within one signing call. With this setting, AVX-512
+expands the matrix with eight Keccak lanes. AVX2 uses four lanes.
 
 ### X25519
 
@@ -205,7 +276,9 @@ Ed25519 on its portable path.
 Key generation and signing use the fixed table scan. Verification
 checks that the public key belongs to the prime-order subgroup and
 compares the canonical encoding of the computed point with R. The
-variable-base multiplier is only used for public verification data.
+subgroup check and the signature check share successive doublings of
+the public key. Only verification uses the signed digits of the public
+scalars to select additions.
 
 ### BigInt and prime-field arithmetic
 
@@ -259,6 +332,19 @@ to omit the 4,032-byte generator table and the 4,096-byte table of the
 BMI2 and ADX verifier. Only verification uses public scalar digits
 as table indices. Private scalar multiplication scans the full tables.
 
+With mandatory point validation and the full-size P-384 backend,
+ECDH scans the entire table of odd multiples for each digit. SSE2
+reads twelve words per coordinate. At the default four-bit window,
+omitting the doubled points reduces temporary storage from 3,364 to
+2,068 bytes. Set `SHARKSSL_ECC_P384_WINDOW_STACK=1` to allocate
+this buffer on the stack.
+
+With `SHARKSSL_ECC_P384_ASM=1`, interleaved P-384 ECDSA verification
+is enabled by default. It uses a 2,976-byte generator table and about
+3 KiB of temporary storage. The variable-time operations use public
+verification inputs only. Signing and ECDH use separate paths.
+Set `SHARKSSL_ECC_P384_FAST_VERIFY=0` to use the generic verifier.
+
 With both P-256 and BigInt assembly enabled, the full-size backend
 uses BMI2 Montgomery products for reduction modulo the P-256 order
 up to 512 bits. Signing inverts the blinded scalar with a fixed number
@@ -275,7 +361,8 @@ candidates are processed before returning the first valid nonce.
 | --- | --- | --- |
 | AES-GCM | SSSE3, AES-NI and PCLMULQDQ | Bitsliced C AES-GCM |
 | AES block API | AES-NI | Bitsliced C AES |
-| ChaCha20 and Poly1305 | AVX2 plus operating-system XMM/YMM state support | C |
+| Standalone ChaCha20 and Poly1305 | AVX2 plus operating-system XMM/YMM state support | C |
+| Combined ChaCha20-Poly1305 | AVX2 plus operating-system XMM/YMM state support | C ChaCha20 and scalar x64 Poly1305 |
 | SHA-256 | SHA instructions, SSSE3 and SSE2 | C SHA-256 |
 | VAES AES-GCM | VAES, VPCLMULQDQ, AVX2 and the AES-NI GCM capabilities | AES-NI GCM, then C |
 | Single-state Keccak | BMI1 and BMI2 | Baseline x64 assembly |
@@ -284,7 +371,8 @@ candidates are processed before returning the first valid nonce.
 | X25519 ladder | BMI2 and ADX | C X25519 |
 | Ed25519 fixed base and verification | BMI2, ADX and AVX2 with OS support for XMM/YMM | C Ed25519 |
 | BigInt long products and Montgomery reduction | BMI2 and ADX | Baseline x64 assembly |
-| SHA-384/SHA-512, P-256 field and order operations, P-384 field operations | BMI2 | Corresponding C implementation |
+| SHA-384 and SHA-512 | BMI2, SSSE3 and AVX with OS support for XMM/YMM | C SHA-384 and SHA-512 |
+| P-256 field and order operations, P-384 field operations | BMI2 | Corresponding C implementation |
 | P-256 point multiplication and verification, inverse modulo the order | BMI2 and ADX; AVX2 with OS support for XMM/YMM for table scans, otherwise SSE2 | P-256 field and order operations with BMI2, then C |
 | SHA-256 Hash_DRBG | SHA instructions, SSSE3 and SSE2 | C Hash_DRBG |
 

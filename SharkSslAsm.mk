@@ -163,9 +163,13 @@ endif
 
 # Shared constants also feed the AVX2 matrix code inside the ML-DSA C object.
 # Cover direct-source builds and both SDK/public aggregate layouts, even in C mode.
+$(ODIR)/SharkSslCipher$(O) $(ODIR)/SharkSslCrypto$(O) $(ODIR)/BAS$(O) $(ODIR)/BWS$(O): $(SHARKSSL_CRYPTO_DIR)/SharkSslChaChaPoly.h
+$(ODIR)/SharkSslCrypto$(O) $(ODIR)/BAS$(O) $(ODIR)/BWS$(O): $(SHARKSSL_CRYPTO_DIR)/X64/SharkSslChaChaPoly_X64.h \
+    $(SHARKSSL_CRYPTO_DIR)/X64/SharkSslAesGcm_X64.h
 $(ODIR)/SharkSslCryptoMLKEM$(O) $(ODIR)/SharkSslCryptoMLDSA$(O) $(ODIR)/BAS$(O) $(ODIR)/BWS$(O): $(SHARKSSL_CRYPTO_DIR)/SharkSslKeccakIota.inc
 $(ODIR)/SharkSslCryptoMLDSA$(O) $(ODIR)/BAS$(O) $(ODIR)/BWS$(O): $(SHARKSSL_CRYPTO_DIR)/X64/SharkSslMLDSAMatrix_X64.h \
-    $(SHARKSSL_CRYPTO_DIR)/X64/SharkSslMLDSA512_X64.h
+    $(SHARKSSL_CRYPTO_DIR)/X64/SharkSslMLDSA512_X64.h \
+    $(SHARKSSL_CRYPTO_DIR)/X64/SharkSslMLDSAKeccak_X64.inc
 $(ODIR)/SharkSslCryptoMLKEM$(O) $(ODIR)/BAS$(O) $(ODIR)/BWS$(O): $(SHARKSSL_CRYPTO_DIR)/X64/SharkSslMLKEMMatrix_X64.h
 $(ODIR)/SharkSslCryptoMLKEM$(O) $(ODIR)/SharkSslCryptoMLDSA$(O) $(ODIR)/BAS$(O) $(ODIR)/BWS$(O): $(SHARKSSL_CRYPTO_DIR)/X64/SharkSslKeccak4_X64.h
 $(ODIR)/SharkSslECC$(O) $(ODIR)/BAS$(O) $(ODIR)/BWS$(O): $(SHARKSSL_CRYPTO_DIR)/X64/SharkSslEd25519_X64.h

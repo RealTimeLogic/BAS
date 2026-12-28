@@ -25,8 +25,7 @@ $Repos = @(
     @{ Dir = "BAS";           Url = "https://github.com/RealTimeLogic/BAS.git" },
     @{ Dir = "BAS-Resources"; Url = "https://github.com/RealTimeLogic/BAS-Resources.git" },
     @{ Dir = "LPeg";          Url = "https://github.com/roberto-ieru/LPeg.git" },
-    @{ Dir = "lua-protobuf";  Url = "https://github.com/starwing/lua-protobuf.git" },
-    @{ Dir = "CBOR";          Url = "https://github.com/spc476/CBOR.git" }
+    @{ Dir = "lua-protobuf";  Url = "https://github.com/starwing/lua-protobuf.git" }
 )
 
 function Abort {

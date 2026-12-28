@@ -1,4 +1,4 @@
-/*
+/**
  *     ____             _________                __                _
  *    / __ \___  ____ _/ /_  __(_)___ ___  ___  / /   ____  ____ _(_)____
  *   / /_/ / _ \/ __ `/ / / / / / __ `__ \/ _ \/ /   / __ \/ __ `/ / ___/
@@ -10,7 +10,7 @@
  ****************************************************************************
  *   PROGRAM MODULE
  *
- *   $Id: SharkSslBigInt.h 7183 2026-12-14 06:55:27Z gianluca $
+ *   $Id: SharkSslBigInt.h 7270 2026-12-28 15:24:18Z gianluca $
  *
  *   COPYRIGHT:  Real Time Logic LLC, 2010 - 2026
  *
@@ -354,6 +354,27 @@ int     SharkSslBigInt_expmod(const SharkSslBigInt *base, SharkSslBigInt *exp,
 
 int     SharkSslBigInt_expmodPublicCT(const SharkSslBigInt *base, const SharkSslBigInt *exp,
                                       const SharkSslBigInt *mod, SharkSslBigInt *res);
+
+/**
+ * The x64 full backend keeps C structure adapters for its raw product
+ * kernels. Other full backends supply these functions directly in ASM.
+ */
+#if (SHARKSSL_OPTIMIZED_BIGINT_ASM && ((defined(_MSC_VER) && defined(_M_X64) && (!defined(_M_ARM64EC))) || ((defined(__GNUC__) || defined(__clang__)) && defined(__x86_64__) && defined(__ELF__) && defined(__LP64__) && (!defined(__ILP32__)))))
+#define SHARKSSL_BIGINT_X64_WRAPPERS 1
+#else
+#define SHARKSSL_BIGINT_X64_WRAPPERS 0
+#endif
+
+#if SHARKSSL_BIGINT_X64_WRAPPERS && SHARKSSL_ENABLE_RSA
+#define SHARKSSL_BIGINT_RSA_VERIFY_MAX_BITS 4096
+/**
+ * For PSA signature verification only. The caller validates the public
+ * exponent (odd and at least three) and the normalized odd modulus.
+ * The output holds n words in wire order and must not alias signature.
+ */
+void SharkSslBigInt_verifyX64(U32 *base, U32 *modulus, const U8 *signature,
+                              U32 exponent, U16 n);
+#endif
 
 /* RSA private key and DHE operations without data-dependent branches or addresses */
 #define SHARKSSL_RSA_PRIVATE_CT (SHARKSSL_ENABLE_RSA &&                                       \
