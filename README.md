@@ -68,6 +68,8 @@ embedded platforms. Explore the port that fits your hardware and RTOS.
 
 `xlua` is the BAS command-line Lua interpreter with a built-in web server. You can try BAS APIs at the interactive prompt, run a Lua script, or serve a web page from that script.
 
+[<img src="https://get.microsoft.com/images/en-us%20dark.svg" width="200" alt="Download xlua for Windows from the Microsoft Store" />](https://get.microsoft.com/installer/download/9p22n52jrzth?referrer=appbadge)
+
 To [build xlua](https://realtimelogic.com/ba/doc/en/C/reference/html/xlua.html), place the matching [BAS-Resources](https://github.com/RealTimeLogic/BAS-Resources) checkout beside this one and run `make -f xlua.mk` from the BAS root. See the [online xlua documentation](https://realtimelogic.com/ba/doc/en/lua/lua.html#xlua).
 
 ## License
