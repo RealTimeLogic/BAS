@@ -14,11 +14,9 @@
  *   COPYRIGHT:  Real Time Logic, 2026
  *               https://realtimelogic.com
  *
- *   The copyright to the program herein is the property of
- *   Real Time Logic. The program may be used or copied only
- *   with the written permission from Real Time Logic or
- *   in accordance with the terms and conditions stipulated in
- *   the agreement under which the program has been supplied.
+ *   For the license terms applicable to this software, see the
+ *   accompanying licensing information or your license agreement
+ *   with Real Time Logic LLC.
  ****************************************************************************
  *
  */

@@ -1,4 +1,4 @@
-/*
+/**
  *     ____             _________                __                _
  *    / __ \___  ____ _/ /_  __(_)___ ___  ___  / /   ____  ____ _(_)____
  *   / /_/ / _ \/ __ `/ / / / / / __ `__ \/ _ \/ /   / __ \/ __ `/ / ___/
@@ -10,24 +10,13 @@
  ****************************************************************************
  *   PROGRAM MODULE
  *
- *   $Id: SharkSSL_opts.h 7195 2026-12-15 01:44:42Z wini $
+ *   $Id: SharkSSL_opts.h 7280 2026-12-30 21:45:56Z wini $
  *
  *   COPYRIGHT:  Real Time Logic LLC, 2026
  *
- *   This software is copyrighted by and is the sole property of Real
- *   Time Logic LLC.  All rights, title, ownership, or other interests in
- *   the software remain the property of Real Time Logic LLC. This
- *   software may only be used in accordance with the terms and
- *   conditions stipulated in the corresponding license agreement under
- *   which the software has been supplied. Any unauthorized use,
- *   duplication, transmission, distribution, or disclosure of this
- *   software is expressly forbidden.
- *
- *   This Copyright notice may not be removed or modified without prior
- *   written consent of Real Time Logic LLC.
- *
- *   Real Time Logic LLC. reserves the right to modify this software
- *   without notice.
+ *   For the license terms applicable to this software, see the
+ *   accompanying licensing information or your license agreement
+ *   with Real Time Logic LLC.
  *
  *               https://realtimelogic.com
  ****************************************************************************
@@ -54,29 +43,29 @@
 #define SHARKSSL_USE_AES_256 0                        /* 1 */
 #define SHARKSSL_ENABLE_AES_GCM 0                     /* 1 */
 #define SHARKSSL_USE_SHA_384 0                        /* 1 */
-#define SHARKSSL_USE_SHA_512 0                        /* 0 */ 
+#define SHARKSSL_USE_SHA_512 0                        /* 1 */
 #define SHARKSSL_SSL_SERVER_CODE 0                    /* 1 */
 #define SHARKSSL_ENABLE_CLIENT_AUTH 0                 /* 1 */ 
 #define SHARKSSL_ENABLE_SNI 1                         /* 1 */
 #define SHARKSSL_ENABLE_RSA 0                         /* 1 */
 #define SHARKSSL_ENABLE_SESSION_CACHE 0               /* 1 */  
 #define SHARKSSL_ENABLE_SECURE_RENEGOTIATION 0        /* 1 */
-#define SHARKSSL_ENABLE_DHE_RSA 0                     /* 1 */
+#define SHARKSSL_ENABLE_DHE_RSA 0                     /* 0 */
 #define SHARKSSL_ENABLE_SELECT_CIPHERSUITE 0          /* 1 */
 #define SHARKSSL_ENABLE_ALPN_EXTENSION 1              /* 1 */
-#define SHARKSSL_ENABLE_RSA_API 0                     /* 0 */
+#define SHARKSSL_ENABLE_RSA_API 0                     /* 1 */
 #define SHARKSSL_ENABLE_RSA_PKCS1 0                   /* 1 */
 #define SHARKSSL_ENABLE_ECDSA_API 0                   /* 1 */
 #define SHARKSSL_ENABLE_PEM_API 0                     /* 1 */
 #define SHARKSSL_ENABLE_INFO_API 0                    /* 1 */
 #define SHARKSSL_ENABLE_CERT_CHAIN 0                  /* 1 */
 #define SHARKSSL_ENABLE_CA_LIST 1                     /* 1 */
-#define SHARKSSL_ENABLE_CERTSTORE_API 0               /* 0 */
+#define SHARKSSL_ENABLE_CERTSTORE_API 0               /* 1 */
 #define SHARKSSL_SHA256_SMALL_FOOTPRINT 1             /* 0 */
 #define SHARKSSL_BIGINT_EXP_SLIDING_WINDOW_K 1        /* 4 */
 #define SHARKSSL_ENABLE_AES_CTR_MODE 0                /* 1 */ 
 #define SHARKSSL_AES_CIPHER_LOOP_UNROLL 0             /* 1 */
-#define SHARKSSL_UNALIGNED_ACCESS 1                   /* nd */
+#define SHARKSSL_UNALIGNED_ACCESS 1                   /* 0, or 1 if UNALIGNED_ACCESS is defined */
 #define SHARKSSL_USE_ECC 1                            /* 1 */ 
 #define SHARKSSL_ENABLE_ECDSA 1                       /* 1 */
 #define SHARKSSL_ECC_VERIFY_POINT 0                   /* 1 */

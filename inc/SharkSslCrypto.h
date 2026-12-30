@@ -10,24 +10,13 @@
  ****************************************************************************
  *   PROGRAM MODULE
  *
- *   $Id: SharkSslCrypto.h 7250 2026-12-21 22:16:11Z wini $
+ *   $Id: SharkSslCrypto.h 7280 2026-12-30 21:45:56Z wini $
  *
  *   COPYRIGHT:  Real Time Logic LLC, 2010 - 2026
  *
- *   This software is copyrighted by and is the sole property of Real
- *   Time Logic LLC.  All rights, title, ownership, or other interests in
- *   the software remain the property of Real Time Logic LLC. This
- *   software may only be used in accordance with the terms and
- *   conditions stipulated in the corresponding license agreement under
- *   which the software has been supplied. Any unauthorized use,
- *   duplication, transmission, distribution, or disclosure of this
- *   software is expressly forbidden.
- *
- *   This Copyright notice may not be removed or modified without prior
- *   written consent of Real Time Logic LLC.
- *
- *   Real Time Logic LLC. reserves the right to modify this software
- *   without notice.
+ *   For the license terms applicable to this software, see the
+ *   accompanying licensing information or your license agreement
+ *   with Real Time Logic LLC.
  *
  *               https://realtimelogic.com
  ****************************************************************************
@@ -43,33 +32,45 @@
 #endif
 
 
-#define SHARKSSL_MD5_HASH_LEN       16
-#define SHARKSSL_SHA1_HASH_LEN      20
-#define SHARKSSL_SHA224_HASH_LEN    28
-#define SHARKSSL_SHA256_HASH_LEN    32
-#define SHARKSSL_SHA384_HASH_LEN    48
-#define SHARKSSL_SHA512_HASH_LEN    64
-#define SHARKSSL_POLY1305_HASH_LEN  16
+#define SHARKSSL_MD5_HASH_LEN                 16
+#define SHARKSSL_SHA1_HASH_LEN                20
+#define SHARKSSL_SHA224_HASH_LEN              28
+#define SHARKSSL_SHA256_HASH_LEN              32
+#define SHARKSSL_SHA384_HASH_LEN              48
+#define SHARKSSL_SHA512_HASH_LEN              64
+#define SHARKSSL_POLY1305_HASH_LEN            16
 
-#define SHARKSSL_AES_BLOCK_LEN      16
-#define SHARKSSL_MD5_BLOCK_LEN      64
-#define SHARKSSL_SHA1_BLOCK_LEN     64
-#define SHARKSSL_SHA256_BLOCK_LEN   64
-#define SHARKSSL_SHA384_BLOCK_LEN   128
-#define SHARKSSL_SHA512_BLOCK_LEN   128
+#define SHARKSSL_AES_BLOCK_LEN                16
+#define SHARKSSL_MD5_BLOCK_LEN                64
+#define SHARKSSL_SHA1_BLOCK_LEN               64
+#define SHARKSSL_SHA256_BLOCK_LEN             64
+#define SHARKSSL_SHA384_BLOCK_LEN             128
+#define SHARKSSL_SHA512_BLOCK_LEN             128
 
-/* RFC 8032 EdDSA prehash output length */
-#define SHARKSSL_EDDSA_PREHASH_LEN  64
+/* RFC 8032 EdDSA key and signature sizes; Ed448 differs from X448 */
+#define SHARKSSL_ED25519_PUBLIC_KEY_LEN       32
+#define SHARKSSL_ED448_PUBLIC_KEY_LEN         57
+
+#define SHARKSSL_ED25519_SIGNATURE_LEN        64
+#define SHARKSSL_ED448_SIGNATURE_LEN          114
+
+#define SHARKSSL_ED25519_BITS                 255
+#define SHARKSSL_ED448_BITS                   448
+
+/* RFC 8032 prehash output length */
+#define SHARKSSL_EDDSA_PREHASH_LEN            64
+
+#define SHARKSSL_HASHID_NONE                  0x00  /* PureEdDSA signs the message directly */
 
 /**
  * to be used as 'hashID' parameter in SharkSslHMACCtx_constructor
  */
-#define SHARKSSL_HASHID_MD5         0x01
-#define SHARKSSL_HASHID_SHA1        0x02
-#define SHARKSSL_HASHID_SHA224      0x03
-#define SHARKSSL_HASHID_SHA256      0x04 
-#define SHARKSSL_HASHID_SHA384      0x05
-#define SHARKSSL_HASHID_SHA512      0x06
+#define SHARKSSL_HASHID_MD5                   0x01
+#define SHARKSSL_HASHID_SHA1                  0x02
+#define SHARKSSL_HASHID_SHA224                0x03
+#define SHARKSSL_HASHID_SHA256                0x04
+#define SHARKSSL_HASHID_SHA384                0x05
+#define SHARKSSL_HASHID_SHA512                0x06
 
 
 #if SHARKSSL_USE_MD5

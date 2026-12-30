@@ -10,24 +10,13 @@
  ****************************************************************************
  *   PROGRAM MODULE
  *
- *   $Id: SharkSslEd25519_X64.h 7269 2026-12-28 15:10:51Z gianluca $
+ *   $Id: SharkSslEd25519_X64.h 7280 2026-12-30 21:45:56Z wini $
  *
  *   COPYRIGHT:  Real Time Logic LLC, 2026
  *
- *   This software is copyrighted by and is the sole property of Real
- *   Time Logic LLC.  All rights, title, ownership, or other interests in
- *   the software remain the property of Real Time Logic LLC.  This
- *   software may only be used in accordance with the terms and
- *   conditions stipulated in the corresponding license agreement under
- *   which the software has been supplied.  Any unauthorized use,
- *   duplication, transmission, distribution, or disclosure of this
- *   software is expressly forbidden.
- *
- *   This Copyright notice may not be removed or modified without prior
- *   written consent of Real Time Logic LLC.
- *
- *   Real Time Logic LLC. reserves the right to modify this software
- *   without notice.
+ *   For the license terms applicable to this software, see the
+ *   accompanying licensing information or your license agreement
+ *   with Real Time Logic LLC.
  *
  *               http://www.realtimelogic.com
  *               http://www.sharkssl.com
@@ -162,7 +151,7 @@ static void SharkSslEd25519_reduceScalar(SharkSslBigInt *x, const SharkSslBigInt
 }
 
 
-#if SHARKSSL_HAS_MLDSA_EDDSA_SIGN
+#if SHARKSSL_EDDSA_SIGN
 /**
  * Both private multiplications use the same signed comb as X25519.
  * The assembly scans every entry in each column, also for a zero scalar.

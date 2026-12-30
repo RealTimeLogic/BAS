@@ -10,32 +10,21 @@
  ****************************************************************************
  *   PROGRAM MODULE
  *
- *   $Id: HttpServer.h 7272 2026-12-28 23:22:56Z wini $
+ *   $Id: HttpServer.h 7280 2026-12-30 21:45:56Z wini $
  *
  *   COPYRIGHT:  Real Time Logic LLC, 2003 - 2026
  *
- *   This software is copyrighted by and is the sole property of Real
- *   Time Logic LLC.  All rights, title, ownership, or other interests in
- *   the software remain the property of Real Time Logic LLC. This
- *   software may only be used in accordance with the terms and
- *   conditions stipulated in the corresponding license agreement under
- *   which the software has been supplied. Any unauthorized use,
- *   duplication, transmission, distribution, or disclosure of this
- *   software is expressly forbidden.
- *
- *   This Copyright notice may not be removed or modified without prior
- *   written consent of Real Time Logic LLC.
- *
- *   Real Time Logic LLC. reserves the right to modify this software
- *   without notice.
+ *   For the license terms applicable to this software, see the
+ *   accompanying licensing information or your license agreement
+ *   with Real Time Logic LLC.
  *
  *               https://realtimelogic.com
  ****************************************************************************
  */
 
-#define BASLIB_VER_NO 7272
+#define BASLIB_VER_NO 7282
 #define BASLIB_VER_M(x) #x
-#define BASLIB_VER BASLIB_VER_M(7272)
+#define BASLIB_VER BASLIB_VER_M(7282)
 
 /*! \page HttpDirVolatileMem Volatile/temporary memory used as name in a HttpDir/HttpPage
 

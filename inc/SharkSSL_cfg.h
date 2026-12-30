@@ -10,24 +10,13 @@
  ****************************************************************************
  *   PROGRAM MODULE
  *
- *   $Id: SharkSSL_cfg.h 7263 2026-12-27 21:27:23Z gianluca $
+ *   $Id: SharkSSL_cfg.h 7280 2026-12-30 21:45:56Z wini $
  *
  *   COPYRIGHT:  Real Time Logic LLC, 2010 - 2026
  *
- *   This software is copyrighted by and is the sole property of Real
- *   Time Logic LLC.  All rights, title, ownership, or other interests in
- *   the software remain the property of Real Time Logic LLC. This
- *   software may only be used in accordance with the terms and
- *   conditions stipulated in the corresponding license agreement under
- *   which the software has been supplied. Any unauthorized use,
- *   duplication, transmission, distribution, or disclosure of this
- *   software is expressly forbidden.
- *
- *   This Copyright notice may not be removed or modified without prior
- *   written consent of Real Time Logic LLC.
- *
- *   Real Time Logic LLC. reserves the right to modify this software
- *   without notice.
+ *   For the license terms applicable to this software, see the
+ *   accompanying licensing information or your license agreement
+ *   with Real Time Logic LLC.
  *
  *               https://realtimelogic.com
  ****************************************************************************
@@ -48,6 +37,73 @@
 #include "SharkSSL_opts.h"
 #endif
 
+/** \cond INTERNAL_CFG_INPUTS */
+/**
+ * Remember explicit settings from the build or SharkSSL_opts.h before
+ * assigning the documented defaults. Only omitted options follow the
+ * platform and profile defaults below SharkSslCfg.
+ */
+#ifdef SHARKSSL_ENABLE_HELLO_RETRY_REQUEST
+#define SHARKSSL_CFG_SET_ENABLE_HELLO_RETRY_REQUEST      1
+#endif
+#ifdef SHARKSSL_ENABLE_SECURE_RENEGOTIATION
+#define SHARKSSL_CFG_SET_ENABLE_SECURE_RENEGOTIATION     1
+#endif
+#ifdef SHARKSSL_MAX_HANDSHAKE_LENGTH
+#define SHARKSSL_CFG_SET_MAX_HANDSHAKE_LENGTH            1
+#endif
+#ifdef SHARKSSL_ENABLE_AES_CMAC
+#define SHARKSSL_CFG_SET_ENABLE_AES_CMAC                 1
+#endif
+#ifdef SHARKSSL_USE_MLDSA
+#define SHARKSSL_CFG_SET_USE_MLDSA                       1
+#endif
+#ifdef SHARKSSL_OPTIMIZED_MLKEM_ASM
+#define SHARKSSL_CFG_SET_OPTIMIZED_MLKEM_ASM             1
+#endif
+#ifdef SHARKSSL_OPTIMIZED_KECCAK_ASM
+#define SHARKSSL_CFG_SET_OPTIMIZED_KECCAK_ASM            1
+#endif
+#ifdef SHARKSSL_ENABLE_CERT_KEYUSAGE
+#define SHARKSSL_CFG_SET_ENABLE_CERT_KEYUSAGE            1
+#endif
+#ifdef SHARKSSL_CHECK_DATE
+#define SHARKSSL_CFG_SET_CHECK_DATE                      1
+#endif
+#ifdef SHARKSSL_UNALIGNED_ACCESS
+#define SHARKSSL_CFG_SET_UNALIGNED_ACCESS                1
+#endif
+#ifdef SHARKSSL_ECC_P256_COMB_SPLIT
+#define SHARKSSL_CFG_SET_ECC_P256_COMB_SPLIT             1
+#endif
+#ifdef SHARKSSL_ECC_P256_FAST_VERIFY
+#define SHARKSSL_CFG_SET_ECC_P256_FAST_VERIFY            1
+#endif
+#ifdef SHARKSSL_ECC_P384_FAST_VERIFY
+#define SHARKSSL_CFG_SET_ECC_P384_FAST_VERIFY            1
+#endif
+#ifdef SHARKSSL_X25519_FIXED_BASE
+#define SHARKSSL_CFG_SET_X25519_FIXED_BASE               1
+#endif
+#ifdef SHARKSSL_AES_CT_NEON
+#define SHARKSSL_CFG_SET_AES_CT_NEON                     1
+#endif
+#ifdef SHARKSSL_ARM32_CHACHA_NEON
+#define SHARKSSL_CFG_SET_ARM32_CHACHA_NEON               1
+#endif
+#ifdef SHARKSSL_ARM32_POLY1305_NEON
+#define SHARKSSL_CFG_SET_ARM32_POLY1305_NEON             1
+#endif
+#ifdef SHARKSSL_ARM32_SHA512_NEON
+#define SHARKSSL_CFG_SET_ARM32_SHA512_NEON               1
+#endif
+#ifdef SHARKSSL_ARM32_PQC_NEON
+#define SHARKSSL_CFG_SET_ARM32_PQC_NEON                  1
+#endif
+#ifdef SHARKSSL_ARM32_X25519_NEON
+#define SHARKSSL_CFG_SET_ARM32_X25519_NEON               1
+#endif
+/** \endcond */
 
 /**
  * @addtogroup SharkSslCfg
@@ -82,6 +138,59 @@
 #endif
 
 /**
+ * Select 1 to enforce the compile-time feature set required by the general
+ * RFC 9846 profile. This verifies configuration prerequisites only; it is not
+ * a certification statement and does not replace protocol conformance tests.
+ */
+#ifndef SHARKSSL_RFC_9846_CONFORMANCE_PROFILE
+#define SHARKSSL_RFC_9846_CONFORMANCE_PROFILE            0
+#endif
+
+/**
+ * Select 1 to enable SERVER side TLS
+ */
+#ifndef SHARKSSL_SSL_SERVER_CODE
+#define SHARKSSL_SSL_SERVER_CODE                         1
+#endif
+
+/**
+ * Select 1 to enable CLIENT side TLS
+ */
+#ifndef SHARKSSL_SSL_CLIENT_CODE
+#define SHARKSSL_SSL_CLIENT_CODE                         1
+#endif
+
+/**
+ * Select 1 to enable client authentication from server
+ */
+#ifndef SHARKSSL_ENABLE_CLIENT_AUTH
+#define SHARKSSL_ENABLE_CLIENT_AUTH                      1
+#endif
+
+/**
+ * Set to 1 to enable experimental TLS 1.3 post-handshake authentication
+ * (RFC 8446, sections 4.2.6 and 4.6.2). This requires #SHARKSSL_TLS_1_3 and
+ * #SHARKSSL_ENABLE_CLIENT_AUTH. Send the encrypted application data from
+ * SharkSslCon_encrypt() before you call SharkSslCon_decrypt() again.
+ */
+#ifndef SHARKSSL_ENABLE_POST_HANDSHAKE_AUTH
+#define SHARKSSL_ENABLE_POST_HANDSHAKE_AUTH              0
+#endif
+
+/**
+ * Maximum accepted body length of one incoming TLS handshake message.
+ * The default is 16 KiB, or 24 KiB when ML-DSA certificate verification is
+ * enabled. Override this value for a different chain size, e.g. 0x00008000UL
+ * for 32 KiB. The limit applies to one complete handshake-message body, which
+ * may span multiple TLS records. Values above 16 KiB widen three internal
+ * buffer counters from U16 to U32 and require input-buffer expansion.
+ * The maximum 0x00FFFFFFUL covers the full uint24 range in RFC 9846 section 4.
+ */
+#ifndef SHARKSSL_MAX_HANDSHAKE_LENGTH
+#define SHARKSSL_MAX_HANDSHAKE_LENGTH                    0x00004000UL
+#endif
+
+/**
  * Number of volatile key slots in the SharkSSL PSA provider. In the default
  * static mode, all slots reserve memory even when unused; in dynamic mode,
  * this value limits the number of allocated slots. Twelve covers one TLS 1.3
@@ -110,27 +219,56 @@
 #ifndef SHARKSSL_PSA_AEAD_ONLY
 #define SHARKSSL_PSA_AEAD_ONLY                           0
 #endif
+
+/**
+ * Share scratch space between mutually exclusive PSA derivation steps.
+ * Use the same setting and SHA-384/512 selection in provider and clients.
+ * The default retains the original operation layout and linkage.
+ */
+#ifndef SHARKSSL_PSA_COMPACT_KDF
+#define SHARKSSL_PSA_COMPACT_KDF                         0
+#endif
+
+/**
+ * Select ChaCha20-Poly1305 for the SharkSSL PSA provider.
+ */
 #ifndef SHARKSSL_PSA_ENABLE_CHACHA20_POLY1305
 #define SHARKSSL_PSA_ENABLE_CHACHA20_POLY1305            1
 #endif
+
+/**
+ * Select AES-GCM for the SharkSSL PSA provider.
+ */
 #ifndef SHARKSSL_PSA_ENABLE_AES_GCM
 #define SHARKSSL_PSA_ENABLE_AES_GCM                      1
 #endif
+
+/**
+ * Select AES-CCM for the SharkSSL PSA provider.
+ */
 #ifndef SHARKSSL_PSA_ENABLE_AES_CCM
 #define SHARKSSL_PSA_ENABLE_AES_CCM                      1
 #endif
 
+/** Enable ML-DSA and HashML-DSA signing in the standalone PSA provider. */
+#ifndef SHARKSSL_PSA_ENABLE_MLDSA_SIGN
+#define SHARKSSL_PSA_ENABLE_MLDSA_SIGN                   0
+#endif
 
 /**
  * The optional MCXN947 provider port requires SharkSslPSANXP.c and the
  * NXP MCUXCl library. Select these switches only in the provider build.
  * The application must initialize and serialize access to ELS and PKC.
  * ELS accelerates AES blocks, one-shot GCM and SHA-2 compression.
- * PKC accelerates X25519, P-256, P-384 and RSA operations.
+ * Use SHARKSSL_PSA_NXP_PKC for public key operations.
  */
 #ifndef SHARKSSL_PSA_NXP_ELS
 #define SHARKSSL_PSA_NXP_ELS                             0
 #endif
+
+/**
+ * Enable the MCXN947 PKC accelerator for X25519, P-256, P-384 and RSA.
+ */
 #ifndef SHARKSSL_PSA_NXP_PKC
 #define SHARKSSL_PSA_NXP_PKC                             0
 #endif
@@ -216,15 +354,6 @@
 /** @} */ /* end group SharkSslCfgPsa */
 
 /**
- * Select 1 to enforce the compile-time feature set required by the general
- * RFC 9846 profile. This verifies configuration prerequisites only; it is not
- * a certification statement and does not replace protocol conformance tests.
- */
-#ifndef SHARKSSL_RFC_9846_CONFORMANCE_PROFILE
-#define SHARKSSL_RFC_9846_CONFORMANCE_PROFILE            0
-#endif
-
-/**
  * Enable/disable AES 256
  */
 #ifndef SHARKSSL_USE_AES_256
@@ -247,11 +376,11 @@
 #endif
 
 /**
- * Build the native AES-CMAC primitive used by the PSA provider and the
- * OpenSSL CMAC adapter. Set to 0 to omit CMAC on smaller native targets.
+ * Enable native AES-CMAC for the PSA provider and the OpenSSL adapter.
+ * The default follows AES-128 or AES-256 support.
  */
 #ifndef SHARKSSL_ENABLE_AES_CMAC
-#define SHARKSSL_ENABLE_AES_CMAC                         (SHARKSSL_USE_AES_128 || SHARKSSL_USE_AES_256)
+#define SHARKSSL_ENABLE_AES_CMAC                         1
 #endif
 
 /**
@@ -325,6 +454,21 @@
 #endif
 
 /**
+ * Select 1 to include AES CTR mode (USE_AES_xxx must be enabled)
+ */
+#ifndef SHARKSSL_ENABLE_AES_CTR_MODE
+#define SHARKSSL_ENABLE_AES_CTR_MODE                     1
+#endif
+
+/**
+ * Select 0 for smaller AES loops or 1 to unroll them. Measure code size
+ * and execution time with the application's compiler and target.
+ */
+#ifndef SHARKSSL_AES_CIPHER_LOOP_UNROLL
+#define SHARKSSL_AES_CIPHER_LOOP_UNROLL                  1
+#endif
+
+/**
  * Enable/disable CHACHA20 support. When POLY1305 is also enabled
  * (#SHARKSSL_USE_POLY1305), the CHACHA20-POLY1305 ciphersuites are
  * included: TLS_CHACHA20_POLY1305_SHA256 for TLS 1.3 and the
@@ -334,18 +478,15 @@
 #define SHARKSSL_USE_CHACHA20                            1
 #endif
 
-
 /**
  * \defgroup SharkSslCfgHash HASH algorithms
  * \ingroup SharkSslCfg
  * @{
  */
 
-
 /**
- * SHA256 support for certificate signatures and the SHA256
- * ciphersuites. SHA256 is mandatory for TLS 1.2 and TLS 1.3 and is
- * always enabled: this setting is overridden below
+ * Enable SHA-256 for certificate signatures and cipher suites.
+ * TLS 1.2 and TLS 1.3 require SHA-256, so SharkSSL always enables it.
  */
 #ifndef SHARKSSL_USE_SHA_256
 #define SHARKSSL_USE_SHA_256                             1
@@ -368,11 +509,12 @@
 #endif
 
 /**
- * Enable/disable SHA512 support;
- * Note SHA512 is not required by SSL/TLS.
+ * Enable SHA-512 for certificate signatures and standalone hashing.
+ * Native Ed25519 forces this on outside the composite profile.
+ * Composite builds can set it to 0 to omit Ed25519.
  */
 #ifndef SHARKSSL_USE_SHA_512
-#define SHARKSSL_USE_SHA_512                             0
+#define SHARKSSL_USE_SHA_512                             1
 #endif
 
 /**
@@ -395,6 +537,11 @@
 #define SHARKSSL_USE_MD5                                 0
 #endif
 
+/** Enable standalone SHAKE128 and SHAKE256. */
+#ifndef SHARKSSL_USE_SHAKE
+#define SHARKSSL_USE_SHAKE                               0
+#endif
+
 /**
  * Enable/disable POLY1305 support. When CHACHA20 is also enabled
  * (#SHARKSSL_USE_CHACHA20), the CHACHA20-POLY1305 ciphersuites are
@@ -404,46 +551,50 @@
 #define SHARKSSL_USE_POLY1305                            1
 #endif
 
+/**
+ * Select 1 for smaller, but slower MD5
+ */
+#ifndef SHARKSSL_MD5_SMALL_FOOTPRINT
+#define SHARKSSL_MD5_SMALL_FOOTPRINT                     0
+#endif
+
+/**
+ * Select 1 for smaller, but slower SHA1
+ */
+#ifndef SHARKSSL_SHA1_SMALL_FOOTPRINT
+#define SHARKSSL_SHA1_SMALL_FOOTPRINT                    0
+#endif
+
+/**
+ * Select 1 for smaller, but slower SHA256
+ */
+#ifndef SHARKSSL_SHA256_SMALL_FOOTPRINT
+#define SHARKSSL_SHA256_SMALL_FOOTPRINT                  0
+#endif
 
 /** @} */ /* end group SharkSslCfgHash */
 
-
 /**
- * Select 1 to enable SERVER side TLS
+ * Enable native ML-DSA-44, ML-DSA-65 and ML-DSA-87 verification.
+ * The default follows #SHARKSSL_ENABLE_MLDSA_CERT.
+ * See \ref sharkssl_mldsa65_verify and \ref SharkSslPqc.
  */
-#ifndef SHARKSSL_SSL_SERVER_CODE
-#define SHARKSSL_SSL_SERVER_CODE                         1
+#ifndef SHARKSSL_USE_MLDSA
+#define SHARKSSL_USE_MLDSA                               0
 #endif
 
-/**
- * Select 1 to enable client authentication from server
- */
-#ifndef SHARKSSL_ENABLE_CLIENT_AUTH
-#define SHARKSSL_ENABLE_CLIENT_AUTH                      1
-#endif
-
-#ifndef SHARKSSL_ENABLE_POST_HANDSHAKE_AUTH
-/**
- * Set to 1 to enable experimental TLS 1.3 post-handshake authentication
- * (RFC 8446, sections 4.2.6 and 4.6.2). This requires #SHARKSSL_TLS_1_3 and
- * #SHARKSSL_ENABLE_CLIENT_AUTH. Send the encrypted application data from
- * SharkSslCon_encrypt() before you call SharkSslCon_decrypt() again.
- */
-#define SHARKSSL_ENABLE_POST_HANDSHAKE_AUTH              0
-#endif
-
-#ifndef SHARKSSL_ENABLE_MLDSA_CERT
 /** Verify ML-DSA-44/65/87 X.509 signatures and TLS 1.3 peer CertificateVerify messages. */
+#ifndef SHARKSSL_ENABLE_MLDSA_CERT
 #define SHARKSSL_ENABLE_MLDSA_CERT                       0
 #endif  /* SHARKSSL_ENABLE_MLDSA_CERT */
 
-#ifndef SHARKSSL_ENABLE_MLDSA_COMPOSITE_CERT
 /**
  * Verify RFC 10073 composite messages and X.509 signatures with ML-DSA and ECDSA,
  * RSA-PSS, RSA PKCS#1 v1.5, Ed25519 or Ed448. Add \ref shark_config_mldsa_sign
  * to sign application messages with a composite private key.
  * See \ref shark_config_mldsa_composite_cert for the supported combinations.
  */
+#ifndef SHARKSSL_ENABLE_MLDSA_COMPOSITE_CERT
 #define SHARKSSL_ENABLE_MLDSA_COMPOSITE_CERT             0
 #endif
 
@@ -456,28 +607,6 @@
 #ifndef SHARKSSL_ENABLE_MLDSA_SIGN
 #define SHARKSSL_ENABLE_MLDSA_SIGN                       0
 #endif  /* SHARKSSL_ENABLE_MLDSA_SIGN */
-
-/** Enable ML-DSA and HashML-DSA signing in the standalone PSA provider. */
-#ifndef SHARKSSL_PSA_ENABLE_MLDSA_SIGN
-#define SHARKSSL_PSA_ENABLE_MLDSA_SIGN                   0
-#endif
-
-/**
- * Maximum accepted body length of one incoming TLS handshake message.
- * The default is 16 KiB, or 24 KiB when ML-DSA certificate verification is
- * enabled. Override this value for a different chain size, e.g. 0x00008000UL
- * for 32 KiB. The limit applies to one complete handshake-message body, which
- * may span multiple TLS records. Values above 16 KiB widen three internal
- * buffer counters from U16 to U32 and require input-buffer expansion.
- * The maximum 0x00FFFFFFUL covers the full uint24 range in RFC 9846 section 4.
- */
-#ifndef SHARKSSL_MAX_HANDSHAKE_LENGTH
-#if (SHARKSSL_PQC_ONLY || SHARKSSL_ENABLE_MLDSA_CERT)
-#define SHARKSSL_MAX_HANDSHAKE_LENGTH                    0x00006000UL
-#else
-#define SHARKSSL_MAX_HANDSHAKE_LENGTH                    0x00004000UL
-#endif
-#endif
 
 /**
  * Enable TLS 1.3 hybrid key agreement using ML-KEM-768 with X25519
@@ -499,19 +628,6 @@
  */
 #ifndef SHARKSSL_ENABLE_MLKEM_STANDALONE
 #define SHARKSSL_ENABLE_MLKEM_STANDALONE                 0
-#endif
-
-/** Enable standalone SHAKE128 and SHAKE256. */
-#ifndef SHARKSSL_USE_SHAKE
-#define SHARKSSL_USE_SHAKE                               0
-#endif
-
-/**
- * Enable native ML-DSA-44, ML-DSA-65 and ML-DSA-87 signature verification.
- * See \ref sharkssl_mldsa65_verify and \ref SharkSslPqc.
- */
-#ifndef SHARKSSL_USE_MLDSA
-#define SHARKSSL_USE_MLDSA                               SHARKSSL_ENABLE_MLDSA_CERT
 #endif
 
 /**
@@ -572,9 +688,10 @@
  * PIE with xespv2p1. The runtime must enable and preserve the PIE state.
  * On x64 link SharkSslMLKEM_X64 and, for MSVC, SharkSslCrypto_X64_CPUID.c.
  * The x64 code checks for AVX2 at runtime and falls back to C.
+ * The default follows #SHARKSSL_MLKEM_M4_ASM.
  */
 #ifndef SHARKSSL_OPTIMIZED_MLKEM_ASM
-#define SHARKSSL_OPTIMIZED_MLKEM_ASM                     SHARKSSL_MLKEM_M4_ASM
+#define SHARKSSL_OPTIMIZED_MLKEM_ASM                     0
 #endif
 
 /**
@@ -685,10 +802,10 @@
  * MSVC file with src/crypto on the include path. On ARM64,
  * compile for +sha3 to use the SHA3 instructions, or select NEON alone.
  * For IAR targets with SHA3, define SHARKSSL_ARM64_SHA3=1 in the assembler.
- * SHARKSSL_MLKEM_M4_ASM selects both Keccak and polynomial arithmetic.
+ * The default follows #SHARKSSL_MLKEM_M4_ASM.
  */
 #ifndef SHARKSSL_OPTIMIZED_KECCAK_ASM
-#define SHARKSSL_OPTIMIZED_KECCAK_ASM                    SHARKSSL_MLKEM_M4_ASM
+#define SHARKSSL_OPTIMIZED_KECCAK_ASM                    0
 #endif
 
 /**
@@ -711,7 +828,7 @@
  * targets; an unsupported HelloRetryRequest is rejected explicitly.
  */
 #ifndef SHARKSSL_ENABLE_HELLO_RETRY_REQUEST
-#define SHARKSSL_ENABLE_HELLO_RETRY_REQUEST              SHARKSSL_TLS_1_3
+#define SHARKSSL_ENABLE_HELLO_RETRY_REQUEST              1
 #endif
 
 /**
@@ -742,7 +859,7 @@
  * fully TLS 1.3 conformant.
  */
 #ifndef SHARKSSL_ENABLE_KEY_UPDATE
-#define SHARKSSL_ENABLE_KEY_UPDATE                       SHARKSSL_TLS_1_3
+#define SHARKSSL_ENABLE_KEY_UPDATE                       1
 #endif
 
 /**
@@ -758,7 +875,7 @@
 #define SHARKSSL_TLS_1_3_AES_GCM_KEY_UPDATE_THRESHOLD    0x00800000UL
 #endif
 
-/** 
+/**
  * Enable per-connection diagnostic callbacks for software TLS session secrets.
  */
 #ifndef SHARKSSL_ENABLE_KEYLOG
@@ -776,13 +893,6 @@
  */
 #ifndef SHARKSSL_ENABLE_EXPORTER
 #define SHARKSSL_ENABLE_EXPORTER                         0
-#endif
-
-/**
- * Select 1 to enable CLIENT side TLS
- */
-#ifndef SHARKSSL_SSL_CLIENT_CODE
-#define SHARKSSL_SSL_CLIENT_CODE                         1
 #endif
 
 /**
@@ -809,14 +919,6 @@
 #endif
 
 /**
- * Select 0 to disable RSA: the RSA ciphersuites in TLS 1.2 and RSA
- * certificates and signatures in TLS 1.2 and TLS 1.3
- */
-#ifndef SHARKSSL_ENABLE_RSA
-#define SHARKSSL_ENABLE_RSA                              1
-#endif
-
-/**
  * Select 1 to enable session caching
  */
 #ifndef SHARKSSL_ENABLE_SESSION_CACHE
@@ -838,7 +940,7 @@
  * it by default.
  */
 #ifndef SHARKSSL_ENABLE_SECURE_RENEGOTIATION
-#define SHARKSSL_ENABLE_SECURE_RENEGOTIATION             SHARKSSL_TLS_1_2
+#define SHARKSSL_ENABLE_SECURE_RENEGOTIATION             1
 #endif
 
 /**
@@ -861,10 +963,22 @@
 #endif
 
 /**
- * TLS 1.2 and TLS 1.3 require SHA-256. Leave this setting unchanged.
+ * Select 1 to enable ECDHE_RSA ciphersuites (RFC 8422)
+ * Elliptic Curve Cryptography (#SHARKSSL_USE_ECC) must be enabled
+ * RSA (#SHARKSSL_ENABLE_RSA) must be enabled
  */
-#undef  SHARKSSL_USE_SHA_256
-#define SHARKSSL_USE_SHA_256                             1
+#ifndef SHARKSSL_ENABLE_ECDHE_RSA
+#define SHARKSSL_ENABLE_ECDHE_RSA                        1
+#endif
+
+/**
+ * Select 1 to enable ECDHE_ECDSA ciphersuites (RFC 8422)
+ * Elliptic Curve Cryptography (#SHARKSSL_USE_ECC) must be enabled
+ * SHARKSSL_ENABLE_ECDSA must be set
+ */
+#ifndef SHARKSSL_ENABLE_ECDHE_ECDSA
+#define SHARKSSL_ENABLE_ECDHE_ECDSA                      1
+#endif
 
 /**
  * Enable/disable the SharkSslCon_selectCiphersuite API
@@ -887,6 +1001,14 @@
  */
 #ifndef SHARKSSL_ENABLE_ALPN_EXTENSION
 #define SHARKSSL_ENABLE_ALPN_EXTENSION                   1
+#endif
+
+/**
+ * Select 0 to disable RSA: the RSA ciphersuites in TLS 1.2 and RSA
+ * certificates and signatures in TLS 1.2 and TLS 1.3
+ */
+#ifndef SHARKSSL_ENABLE_RSA
+#define SHARKSSL_ENABLE_RSA                              1
 #endif
 
 /**
@@ -942,6 +1064,14 @@
  */
 #ifndef SHARKSSL_ENABLE_ECDSA_API
 #define SHARKSSL_ENABLE_ECDSA_API                        1
+#endif
+
+/**
+ * Enable the native PureEdDSA key and message API.
+ * PSA consumers use SharkSslPSAEdDSAKey with provider-owned keys.
+ */
+#ifndef SHARKSSL_ENABLE_EDDSA_API
+#define SHARKSSL_ENABLE_EDDSA_API                        1
 #endif
 
 /**
@@ -1070,42 +1200,24 @@
 #endif
 
 /**
- * Automatic certificate cloning - always enabled
- */
-#ifdef SHARKSSL_ENABLE_CLONE_CERTINFO
-#if (!SHARKSSL_ENABLE_CLONE_CERTINFO)
-#error SHARKSSL_ENABLE_CLONE_CERTINFO is now enabled by default - please remove its #define
-#endif
-#endif
-
-/**
  * Select 1 to expose parsed KeyUsage and ExtendedKeyUsage information.
  * The offline signer-chain verifier enables and requires this information.
  * TLS 1.3 always parses KeyUsage to enforce certificate signing policy.
  */
 #ifndef SHARKSSL_ENABLE_CERT_KEYUSAGE
-#define SHARKSSL_ENABLE_CERT_KEYUSAGE                    SHARKSSL_ENABLE_SIGNER_CHAIN
+#define SHARKSSL_ENABLE_CERT_KEYUSAGE                    0
 #endif
 
 /**
- * Select 1 for smaller, but slower MD5
+ * Check certificate dates in #SharkSslCon_trusted. The default is 1 for
+ * SHARKSSL_BA builds and 0 for standalone builds. Provide the peer name
+ * and a reliable UTC clock through #baGetUnixTime. A NULL name skips the
+ * check. Allow up to 24 hours before the start date and no grace after
+ * expiry. With checks off, SharkSslConTrust_CertCnDate is an alias for
+ * SharkSslConTrust_CertCn.
  */
-#ifndef SHARKSSL_MD5_SMALL_FOOTPRINT
-#define SHARKSSL_MD5_SMALL_FOOTPRINT                     0
-#endif
-
-/**
- * Select 1 for smaller, but slower SHA1
- */
-#ifndef SHARKSSL_SHA1_SMALL_FOOTPRINT
-#define SHARKSSL_SHA1_SMALL_FOOTPRINT                    0
-#endif
-
-/**
- * Select 1 for smaller, but slower SHA256
- */
-#ifndef SHARKSSL_SHA256_SMALL_FOOTPRINT
-#define SHARKSSL_SHA256_SMALL_FOOTPRINT                  0
+#ifndef SHARKSSL_CHECK_DATE
+#define SHARKSSL_CHECK_DATE                              0
 #endif
 
 /**
@@ -1124,30 +1236,11 @@
 #endif
 
 /**
- * Select 1 to include AES CTR mode (USE_AES_xxx must be enabled)
- */
-#ifndef SHARKSSL_ENABLE_AES_CTR_MODE
-#define SHARKSSL_ENABLE_AES_CTR_MODE                     1
-#endif
-
-/**
- * Select 0 for smaller AES loops or 1 to unroll them. Measure code size
- * and execution time with the application's compiler and target.
- */
-#ifndef SHARKSSL_AES_CIPHER_LOOP_UNROLL
-#define SHARKSSL_AES_CIPHER_LOOP_UNROLL                  1
-#endif
-
-/**
- * Select 1 if your architecture supports unaligned memory
- * access (x86, ARM-Cortex-M3, ColdFire)
+ * Allow unaligned memory access on targets that support it.
+ * The default is 1 when the port defines UNALIGNED_ACCESS.
  */
 #ifndef SHARKSSL_UNALIGNED_ACCESS
-#ifdef UNALIGNED_ACCESS
-#define SHARKSSL_UNALIGNED_ACCESS                        1
-#else
 #define SHARKSSL_UNALIGNED_ACCESS                        0
-#endif
 #endif
 
 /**
@@ -1166,6 +1259,18 @@
 #endif
 
 /**
+ * Enable PureEdDSA (RFC 8032) for X.509 and TLS 1.3, including client authentication.
+ * Native Ed25519 needs ECC, CURVE25519 and SHA-512. Native Ed448 needs ECC,
+ * CURVE448 and the Keccak implementation in SharkSslCryptoMLKEM.c.
+ * Load RFC 8410 PKCS#8 keys with sharkssl_PEM and SharkSsl_addCertificate.
+ * With SHARKSSL_PSA_CONSUMER, standalone EdDSA continues to use PSA handles.
+ * RFC 10073 composite signatures share the native Edwards primitives.
+ */
+#ifndef SHARKSSL_ENABLE_EDDSA
+#define SHARKSSL_ENABLE_EDDSA                            0
+#endif
+
+/**
  * Select 1 to verify that a point lies on a curve;
  * TLS 1.3 always enables this verification for peer key shares.
  * Verification requires more ROM for curve parameters and code,
@@ -1173,16 +1278,6 @@
  */
 #ifndef SHARKSSL_ECC_VERIFY_POINT
 #define SHARKSSL_ECC_VERIFY_POINT                        1
-#endif
-
-/**
- * Enable Ed25519/Ed448 support (RFC 8032).
- * Standalone EdDSA certificate signatures require the PSA consumer.
- * Native verification of the EdDSA component of RFC 10073 signatures
- * is available with SHARKSSL_ENABLE_MLDSA_COMPOSITE_CERT.
- */
-#ifndef SHARKSSL_ENABLE_EDDSA
-#define SHARKSSL_ENABLE_EDDSA                            0
 #endif
 
 /**
@@ -1218,11 +1313,7 @@
  * Enabled by default with P-256 ASM on x64. Set to 0 to save ROM.
  */
 #ifndef SHARKSSL_ECC_P256_COMB_SPLIT
-#if (defined(__x86_64__) || defined(_M_X64)) && !defined(_M_ARM64EC)
-#define SHARKSSL_ECC_P256_COMB_SPLIT                     SHARKSSL_ECC_P256_ASM
-#else
 #define SHARKSSL_ECC_P256_COMB_SPLIT                     0
-#endif
 #endif
 
 /**
@@ -1300,13 +1391,7 @@
  * Signing and key agreement never use the public recoding or inversion.
  */
 #ifndef SHARKSSL_ECC_P256_FAST_VERIFY
-#if defined(__ARM_ARCH_PROFILE) && (__ARM_ARCH_PROFILE == 'M')
-#define SHARKSSL_ECC_P256_FAST_VERIFY                    1
-#elif (defined(__x86_64__) || defined(_M_X64)) && !defined(_M_ARM64EC)
-#define SHARKSSL_ECC_P256_FAST_VERIFY                    SHARKSSL_ECC_P256_ASM
-#else
 #define SHARKSSL_ECC_P256_FAST_VERIFY                    0
-#endif
 #endif
 
 /**
@@ -1330,13 +1415,7 @@
  * verification selects the fixed-width C field when assembly is off.
  */
 #ifndef SHARKSSL_ECC_P384_FAST_VERIFY
-#if defined(__ARM_ARCH_PROFILE) && (__ARM_ARCH_PROFILE == 'M')
-#define SHARKSSL_ECC_P384_FAST_VERIFY                    1
-#elif (defined(__x86_64__) || defined(_M_X64)) && !defined(_M_ARM64EC)
-#define SHARKSSL_ECC_P384_FAST_VERIFY                    SHARKSSL_ECC_P384_ASM
-#else
 #define SHARKSSL_ECC_P384_FAST_VERIFY                    0
-#endif
 #endif
 
 /** Use the stack for the P-384 public verifier workspace, including TLS. */
@@ -1403,6 +1482,13 @@
 #endif
 
 /**
+ * Enable/disable the Curve448 curve (RFC 7748)
+ */
+#ifndef SHARKSSL_ECC_USE_CURVE448
+#define SHARKSSL_ECC_USE_CURVE448                        0
+#endif
+
+/**
  * Enable/disable the X25519 public API
  * (sharkssl_X25519_createKeyPair, sharkssl_X25519_sharedSecret)
  */
@@ -1435,43 +1521,13 @@
 #endif
 
 /**
- * For X25519 on x64 with <code>SHARKSSL_X25519_ASM_HOOK</code> enabled,
- * select the table
- * for multiplication by the base point (u = 9). Select 0 for the
- * ladder only, 1 for 6 KB or 2 (default) for 18 KB. The tables
- * require BMI2, ADX and AVX2. Other points use the ladder.
+ * With #SHARKSSL_X25519_ASM_HOOK on x64, select the table for
+ * multiplication by the base point (u = 9). Use 0 for the ladder only,
+ * 1 for 6 KB or 2 for 18 KB. The default is 2 on x64 and 0 elsewhere.
+ * The tables require BMI2, ADX and AVX2. Other points use the ladder.
  */
 #ifndef SHARKSSL_X25519_FIXED_BASE
-#if (defined(__x86_64__) || defined(_M_X64)) && !defined(_M_ARM64EC)
-#define SHARKSSL_X25519_FIXED_BASE                       2
-#else
 #define SHARKSSL_X25519_FIXED_BASE                       0
-#endif
-#endif
-
-/**
- * Enable/disable the Curve448 curve (RFC 7748)
- */
-#ifndef SHARKSSL_ECC_USE_CURVE448
-#define SHARKSSL_ECC_USE_CURVE448                        0
-#endif
-
-/**
- * Select 1 to enable ECDHE_RSA ciphersuites (RFC 8422)
- * Elliptic Curve Cryptography (#SHARKSSL_USE_ECC) must be enabled
- * RSA (#SHARKSSL_ENABLE_RSA) must be enabled
- */
-#ifndef SHARKSSL_ENABLE_ECDHE_RSA
-#define SHARKSSL_ENABLE_ECDHE_RSA                        1
-#endif
-
-/**
- * Select 1 to enable ECDHE_ECDSA ciphersuites (RFC 8422)
- * Elliptic Curve Cryptography (#SHARKSSL_USE_ECC) must be enabled
- * SHARKSSL_ENABLE_ECDSA must be set
- */
-#ifndef SHARKSSL_ENABLE_ECDHE_ECDSA
-#define SHARKSSL_ENABLE_ECDHE_ECDSA                      1
 #endif
 
 /**
@@ -1540,12 +1596,12 @@
  * on AArch64 SharkSslP384_ARM64.S for GCC or .s for IAR. On RV32IM compile
  * SharkSslP384_RISCV.c (which uses inline M-extension multiplication).
  * On big-endian MIPS32r2 through r5 with the o32 ABI, use SharkSslField_MIPS.S.
- * On x64 link SharkSslP384_X64.S for GCC or SharkSslP384_X64.asm 
+ * On x64 link SharkSslP384_X64.S for GCC or SharkSslP384_X64.asm
  * for MSVC: BMI2 is selected at run time, otherwise the constant-time C field
  * arithmetic remains in use.
  * Multiplication, addition and subtraction modulo the P-384 prime
- * then use the native backend with fixed control and address schedules; 
- * the other curves are not affected. 
+ * then use the native backend with fixed control and address schedules;
+ * the other curves are not affected.
  * Independent of #SHARKSSL_ECC_P256_ASM and #SHARKSSL_OPTIMIZED_BIGINT_ASM.
  */
 #ifndef SHARKSSL_ECC_P384_ASM
@@ -1622,7 +1678,7 @@
 
 /**
  * Enabling the assembler AES block cipher requires SharkSslAes_XX.s:
- * AES-NI on x86/x64, AES-CE on ARM64 (with SharkSslCrypto_ARM64.c). 
+ * AES-NI on x86/x64, AES-CE on ARM64 (with SharkSslCrypto_ARM64.c).
  * It serves SharkSslAesCtx: the block API, CBC, CTR and CCM. A processor
  * without the AES instructions uses the constant-time bitsliced AES at run
  * time. AES-GCM keeps its own selection, SHARKSSL_OPTIMIZED_GCM_ASM.
@@ -1642,6 +1698,107 @@
  */
 #ifndef SHARKSSL_OPTIMIZED_GCM_VAES_ASM
 #define SHARKSSL_OPTIMIZED_GCM_VAES_ASM                  0
+#endif
+
+/**
+ * The constant-time bitsliced AES on Advanced SIMD (NEON) registers,
+ * AArch64 or AArch32, eight blocks per call: CTR, CBC decryption and the
+ * software AES-GCM use it for three or more blocks. The software AES-GCM
+ * also takes a NEON GHASH (PMULL.8B or VMULL.P8, four blocks per
+ * reduction), unless SHARKSSL_AES_GCM_CT_M4_ASM selects the Cortex-M one
+ * (AArch32; slower than the NEON GHASH). It is C with arm_neon.h
+ * intrinsics in SharkSslCrypto.c, so no assembler file is needed, and it
+ * serves the cores without the AES instructions (Cortex-A7, A9, A53, A72,
+ * ...); a context that uses AES-CE through SHARKSSL_OPTIMIZED_AES_ASM or
+ * SHARKSSL_OPTIMIZED_GCM_ASM does not reach it. Defaults to 1 when the
+ * compiler targets little-endian AArch64 with Advanced SIMD, with IAR only
+ * when SHARKSSL_ARM64_IAR_HAS_ASIMD is 1, and when GCC or Clang target
+ * little-endian AArch32 with Advanced SIMD (-mfpu=neon, -march=armv7-a+simd,
+ * __ARM_NEON). IAR enables NEON for every --cpu Cortex-A..., also for cores
+ * built without it, so on AArch32 IAR needs SHARKSSL_AES_CT_NEON=1. Set 0
+ * for the portable C.
+ */
+#ifndef SHARKSSL_AES_CT_NEON
+#define SHARKSSL_AES_CT_NEON                             0
+#endif
+
+/**
+ * ChaCha20 on Advanced SIMD (NEON), four blocks at a time, for
+ * SHARKSSL_OPTIMIZED_CHACHA_ASM on Cortex-A in AArch32 state:
+ * SharkSslChaCha_ARM32 of src/crypto/ARM32_GCC or ARM32_IAR runs the
+ * groups of 256 bytes, the integer code of SharkSslCrypto_M3 (then named
+ * sharkssl_arm32_chacha_int) the rest. GCC or Clang on Linux: on by
+ * default, NEON is probed at run time, so the C needs no -mfpu=neon. IAR:
+ * set 1 only if every processor that runs the image has NEON.
+ */
+#ifndef SHARKSSL_ARM32_CHACHA_NEON
+#define SHARKSSL_ARM32_CHACHA_NEON                       0
+#endif
+
+/**
+ * Poly1305 on Advanced SIMD (NEON), four blocks at a time, for
+ * SHARKSSL_OPTIMIZED_POLY1305_ASM on Cortex-A in AArch32 state:
+ * SharkSslPoly1305_ARM32 of src/crypto/ARM32_GCC or ARM32_IAR runs the
+ * groups of 64 bytes of an input of 128 bytes or more, the integer code of
+ * SharkSslCrypto_M3 (then named sharkssl_arm32_poly1305_int) the rest.
+ * Defaults as for SHARKSSL_ARM32_CHACHA_NEON.
+ */
+#ifndef SHARKSSL_ARM32_POLY1305_NEON
+#define SHARKSSL_ARM32_POLY1305_NEON                     0
+#endif
+
+/**
+ * SHA-384 and SHA-512 on Advanced SIMD (NEON), for
+ * SHARKSSL_OPTIMIZED_SHA384_ASM on Cortex-A in AArch32 state:
+ * SharkSslSha512_ARM32 of src/crypto/ARM32_GCC or ARM32_IAR; without NEON
+ * the integer code of SharkSslCrypto_M3 (then named
+ * sharkssl_arm32_sha512_int) runs. Defaults as for
+ * SHARKSSL_ARM32_CHACHA_NEON.
+ */
+#ifndef SHARKSSL_ARM32_SHA512_NEON
+#define SHARKSSL_ARM32_SHA512_NEON                       0
+#endif
+
+/**
+ * Post-quantum kernels on Advanced SIMD (NEON), for SHARKSSL_MLKEM_M4_ASM
+ * and SHARKSSL_MLDSA_M4_ASM on Cortex-A in AArch32 state, from
+ * src/crypto/ARM32_GCC or ARM32_IAR: with SHARKSSL_MLKEM_M4_ASM,
+ * SharkSslKeccak_ARM32 runs SHA-3 and SHAKE for ML-KEM and ML-DSA (the
+ * ML-DSA matrix sampler then keeps native lanes instead of bit planes) and
+ * SharkSslMLKEM_ARM32 the ML-KEM transforms and products; with
+ * SHARKSSL_MLDSA_M4_ASM, SharkSslMLDSA_ARM32 the ML-DSA transforms.
+ * Without NEON the M4 code (SharkSslKeccak_M4, SharkSslMLKEM_M4,
+ * SharkSslMLDSA_M4) runs. Defaults as for SHARKSSL_ARM32_CHACHA_NEON.
+ */
+#ifndef SHARKSSL_ARM32_PQC_NEON
+#define SHARKSSL_ARM32_PQC_NEON                          0
+#endif
+
+/**
+ * X25519 on Advanced SIMD (NEON), for SHARKSSL_X25519_ASM on Cortex-A in
+ * AArch32 state: SharkSslX25519_ARM32 and SharkSslX25519_ARM32_Adapter of
+ * src/crypto/ARM32_GCC compute the whole scalar multiplication, two field
+ * elements per instruction; without NEON the Cortex-M4 code
+ * (SharkSslX25519_M4) runs. Sets SHARKSSL_X25519_ASM_HOOK. The same
+ * files are in src/crypto/ARM32_IAR. Defaults as for
+ * SHARKSSL_ARM32_CHACHA_NEON.
+ */
+#ifndef SHARKSSL_ARM32_X25519_NEON
+#define SHARKSSL_ARM32_X25519_NEON                       0
+#endif
+
+/**
+ * Montgomery products on Advanced SIMD (NEON), for
+ * SHARKSSL_OPTIMIZED_BIGINT_ASM on Cortex-A in AArch32 state: RSA, DHE and
+ * the other modular exponentiations. SharkSslMonpro_ARM32 and
+ * SharkSslMonpro_ARM32_Adapter of src/crypto/ARM32_GCC take
+ * SharkSslBigInt_monpro for moduli of 16 to 128 words; shorter ones and
+ * processors without NEON run the Cortex-M4 code (SharkSslBigInt_M4). The
+ * same files are in src/crypto/ARM32_IAR. Off by default: on Cortex-A72
+ * and A76 the integer code is as fast or faster for RSA-2048.
+ */
+#ifndef SHARKSSL_ARM32_MONPRO_NEON
+#define SHARKSSL_ARM32_MONPRO_NEON                       0
 #endif
 
 /**
@@ -1828,223 +1985,9 @@
 #define SHARKSSL_NOPACK                                  0
 #endif
 
-/**
- * Set to 1 to check certificate dates in #SharkSslCon_trusted. Supply the
- * expected peer name and a reliable UTC clock through #baGetUnixTime.
- * The check allows a start date up to 24 hours in the future and gives
- * no grace period after expiry. A NULL name skips the date check.
- * With this option off, SharkSslConTrust_CertCnDate is an alias for
- * SharkSslConTrust_CertCn. Standalone builds default to 0.
- */
-#ifdef __DOXYGEN__
-#define SHARKSSL_CHECK_DATE                              0
-#endif
-#ifndef SHARKSSL_CHECK_DATE
-#ifdef SHARKSSL_BA /* host-integrated configuration */
-#define SHARKSSL_CHECK_DATE                              1
-#else
-#define SHARKSSL_CHECK_DATE                              0
-#endif
-#endif
-
-
 /** @} */ /* end group SharkSslCfg */
 
-/* Shared X.509 types and processing are also needed in an ML-DSA-only build. */
-#define SHARKSSL_HAS_X509 (SHARKSSL_ENABLE_RSA || SHARKSSL_ENABLE_ECDSA || SHARKSSL_ENABLE_MLDSA_CERT)
-
-/* RFC 10073 profiles available with the selected algorithms and hashes. */
-#define SHARKSSL_HAS_MLDSA_ECC_CERT     (SHARKSSL_ENABLE_MLDSA_COMPOSITE_CERT && SHARKSSL_USE_ECC)
-#define SHARKSSL_HAS_MLDSA_P256_CERT    (SHARKSSL_HAS_MLDSA_ECC_CERT && SHARKSSL_ENABLE_ECDSA && SHARKSSL_ECC_USE_SECP256R1 && SHARKSSL_USE_SHA_256)
-#define SHARKSSL_HAS_MLDSA_P384_CERT    (SHARKSSL_HAS_MLDSA_ECC_CERT && SHARKSSL_ENABLE_ECDSA && SHARKSSL_ECC_USE_SECP384R1 && SHARKSSL_USE_SHA_384 && SHARKSSL_USE_SHA_512)
-#define SHARKSSL_HAS_MLDSA_P521_CERT    (SHARKSSL_HAS_MLDSA_ECC_CERT && SHARKSSL_ENABLE_ECDSA && SHARKSSL_ECC_USE_SECP521R1 && SHARKSSL_USE_SHA_512)
-#define SHARKSSL_HAS_MLDSA_BP256_CERT   (SHARKSSL_HAS_MLDSA_ECC_CERT && SHARKSSL_ENABLE_ECDSA && SHARKSSL_ECC_USE_BRAINPOOLP256R1 && SHARKSSL_USE_SHA_256 && SHARKSSL_USE_SHA_512)
-#define SHARKSSL_HAS_MLDSA_BP384_CERT   (SHARKSSL_HAS_MLDSA_ECC_CERT && SHARKSSL_ENABLE_ECDSA && SHARKSSL_ECC_USE_BRAINPOOLP384R1 && SHARKSSL_USE_SHA_384 && SHARKSSL_USE_SHA_512)
-#define SHARKSSL_HAS_MLDSA_ECDSA_CERT   (SHARKSSL_HAS_MLDSA_P256_CERT || SHARKSSL_HAS_MLDSA_P384_CERT || SHARKSSL_HAS_MLDSA_P521_CERT || SHARKSSL_HAS_MLDSA_BP256_CERT || SHARKSSL_HAS_MLDSA_BP384_CERT)
-#define SHARKSSL_HAS_MLDSA_ED25519_CERT (SHARKSSL_HAS_MLDSA_ECC_CERT && SHARKSSL_ENABLE_EDDSA && SHARKSSL_ECC_USE_CURVE25519 && SHARKSSL_USE_SHA_512)
-#define SHARKSSL_HAS_MLDSA_ED448_CERT   (SHARKSSL_HAS_MLDSA_ECC_CERT && SHARKSSL_ENABLE_EDDSA && SHARKSSL_ECC_USE_CURVE448)
-#define SHARKSSL_HAS_MLDSA_EDDSA_CERT   (SHARKSSL_HAS_MLDSA_ED25519_CERT || SHARKSSL_HAS_MLDSA_ED448_CERT)
-#define SHARKSSL_HAS_MLDSA_EDDSA_SIGN   (SHARKSSL_HAS_MLDSA_EDDSA_CERT && SHARKSSL_ENABLE_MLDSA_SIGN)
-#define SHARKSSL_HAS_MLDSA_ECDSA_KEYGEN (SHARKSSL_ENABLE_ECCKEY_CREATE && SHARKSSL_ENABLE_MLDSA_SIGN && SHARKSSL_HAS_MLDSA_ECDSA_CERT && (!SHARKSSL_ECDSA_ONLY_VERIFY))
-#define SHARKSSL_HAS_MLDSA_EDDSA_KEYGEN (SHARKSSL_ENABLE_ECCKEY_CREATE && SHARKSSL_HAS_MLDSA_EDDSA_SIGN)
-#define SHARKSSL_HAS_MLDSA_RSA_CERT     (SHARKSSL_ENABLE_MLDSA_COMPOSITE_CERT && SHARKSSL_ENABLE_RSA && (SHARKSSL_ENABLE_RSASSA_PSS || SHARKSSL_ENABLE_RSA_PKCS1))
-#define SHARKSSL_HAS_MLDSA_RSA2048_CERT (SHARKSSL_HAS_MLDSA_RSA_CERT && SHARKSSL_USE_SHA_256)
-#define SHARKSSL_HAS_MLDSA_RSA3072_CERT (SHARKSSL_HAS_MLDSA_RSA2048_CERT && SHARKSSL_USE_SHA_512)
-#define SHARKSSL_HAS_MLDSA_RSA4096_CERT (SHARKSSL_HAS_MLDSA_RSA_CERT && SHARKSSL_USE_SHA_384 && SHARKSSL_USE_SHA_512)
-
-/**
- * The GNU and IAR Thumb-2 P-256 and X25519 files also support
- * little-endian Armv8-M Mainline without DSP. Use the same selection
- * for C and assembly. Armv7-M retains its separate backend.
- */
-#if (defined(__GNUC__) && (!defined(__ICCARM__)) && defined(__ARM_ARCH_8M_MAIN__) && defined(__thumb__) && defined(__ARM_ARCH_ISA_THUMB) && (__ARM_ARCH_ISA_THUMB == 2) && defined(__ARMEL__) && (!defined(__ARM_FEATURE_DSP)))
-#define SHARKSSL_ARM_M_ECC_NODSP 1
-#elif ((defined(__ICCARM__) || defined(__IAR_SYSTEMS_ASM__)) && defined(__ARM_PROFILE_M__) && defined(__ARM8M_MAINLINE__) && (__CORE__ == __ARM8M_MAINLINE__) && __LITTLE_ENDIAN__ && (!defined(__ARM_FEATURE_DSP)))
-#define SHARKSSL_ARM_M_ECC_NODSP 1
-#else
-#define SHARKSSL_ARM_M_ECC_NODSP 0
-#endif
-
-/**
- * GCC or Clang for an A-profile core with Thumb-2 (ARMv7-A, or ARMv8-A in
- * AArch32 state), little-endian. These cores have the DSP instructions and
- * run the Cortex-M4 assembly unchanged; the assembly checks below accept
- * them. The C may be compiled in Thumb (-mthumb) or Arm state (-marm): the
- * assembly files select Thumb themselves, and calls between the states
- * interwork (BLX, BX). IAR: --cpu Cortex-A... in AArch32 state, the C
- * compiled with --thumb or --arm.
- */
-#if (defined(__GNUC__) && (!defined(__ICCARM__)) && defined(__ARM_ARCH_ISA_THUMB) && (__ARM_ARCH_ISA_THUMB == 2) && defined(__ARM_ARCH_PROFILE) && (__ARM_ARCH_PROFILE == 'A') && defined(__ARM_FEATURE_DSP) && (!defined(__aarch64__)) && (!defined(__ARMEB__)))
-#define SHARKSSL_ARM_A_THUMB2_DSP 1
-#elif ((defined(__IAR_SYSTEMS_ASM__) || defined(__ICCARM__)) && defined(__ARM_ARCH_PROFILE) && (__ARM_ARCH_PROFILE == 'A') && defined(__ARM_FEATURE_DSP) && (!defined(__aarch64__)) && defined(__LITTLE_ENDIAN__) && __LITTLE_ENDIAN__)
-#define SHARKSSL_ARM_A_THUMB2_DSP 1
-#else
-#define SHARKSSL_ARM_A_THUMB2_DSP 0
-#endif
-
-/**
- * The constant-time bitsliced AES on Advanced SIMD (NEON) registers,
- * AArch64 or AArch32, eight blocks per call: CTR, CBC decryption and the
- * software AES-GCM use it for three or more blocks. The software AES-GCM
- * also takes a NEON GHASH (PMULL.8B or VMULL.P8, four blocks per
- * reduction), unless SHARKSSL_AES_GCM_CT_M4_ASM selects the Cortex-M one
- * (AArch32; slower than the NEON GHASH). It is C with arm_neon.h
- * intrinsics in SharkSslCrypto.c, so no assembler file is needed, and it
- * serves the cores without the AES instructions (Cortex-A7, A9, A53, A72,
- * ...); a context that uses AES-CE through SHARKSSL_OPTIMIZED_AES_ASM or
- * SHARKSSL_OPTIMIZED_GCM_ASM does not reach it. Defaults to 1 when the
- * compiler targets little-endian AArch64 with Advanced SIMD, with IAR only
- * when SHARKSSL_ARM64_IAR_HAS_ASIMD is 1, and when GCC or Clang target
- * little-endian AArch32 with Advanced SIMD (-mfpu=neon, -march=armv7-a+simd,
- * __ARM_NEON). IAR enables NEON for every --cpu Cortex-A..., also for cores
- * built without it, so on AArch32 IAR needs SHARKSSL_AES_CT_NEON=1. Set 0
- * for the portable C.
- */
-#ifndef SHARKSSL_AES_CT_NEON
-#if (defined(__aarch64__) && defined(__ARM_NEON) && (!defined(__AARCH64EB__)))
-#if defined(__ICCARM__)
-/* IAR: the ASIMD setting of the IAR ARM64 port, which has no run-time probe */
-#if (defined(SHARKSSL_ARM64_IAR_HAS_ASIMD) && SHARKSSL_ARM64_IAR_HAS_ASIMD)
-#define SHARKSSL_AES_CT_NEON                             1
-#else
-#define SHARKSSL_AES_CT_NEON                             0
-#endif
-#else
-#define SHARKSSL_AES_CT_NEON                             1
-#endif
-#elif (defined(__GNUC__) && (!defined(__ICCARM__)) && defined(__arm__) && defined(__ARM_NEON) && defined(__ARMEL__))
-/* GCC or Clang, AArch32 with Advanced SIMD */
-#define SHARKSSL_AES_CT_NEON                             1
-#else
-#define SHARKSSL_AES_CT_NEON                             0
-#endif
-#endif
-
-/**
- * ChaCha20 on Advanced SIMD (NEON), four blocks at a time, for
- * SHARKSSL_OPTIMIZED_CHACHA_ASM on Cortex-A in AArch32 state:
- * SharkSslChaCha_ARM32 of src/crypto/ARM32_GCC or ARM32_IAR runs the
- * groups of 256 bytes, the integer code of SharkSslCrypto_M3 (then named
- * sharkssl_arm32_chacha_int) the rest. GCC or Clang on Linux: on by
- * default, NEON is probed at run time, so the C needs no -mfpu=neon. IAR:
- * set 1 only if every processor that runs the image has NEON.
- */
-#ifndef SHARKSSL_ARM32_CHACHA_NEON
-#if (SHARKSSL_ARM_A_THUMB2_DSP && defined(__GNUC__) && (!defined(__ICCARM__)) && defined(__linux__))
-#define SHARKSSL_ARM32_CHACHA_NEON                       1
-#else
-#define SHARKSSL_ARM32_CHACHA_NEON                       0
-#endif
-#endif
-
-/**
- * Poly1305 on Advanced SIMD (NEON), four blocks at a time, for
- * SHARKSSL_OPTIMIZED_POLY1305_ASM on Cortex-A in AArch32 state:
- * SharkSslPoly1305_ARM32 of src/crypto/ARM32_GCC or ARM32_IAR runs the
- * groups of 64 bytes of an input of 128 bytes or more, the integer code of
- * SharkSslCrypto_M3 (then named sharkssl_arm32_poly1305_int) the rest.
- * Defaults as for SHARKSSL_ARM32_CHACHA_NEON.
- */
-#ifndef SHARKSSL_ARM32_POLY1305_NEON
-#if (SHARKSSL_ARM_A_THUMB2_DSP && defined(__GNUC__) && (!defined(__ICCARM__)) && defined(__linux__))
-#define SHARKSSL_ARM32_POLY1305_NEON                     1
-#else
-#define SHARKSSL_ARM32_POLY1305_NEON                     0
-#endif
-#endif
-
-/**
- * SHA-384 and SHA-512 on Advanced SIMD (NEON), for
- * SHARKSSL_OPTIMIZED_SHA384_ASM on Cortex-A in AArch32 state:
- * SharkSslSha512_ARM32 of src/crypto/ARM32_GCC or ARM32_IAR; without NEON
- * the integer code of SharkSslCrypto_M3 (then named
- * sharkssl_arm32_sha512_int) runs. Defaults as for
- * SHARKSSL_ARM32_CHACHA_NEON.
- */
-#ifndef SHARKSSL_ARM32_SHA512_NEON
-#if (SHARKSSL_ARM_A_THUMB2_DSP && defined(__GNUC__) && (!defined(__ICCARM__)) && defined(__linux__))
-#define SHARKSSL_ARM32_SHA512_NEON                       1
-#else
-#define SHARKSSL_ARM32_SHA512_NEON                       0
-#endif
-#endif
-
-/**
- * Post-quantum kernels on Advanced SIMD (NEON), for SHARKSSL_MLKEM_M4_ASM
- * and SHARKSSL_MLDSA_M4_ASM on Cortex-A in AArch32 state, from
- * src/crypto/ARM32_GCC or ARM32_IAR: with SHARKSSL_MLKEM_M4_ASM,
- * SharkSslKeccak_ARM32 runs SHA-3 and SHAKE for ML-KEM and ML-DSA (the
- * ML-DSA matrix sampler then keeps native lanes instead of bit planes) and
- * SharkSslMLKEM_ARM32 the ML-KEM transforms and products; with
- * SHARKSSL_MLDSA_M4_ASM, SharkSslMLDSA_ARM32 the ML-DSA transforms.
- * Without NEON the M4 code (SharkSslKeccak_M4, SharkSslMLKEM_M4,
- * SharkSslMLDSA_M4) runs. Defaults as for SHARKSSL_ARM32_CHACHA_NEON.
- */
-#ifndef SHARKSSL_ARM32_PQC_NEON
-#if (SHARKSSL_ARM_A_THUMB2_DSP && defined(__GNUC__) && (!defined(__ICCARM__)) && defined(__linux__))
-#define SHARKSSL_ARM32_PQC_NEON                          1
-#else
-#define SHARKSSL_ARM32_PQC_NEON                          0
-#endif
-#endif
-
-/**
- * X25519 on Advanced SIMD (NEON), for SHARKSSL_X25519_ASM on Cortex-A in
- * AArch32 state: SharkSslX25519_ARM32 and SharkSslX25519_ARM32_Adapter of
- * src/crypto/ARM32_GCC compute the whole scalar multiplication, two field
- * elements per instruction; without NEON the Cortex-M4 code
- * (SharkSslX25519_M4) runs. Sets SHARKSSL_X25519_ASM_HOOK. The same
- * files are in src/crypto/ARM32_IAR. Defaults as for
- * SHARKSSL_ARM32_CHACHA_NEON.
- */
-#ifndef SHARKSSL_ARM32_X25519_NEON
-#if (SHARKSSL_ARM_A_THUMB2_DSP && defined(__GNUC__) && (!defined(__ICCARM__)) && defined(__linux__))
-#define SHARKSSL_ARM32_X25519_NEON                       1
-#else
-#define SHARKSSL_ARM32_X25519_NEON                       0
-#endif
-#endif
-#if (SHARKSSL_ARM32_X25519_NEON && SHARKSSL_X25519_ASM && (!defined(SHARKSSL_X25519_ASM_HOOK)))
-#define SHARKSSL_X25519_ASM_HOOK                         1
-#endif
-
-/**
- * Montgomery products on Advanced SIMD (NEON), for
- * SHARKSSL_OPTIMIZED_BIGINT_ASM on Cortex-A in AArch32 state: RSA, DHE and
- * the other modular exponentiations. SharkSslMonpro_ARM32 and
- * SharkSslMonpro_ARM32_Adapter of src/crypto/ARM32_GCC take
- * SharkSslBigInt_monpro for moduli of 16 to 128 words; shorter ones and
- * processors without NEON run the Cortex-M4 code (SharkSslBigInt_M4). The
- * same files are in src/crypto/ARM32_IAR. Off by default: on Cortex-A72
- * and A76 the integer code is as fast or faster for RSA-2048.
- */
-#ifndef SHARKSSL_ARM32_MONPRO_NEON
-#define SHARKSSL_ARM32_MONPRO_NEON                       0
-#endif
-
-/**
- * sanity defines --- do not edit below this line!
- */
+/* Resolve profiles before applying dependent defaults and checking the configuration. */
 #if ((SHARKSSL_PQC_ONLY != 0) && (SHARKSSL_PQC_ONLY != 1))
 #error SHARKSSL_PQC_ONLY must be 0 or 1
 #endif
@@ -2096,16 +2039,88 @@
 #define SHARKSSL_ENABLE_SESSION_CACHE                    0
 #endif  /* SHARKSSL_PQC_ONLY */
 
-/** \cond INTERNAL_MLKEM_DEFAULTS */
-/* Resolve legacy build inputs before deriving the effective ML-KEM setting. */
-#ifndef SHARKSSL_USE_MLKEM
-#define SHARKSSL_USE_MLKEM                               SHARKSSL_ENABLE_PQC
+/* TLS requirements and protocol-dependent defaults. */
+#if (SHARKSSL_USE_SHA_256 != 1)
+#undef  SHARKSSL_USE_SHA_256
+#define SHARKSSL_USE_SHA_256                             1
 #endif
-#if ((SHARKSSL_USE_MLKEM || SHARKSSL_PQC_ONLY) && (!(SHARKSSL_USE_MLKEM512 || SHARKSSL_USE_MLKEM768 || SHARKSSL_USE_MLKEM1024)))
+#if (SHARKSSL_TLS_1_3 && SHARKSSL_ENABLE_RSA)
+#undef  SHARKSSL_ENABLE_RSASSA_PSS
+#define SHARKSSL_ENABLE_RSASSA_PSS                       1
+#endif
+#if (!SHARKSSL_TLS_1_3)
+#if (!defined(SHARKSSL_CFG_SET_ENABLE_HELLO_RETRY_REQUEST))
+#undef  SHARKSSL_ENABLE_HELLO_RETRY_REQUEST
+#define SHARKSSL_ENABLE_HELLO_RETRY_REQUEST              0
+#endif
+#undef  SHARKSSL_ENABLE_KEY_UPDATE
+#define SHARKSSL_ENABLE_KEY_UPDATE                       0
+#endif
+#if (!SHARKSSL_TLS_1_2)
+#if (SHARKSSL_TLS_1_3 || (!defined(SHARKSSL_CFG_SET_ENABLE_SECURE_RENEGOTIATION)))
+#undef  SHARKSSL_ENABLE_SECURE_RENEGOTIATION
+#define SHARKSSL_ENABLE_SECURE_RENEGOTIATION             0
+#endif
+#if SHARKSSL_TLS_1_3
+#undef  SHARKSSL_ENABLE_DHE_RSA
+#define SHARKSSL_ENABLE_DHE_RSA                          0
+#endif
+#endif
+
+/* Native Ed25519 needs SHA-512. Composite profiles may omit Ed25519. */
+#if (SHARKSSL_ENABLE_EDDSA && (!SHARKSSL_PSA_CONSUMER) && SHARKSSL_USE_ECC && \
+     SHARKSSL_ECC_USE_CURVE25519 && (!SHARKSSL_ENABLE_MLDSA_COMPOSITE_CERT))
+#undef  SHARKSSL_USE_SHA_512
+#define SHARKSSL_USE_SHA_512                             1
+#endif
+
+/* Keep explicit sizes and optional features selected by the application. */
+#if ((!defined(SHARKSSL_CFG_SET_MAX_HANDSHAKE_LENGTH)) && SHARKSSL_ENABLE_MLDSA_CERT)
+#undef  SHARKSSL_MAX_HANDSHAKE_LENGTH
+#define SHARKSSL_MAX_HANDSHAKE_LENGTH                    0x00006000UL
+#endif
+#if ((!defined(SHARKSSL_CFG_SET_USE_MLDSA)) && SHARKSSL_ENABLE_MLDSA_CERT && (!SHARKSSL_PQC_ONLY))
+#undef  SHARKSSL_USE_MLDSA
+#define SHARKSSL_USE_MLDSA                               1
+#endif
+#if ((!defined(SHARKSSL_CFG_SET_ENABLE_CERT_KEYUSAGE)) && SHARKSSL_ENABLE_SIGNER_CHAIN)
+#undef  SHARKSSL_ENABLE_CERT_KEYUSAGE
+#define SHARKSSL_ENABLE_CERT_KEYUSAGE                    1
+#endif
+#if ((!defined(SHARKSSL_CFG_SET_ENABLE_AES_CMAC)) && (!SHARKSSL_USE_AES_128) && (!SHARKSSL_USE_AES_256))
+#undef  SHARKSSL_ENABLE_AES_CMAC
+#define SHARKSSL_ENABLE_AES_CMAC                         0
+#endif
+#if ((!defined(SHARKSSL_CFG_SET_CHECK_DATE)) && defined(SHARKSSL_BA) && (!defined(__DOXYGEN__)))
+#undef  SHARKSSL_CHECK_DATE
+#define SHARKSSL_CHECK_DATE                              1
+#endif
+#if ((!defined(SHARKSSL_CFG_SET_UNALIGNED_ACCESS)) && defined(UNALIGNED_ACCESS))
+#undef  SHARKSSL_UNALIGNED_ACCESS
+#define SHARKSSL_UNALIGNED_ACCESS                        1
+#endif
+
+#if SHARKSSL_MLKEM_M4_ASM
+#if (!defined(SHARKSSL_CFG_SET_OPTIMIZED_MLKEM_ASM))
+#undef  SHARKSSL_OPTIMIZED_MLKEM_ASM
+#define SHARKSSL_OPTIMIZED_MLKEM_ASM                     1
+#endif
+#if (!defined(SHARKSSL_CFG_SET_OPTIMIZED_KECCAK_ASM))
+#undef  SHARKSSL_OPTIMIZED_KECCAK_ASM
+#define SHARKSSL_OPTIMIZED_KECCAK_ASM                    1
+#endif
+#endif
+
+/** \cond INTERNAL_MLKEM_DEFAULTS */
+/* A legacy selection overrides the PQC default except in PQC-only builds. */
+#if (SHARKSSL_PQC_ONLY || (defined(SHARKSSL_USE_MLKEM) && SHARKSSL_USE_MLKEM) || \
+     ((!defined(SHARKSSL_USE_MLKEM)) && SHARKSSL_ENABLE_PQC))
+#if (!(SHARKSSL_USE_MLKEM512 || SHARKSSL_USE_MLKEM768 || SHARKSSL_USE_MLKEM1024))
 #undef  SHARKSSL_USE_MLKEM768
 #define SHARKSSL_USE_MLKEM768                            1
 #undef  SHARKSSL_USE_MLKEM1024
 #define SHARKSSL_USE_MLKEM1024                           1
+#endif
 #endif
 
 #undef  SHARKSSL_USE_MLKEM
@@ -2116,6 +2131,183 @@
  * See \ref shark_config_use_mlkem for the legacy build option and its defaults.
  */
 #define SHARKSSL_USE_MLKEM                               (SHARKSSL_USE_MLKEM512 || SHARKSSL_USE_MLKEM768 || SHARKSSL_USE_MLKEM1024)
+
+/**
+ * The GNU and IAR Thumb-2 P-256 and X25519 files also support
+ * little-endian Armv8-M Mainline without DSP. Use the same selection
+ * for C and assembly. Armv7-M retains its separate backend.
+ */
+#if (defined(__GNUC__) && (!defined(__ICCARM__)) && defined(__ARM_ARCH_8M_MAIN__) && defined(__thumb__) && defined(__ARM_ARCH_ISA_THUMB) && (__ARM_ARCH_ISA_THUMB == 2) && defined(__ARMEL__) && (!defined(__ARM_FEATURE_DSP)))
+#define SHARKSSL_ARM_M_ECC_NODSP                         1
+#elif ((defined(__ICCARM__) || defined(__IAR_SYSTEMS_ASM__)) && defined(__ARM_PROFILE_M__) && defined(__ARM8M_MAINLINE__) && (__CORE__ == __ARM8M_MAINLINE__) && __LITTLE_ENDIAN__ && (!defined(__ARM_FEATURE_DSP)))
+#define SHARKSSL_ARM_M_ECC_NODSP                         1
+#else
+#define SHARKSSL_ARM_M_ECC_NODSP                         0
+#endif
+
+/**
+ * GCC or Clang for an A-profile core with Thumb-2 (ARMv7-A, or ARMv8-A in
+ * AArch32 state), little-endian. These cores have the DSP instructions and
+ * run the Cortex-M4 assembly unchanged; the assembly checks below accept
+ * them. The C may be compiled in Thumb (-mthumb) or Arm state (-marm): the
+ * assembly files select Thumb themselves, and calls between the states
+ * interwork (BLX, BX). IAR: --cpu Cortex-A... in AArch32 state, the C
+ * compiled with --thumb or --arm.
+ */
+#if (defined(__GNUC__) && (!defined(__ICCARM__)) && defined(__ARM_ARCH_ISA_THUMB) && (__ARM_ARCH_ISA_THUMB == 2) && defined(__ARM_ARCH_PROFILE) && (__ARM_ARCH_PROFILE == 'A') && defined(__ARM_FEATURE_DSP) && (!defined(__aarch64__)) && (!defined(__ARMEB__)))
+#define SHARKSSL_ARM_A_THUMB2_DSP                        1
+#elif ((defined(__IAR_SYSTEMS_ASM__) || defined(__ICCARM__)) && defined(__ARM_ARCH_PROFILE) && (__ARM_ARCH_PROFILE == 'A') && defined(__ARM_FEATURE_DSP) && (!defined(__aarch64__)) && defined(__LITTLE_ENDIAN__) && __LITTLE_ENDIAN__)
+#define SHARKSSL_ARM_A_THUMB2_DSP                        1
+#else
+#define SHARKSSL_ARM_A_THUMB2_DSP                        0
+#endif
+
+#if (defined(__GNUC__) && defined(__thumb__) && defined(__ARM_ARCH_8M_MAIN__) && defined(__ARM_FEATURE_DSP) && (!defined(__ICCARM__)))
+#define SHARKSSL_GNU_ARMV8M_MAIN_DSP                     1
+#else
+#define SHARKSSL_GNU_ARMV8M_MAIN_DSP                     0
+#endif
+
+/* Match the target defaults in both C and assembly builds. */
+#if ((defined(__x86_64__) || defined(_M_X64)) && (!defined(_M_ARM64EC)))
+#if (!defined(SHARKSSL_CFG_SET_X25519_FIXED_BASE))
+#undef  SHARKSSL_X25519_FIXED_BASE
+#define SHARKSSL_X25519_FIXED_BASE                       2
+#endif
+#if ((!defined(SHARKSSL_CFG_SET_ECC_P256_COMB_SPLIT)) && SHARKSSL_ECC_P256_ASM)
+#undef  SHARKSSL_ECC_P256_COMB_SPLIT
+#define SHARKSSL_ECC_P256_COMB_SPLIT                     1
+#endif
+#endif
+
+#if (defined(__ARM_ARCH_PROFILE) && (__ARM_ARCH_PROFILE == 'M'))
+#if (!defined(SHARKSSL_CFG_SET_ECC_P256_FAST_VERIFY))
+#undef  SHARKSSL_ECC_P256_FAST_VERIFY
+#define SHARKSSL_ECC_P256_FAST_VERIFY                    1
+#endif
+#if (!defined(SHARKSSL_CFG_SET_ECC_P384_FAST_VERIFY))
+#undef  SHARKSSL_ECC_P384_FAST_VERIFY
+#define SHARKSSL_ECC_P384_FAST_VERIFY                    1
+#endif
+#elif ((defined(__x86_64__) || defined(_M_X64)) && (!defined(_M_ARM64EC)))
+#if ((!defined(SHARKSSL_CFG_SET_ECC_P256_FAST_VERIFY)) && SHARKSSL_ECC_P256_ASM)
+#undef  SHARKSSL_ECC_P256_FAST_VERIFY
+#define SHARKSSL_ECC_P256_FAST_VERIFY                    1
+#endif
+#if ((!defined(SHARKSSL_CFG_SET_ECC_P384_FAST_VERIFY)) && SHARKSSL_ECC_P384_ASM)
+#undef  SHARKSSL_ECC_P384_FAST_VERIFY
+#define SHARKSSL_ECC_P384_FAST_VERIFY                    1
+#endif
+#endif
+
+/* IAR AArch64 requires an explicit ASIMD guarantee from the port. */
+#if (!defined(SHARKSSL_CFG_SET_AES_CT_NEON))
+#if (defined(__aarch64__) && defined(__ARM_NEON) && (!defined(__AARCH64EB__)))
+#if ((!defined(__ICCARM__)) || (defined(SHARKSSL_ARM64_IAR_HAS_ASIMD) && SHARKSSL_ARM64_IAR_HAS_ASIMD))
+#undef  SHARKSSL_AES_CT_NEON
+#define SHARKSSL_AES_CT_NEON                             1
+#endif
+#elif (defined(__GNUC__) && (!defined(__ICCARM__)) && defined(__arm__) && defined(__ARM_NEON) && defined(__ARMEL__))
+#undef  SHARKSSL_AES_CT_NEON
+#define SHARKSSL_AES_CT_NEON                             1
+#endif
+#endif
+
+#if (SHARKSSL_ARM_A_THUMB2_DSP && defined(__GNUC__) && (!defined(__ICCARM__)) && defined(__linux__))
+#if (!defined(SHARKSSL_CFG_SET_ARM32_CHACHA_NEON))
+#undef  SHARKSSL_ARM32_CHACHA_NEON
+#define SHARKSSL_ARM32_CHACHA_NEON                       1
+#endif
+#if (!defined(SHARKSSL_CFG_SET_ARM32_POLY1305_NEON))
+#undef  SHARKSSL_ARM32_POLY1305_NEON
+#define SHARKSSL_ARM32_POLY1305_NEON                     1
+#endif
+#if (!defined(SHARKSSL_CFG_SET_ARM32_SHA512_NEON))
+#undef  SHARKSSL_ARM32_SHA512_NEON
+#define SHARKSSL_ARM32_SHA512_NEON                       1
+#endif
+#if (!defined(SHARKSSL_CFG_SET_ARM32_PQC_NEON))
+#undef  SHARKSSL_ARM32_PQC_NEON
+#define SHARKSSL_ARM32_PQC_NEON                          1
+#endif
+#if (!defined(SHARKSSL_CFG_SET_ARM32_X25519_NEON))
+#undef  SHARKSSL_ARM32_X25519_NEON
+#define SHARKSSL_ARM32_X25519_NEON                       1
+#endif
+#endif
+#if (SHARKSSL_ARM32_X25519_NEON && SHARKSSL_X25519_ASM && (!defined(SHARKSSL_X25519_ASM_HOOK)))
+#define SHARKSSL_X25519_ASM_HOOK                         1
+#endif
+
+/* Discard the temporary input flags. */
+#undef  SHARKSSL_CFG_SET_ENABLE_HELLO_RETRY_REQUEST
+#undef  SHARKSSL_CFG_SET_ENABLE_SECURE_RENEGOTIATION
+#undef  SHARKSSL_CFG_SET_MAX_HANDSHAKE_LENGTH
+#undef  SHARKSSL_CFG_SET_ENABLE_AES_CMAC
+#undef  SHARKSSL_CFG_SET_USE_MLDSA
+#undef  SHARKSSL_CFG_SET_OPTIMIZED_MLKEM_ASM
+#undef  SHARKSSL_CFG_SET_OPTIMIZED_KECCAK_ASM
+#undef  SHARKSSL_CFG_SET_ENABLE_CERT_KEYUSAGE
+#undef  SHARKSSL_CFG_SET_CHECK_DATE
+#undef  SHARKSSL_CFG_SET_UNALIGNED_ACCESS
+#undef  SHARKSSL_CFG_SET_ECC_P256_COMB_SPLIT
+#undef  SHARKSSL_CFG_SET_ECC_P256_FAST_VERIFY
+#undef  SHARKSSL_CFG_SET_ECC_P384_FAST_VERIFY
+#undef  SHARKSSL_CFG_SET_X25519_FIXED_BASE
+#undef  SHARKSSL_CFG_SET_AES_CT_NEON
+#undef  SHARKSSL_CFG_SET_ARM32_CHACHA_NEON
+#undef  SHARKSSL_CFG_SET_ARM32_POLY1305_NEON
+#undef  SHARKSSL_CFG_SET_ARM32_SHA512_NEON
+#undef  SHARKSSL_CFG_SET_ARM32_PQC_NEON
+#undef  SHARKSSL_CFG_SET_ARM32_X25519_NEON
+
+/* Standalone identities use the selected backend. Composites always use native EdDSA. */
+#define SHARKSSL_NATIVE_ED25519                          (SHARKSSL_ENABLE_EDDSA && (!SHARKSSL_PSA_CONSUMER) && SHARKSSL_USE_ECC && SHARKSSL_ECC_USE_CURVE25519 && SHARKSSL_USE_SHA_512)
+#define SHARKSSL_NATIVE_ED448                            (SHARKSSL_ENABLE_EDDSA && (!SHARKSSL_PSA_CONSUMER) && SHARKSSL_USE_ECC && SHARKSSL_ECC_USE_CURVE448)
+#define SHARKSSL_NATIVE_EDDSA                            (SHARKSSL_NATIVE_ED25519 || SHARKSSL_NATIVE_ED448)
+#define SHARKSSL_HAS_ED25519                             (SHARKSSL_NATIVE_ED25519 || (SHARKSSL_ENABLE_EDDSA && SHARKSSL_PSA_CONSUMER))
+#define SHARKSSL_HAS_ED448                               (SHARKSSL_NATIVE_ED448 || (SHARKSSL_ENABLE_EDDSA && SHARKSSL_PSA_CONSUMER))
+#define SHARKSSL_HAS_EDDSA                               (SHARKSSL_HAS_ED25519 || SHARKSSL_HAS_ED448)
+#define SHARKSSL_HAS_X509                                (SHARKSSL_ENABLE_RSA || SHARKSSL_ENABLE_ECDSA || SHARKSSL_HAS_EDDSA || SHARKSSL_ENABLE_MLDSA_CERT)
+
+#if (!SHARKSSL_NATIVE_EDDSA)
+#undef  SHARKSSL_ENABLE_EDDSA_API
+#define SHARKSSL_ENABLE_EDDSA_API                        0
+#endif
+
+/* RFC 10073 profiles available with the selected algorithms and hashes. */
+#define SHARKSSL_HAS_MLDSA_ECC_CERT                      (SHARKSSL_ENABLE_MLDSA_COMPOSITE_CERT && SHARKSSL_USE_ECC)
+#define SHARKSSL_HAS_MLDSA_P256_CERT                     (SHARKSSL_HAS_MLDSA_ECC_CERT && SHARKSSL_ENABLE_ECDSA && SHARKSSL_ECC_USE_SECP256R1 && SHARKSSL_USE_SHA_256)
+#define SHARKSSL_HAS_MLDSA_P384_CERT                     (SHARKSSL_HAS_MLDSA_ECC_CERT && SHARKSSL_ENABLE_ECDSA && SHARKSSL_ECC_USE_SECP384R1 && SHARKSSL_USE_SHA_384 && SHARKSSL_USE_SHA_512)
+#define SHARKSSL_HAS_MLDSA_P521_CERT                     (SHARKSSL_HAS_MLDSA_ECC_CERT && SHARKSSL_ENABLE_ECDSA && SHARKSSL_ECC_USE_SECP521R1 && SHARKSSL_USE_SHA_512)
+#define SHARKSSL_HAS_MLDSA_BP256_CERT                    (SHARKSSL_HAS_MLDSA_ECC_CERT && SHARKSSL_ENABLE_ECDSA && SHARKSSL_ECC_USE_BRAINPOOLP256R1 && SHARKSSL_USE_SHA_256 && SHARKSSL_USE_SHA_512)
+#define SHARKSSL_HAS_MLDSA_BP384_CERT                    (SHARKSSL_HAS_MLDSA_ECC_CERT && SHARKSSL_ENABLE_ECDSA && SHARKSSL_ECC_USE_BRAINPOOLP384R1 && SHARKSSL_USE_SHA_384 && SHARKSSL_USE_SHA_512)
+#define SHARKSSL_HAS_MLDSA_ECDSA_CERT                    (SHARKSSL_HAS_MLDSA_P256_CERT || SHARKSSL_HAS_MLDSA_P384_CERT || SHARKSSL_HAS_MLDSA_P521_CERT || SHARKSSL_HAS_MLDSA_BP256_CERT || SHARKSSL_HAS_MLDSA_BP384_CERT)
+#define SHARKSSL_HAS_MLDSA_ED25519_CERT                  (SHARKSSL_ENABLE_MLDSA_COMPOSITE_CERT && SHARKSSL_NATIVE_ED25519)
+#define SHARKSSL_HAS_MLDSA_ED448_CERT                    (SHARKSSL_ENABLE_MLDSA_COMPOSITE_CERT && SHARKSSL_NATIVE_ED448)
+#define SHARKSSL_HAS_MLDSA_EDDSA_CERT                    (SHARKSSL_HAS_MLDSA_ED25519_CERT || SHARKSSL_HAS_MLDSA_ED448_CERT)
+#define SHARKSSL_HAS_MLDSA_EDDSA_SIGN                    (SHARKSSL_HAS_MLDSA_EDDSA_CERT && SHARKSSL_ENABLE_MLDSA_SIGN)
+#define SHARKSSL_HAS_MLDSA_ECDSA_KEYGEN                  (SHARKSSL_ENABLE_ECCKEY_CREATE && SHARKSSL_ENABLE_MLDSA_SIGN && SHARKSSL_HAS_MLDSA_ECDSA_CERT && (!SHARKSSL_ECDSA_ONLY_VERIFY))
+#define SHARKSSL_HAS_MLDSA_EDDSA_KEYGEN                  (SHARKSSL_ENABLE_ECCKEY_CREATE && SHARKSSL_HAS_MLDSA_EDDSA_SIGN)
+#define SHARKSSL_HAS_MLDSA_RSA_CERT                      (SHARKSSL_ENABLE_MLDSA_COMPOSITE_CERT && SHARKSSL_ENABLE_RSA && (SHARKSSL_ENABLE_RSASSA_PSS || SHARKSSL_ENABLE_RSA_PKCS1))
+#define SHARKSSL_HAS_MLDSA_RSA2048_CERT                  (SHARKSSL_HAS_MLDSA_RSA_CERT && SHARKSSL_USE_SHA_256)
+#define SHARKSSL_HAS_MLDSA_RSA3072_CERT                  (SHARKSSL_HAS_MLDSA_RSA2048_CERT && SHARKSSL_USE_SHA_512)
+#define SHARKSSL_HAS_MLDSA_RSA4096_CERT                  (SHARKSSL_HAS_MLDSA_RSA_CERT && SHARKSSL_USE_SHA_384 && SHARKSSL_USE_SHA_512)
+
+#define SHARKSSL_EDDSA_DERIVE                            (SHARKSSL_NATIVE_EDDSA && (SHARKSSL_ENABLE_EDDSA_API || SHARKSSL_TLS_1_3 || SHARKSSL_ENABLE_CSR_CREATION || SHARKSSL_ENABLE_CSR_SIGNING || SHARKSSL_HAS_MLDSA_EDDSA_KEYGEN))
+#define SHARKSSL_EDDSA_SIGN                              (SHARKSSL_EDDSA_DERIVE || SHARKSSL_HAS_MLDSA_EDDSA_SIGN)
+#define SHARKSSL_HAS_KECCAK                              (SHARKSSL_USE_SHAKE || SHARKSSL_USE_MLKEM || SHARKSSL_USE_MLDSA || SHARKSSL_NATIVE_ED448)
+#define SHARKSSL_TLS_ECDH                                (SHARKSSL_ENABLE_ECDHE_RSA || SHARKSSL_ENABLE_ECDHE_ECDSA || (SHARKSSL_TLS_1_3 && SHARKSSL_USE_ECC && SHARKSSL_HAS_EDDSA))
+
+/* Configuration checks. */
+/**
+ * Automatic certificate cloning - always enabled
+ */
+#ifdef SHARKSSL_ENABLE_CLONE_CERTINFO
+#if (!SHARKSSL_ENABLE_CLONE_CERTINFO)
+#error SHARKSSL_ENABLE_CLONE_CERTINFO is now enabled by default - please remove its #define
+#endif
+#endif
 
 #if (SHARKSSL_ENABLE_SIGNER_CHAIN && ((!SHARKSSL_ENABLE_CERT_KEYUSAGE) || (!(SHARKSSL_ENABLE_RSA || SHARKSSL_ENABLE_ECDSA))))
 #error SHARKSSL_ENABLE_SIGNER_CHAIN requires certificate KeyUsage and RSA or ECDSA
@@ -2150,12 +2342,6 @@
 #if (SHARKSSL_MLDSA_MVE && ((!defined(__ARM_FEATURE_MVE)) || (!(__ARM_FEATURE_MVE & 1)) || defined(__ARMEB__) || (SHARKSSL_MLDSA_MVE != 1)))
 #error SHARKSSL_MLDSA_MVE requires little-endian Arm with integer MVE and a value of 0 or 1
 #endif
-#if (defined(__GNUC__) && defined(__thumb__) && defined(__ARM_ARCH_8M_MAIN__) && defined(__ARM_FEATURE_DSP) && (!defined(__ICCARM__)))
-#define SHARKSSL_GNU_ARMV8M_MAIN_DSP 1
-#else
-#define SHARKSSL_GNU_ARMV8M_MAIN_DSP 0
-#endif
-
 #if SHARKSSL_MLDSA_M4_ASM
 #if (defined(__ICCARM__) || defined(__IAR_SYSTEMS_ASM__))
 #if ((((!defined(__ARM_PROFILE_M__)) || (__CORE__ != __ARM7EM__)) && (!SHARKSSL_ARM_A_THUMB2_DSP)) || (BA_BYTE_ORDER != BA_BYTE_ORDER_LITTLE_ENDIAN) || (SHARKSSL_MLDSA_M4_ASM != 1))
@@ -2188,6 +2374,10 @@
 #endif
 #if ((SHARKSSL_PSA_AEAD_ONLY != 0) && (SHARKSSL_PSA_AEAD_ONLY != 1))
 #error SHARKSSL_PSA_AEAD_ONLY must be 0 or 1
+#endif
+
+#if ((SHARKSSL_PSA_COMPACT_KDF != 0) && (SHARKSSL_PSA_COMPACT_KDF != 1))
+#error SHARKSSL_PSA_COMPACT_KDF must be 0 or 1
 #endif
 #if ((SHARKSSL_PSA_ENABLE_CHACHA20_POLY1305 != 0) && (SHARKSSL_PSA_ENABLE_CHACHA20_POLY1305 != 1))
 #error SHARKSSL_PSA_ENABLE_CHACHA20_POLY1305 must be 0 or 1
@@ -2264,7 +2454,7 @@
 #error SHARKSSL_MLKEM_M4_ASM includes the polynomial assembly kernels
 #endif
 #endif  /* SHARKSSL_USE_MLKEM */
-#if (SHARKSSL_USE_SHAKE || SHARKSSL_USE_MLKEM || SHARKSSL_USE_MLDSA)
+#if SHARKSSL_HAS_KECCAK
 #if ((SHARKSSL_KECCAK_FAST_C != 0) && (SHARKSSL_KECCAK_FAST_C != 1))
 #error SHARKSSL_KECCAK_FAST_C must be 0 or 1
 #endif
@@ -2277,7 +2467,7 @@
 #if SHARKSSL_OPTIMIZED_KECCAK_ASM && SHARKSSL_KECCAK_FAST_C
 #error SHARKSSL_OPTIMIZED_KECCAK_ASM and SHARKSSL_KECCAK_FAST_C are exclusive
 #endif
-#endif  /* SHARKSSL_USE_SHAKE || SHARKSSL_USE_MLKEM || SHARKSSL_USE_MLDSA */
+#endif  /* SHARKSSL_HAS_KECCAK */
 #if SHARKSSL_ENABLE_PQC
 #if (!SHARKSSL_TLS_1_3)
 #error SHARKSSL_ENABLE_PQC requires TLS 1.3
@@ -2378,32 +2568,13 @@
 /**
  * TLS 1.3 sanity \#defines
  */
-#if SHARKSSL_ENABLE_KEY_UPDATE
-#if (!SHARKSSL_TLS_1_3)
-#undef  SHARKSSL_ENABLE_KEY_UPDATE
-#define SHARKSSL_ENABLE_KEY_UPDATE                       0
-#elif SHARKSSL_ENABLE_AES_GCM
+#if (SHARKSSL_ENABLE_KEY_UPDATE && SHARKSSL_ENABLE_AES_GCM)
 #if ((SHARKSSL_TLS_1_3_AES_GCM_KEY_UPDATE_THRESHOLD == 0) || (SHARKSSL_TLS_1_3_AES_GCM_KEY_UPDATE_THRESHOLD > 0x00800000UL))
 #error SHARKSSL_TLS_1_3_AES_GCM_KEY_UPDATE_THRESHOLD must be in the range 1..2^23
 #endif
 #endif
-#endif  /* SHARKSSL_ENABLE_KEY_UPDATE */
 
 #if SHARKSSL_TLS_1_3
-#if SHARKSSL_ENABLE_RSA
-#undef  SHARKSSL_ENABLE_RSASSA_PSS
-#define SHARKSSL_ENABLE_RSASSA_PSS                       1
-#endif
-#if (!SHARKSSL_TLS_1_2)
-#if SHARKSSL_ENABLE_SECURE_RENEGOTIATION
-#undef SHARKSSL_ENABLE_SECURE_RENEGOTIATION
-#define SHARKSSL_ENABLE_SECURE_RENEGOTIATION             0
-#endif
-#if SHARKSSL_ENABLE_DHE_RSA
-#undef SHARKSSL_ENABLE_DHE_RSA
-#define SHARKSSL_ENABLE_DHE_RSA                          0
-#endif
-#endif
 #if ((!SHARKSSL_PQC_ONLY) && (!SHARKSSL_ECC_USE_SECP256R1))
 #error TLS 1.3 requires NIST curve secp256r1
 #endif
@@ -2415,7 +2586,6 @@
 #endif
 #endif  /* SHARKSSL_TLS_1_3 */
 
-/* TLS 1.3 may enable RSASSA-PSS above. */
 #if (SHARKSSL_ENABLE_MLDSA_COMPOSITE_CERT && !(SHARKSSL_HAS_MLDSA_ECDSA_CERT || SHARKSSL_HAS_MLDSA_EDDSA_CERT || \
       SHARKSSL_HAS_MLDSA_RSA2048_CERT || SHARKSSL_HAS_MLDSA_RSA4096_CERT))
 #error Composite certificates require at least one supported ECDSA, EdDSA or RSA profile and its hashes

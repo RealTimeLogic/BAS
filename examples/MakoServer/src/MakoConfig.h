@@ -10,24 +10,13 @@
  ****************************************************************************
  *   PROGRAM MODULE
  *
- *   $Id: MakoConfig.h 7268 2026-12-28 15:01:04Z wini $
+ *   $Id: MakoConfig.h 7280 2026-12-30 21:45:56Z wini $
  *
  *   COPYRIGHT:  Real Time Logic LLC, 2012 - 2026
  *
- *   This software is copyrighted by and is the sole property of Real
- *   Time Logic LLC.  All rights, title, ownership, or other interests in
- *   the software remain the property of Real Time Logic LLC. This
- *   software may only be used in accordance with the terms and
- *   conditions stipulated in the corresponding license agreement under
- *   which the software has been supplied. Any unauthorized use,
- *   duplication, transmission, distribution, or disclosure of this
- *   software is expressly forbidden.
- *
- *   This Copyright notice may not be removed or modified without prior
- *   written consent of Real Time Logic LLC.
- *
- *   Real Time Logic LLC. reserves the right to modify this software
- *   without notice.
+ *   For the license terms applicable to this software, see the
+ *   accompanying licensing information or your license agreement
+ *   with Real Time Logic LLC.
  *
  *               https://realtimelogic.com
  ****************************************************************************
@@ -105,6 +94,8 @@
 
 /* Optional string literal MAKO_SYSTEM_CONFIG_DIR replaces the executable
  * directory for mako.conf only. An explicit -c file always takes priority.
+ * MAKO_SYSTEM_DB_DIR sets mako.dbdir, the default parent of sqlutil's
+ * data/ directory. A dbdir setting in mako.conf takes priority.
  * The POSIX system trace file and its open mode are independent settings.
  */
 #ifndef MAKO_SYSTEM_LOG_FILE

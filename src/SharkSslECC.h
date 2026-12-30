@@ -10,24 +10,13 @@
  ****************************************************************************
  *   PROGRAM MODULE
  *
- *   $Id: SharkSslECC.h 7218 2026-12-18 09:01:21Z gianluca $
+ *   $Id: SharkSslECC.h 7280 2026-12-30 21:45:56Z wini $
  *
  *   COPYRIGHT:  Real Time Logic LLC, 2010 - 2026
  *
- *   This software is copyrighted by and is the sole property of Real
- *   Time Logic LLC.  All rights, title, ownership, or other interests in
- *   the software remain the property of Real Time Logic LLC. This
- *   software may only be used in accordance with the terms and
- *   conditions stipulated in the corresponding license agreement under
- *   which the software has been supplied. Any unauthorized use,
- *   duplication, transmission, distribution, or disclosure of this
- *   software is expressly forbidden.
- *
- *   This Copyright notice may not be removed or modified without prior
- *   written consent of Real Time Logic LLC.
- *
- *   Real Time Logic LLC. reserves the right to modify this software
- *   without notice.
+ *   For the license terms applicable to this software, see the
+ *   accompanying licensing information or your license agreement
+ *   with Real Time Logic LLC.
  *
  *               https://realtimelogic.com
  ****************************************************************************
@@ -47,15 +36,6 @@
 #define SHARKSSL_CURVE25519_POINTLEN          32
 #define SHARKSSL_CURVE448_POINTLEN            56
 
-/* RFC 8032 EdDSA key and signature sizes; Ed448 differs from X448 */
-#define SHARKSSL_ED25519_PUBLIC_KEY_LEN       32
-#define SHARKSSL_ED448_PUBLIC_KEY_LEN         57
-
-#define SHARKSSL_ED25519_SIGNATURE_LEN        64
-#define SHARKSSL_ED448_SIGNATURE_LEN          114
-
-#define SHARKSSL_ED25519_BITS                 255
-#define SHARKSSL_ED448_BITS                   448
 #define SHARKSSL_SECP521R1_BITS               521
 
 
@@ -86,10 +66,10 @@ typedef struct SharkSslECCurve     /*  Elliptic Curve parameters */
    U16 bits;     /* the size of the prime in bits */
 } SharkSslECCurve;
 
-#define SharkSslECCurve_bits_Montgomery_flag  0x8000
+#define SharkSslECCurve_bits_Montgomery_flag   0x8000
 
 
-#define SHARKSSL_EC_SETPOINT_ALLOCATION_ERROR 3
+#define SHARKSSL_EC_SETPOINT_ALLOCATION_ERROR  3
 /* Returned by SharkSslECCurve_multiply2 when its scratch allocation fails.   */
 #define SHARKSSL_EC_MULTIPLY2_ALLOCATION_ERROR 2
 /* The single-scalar multiplier returns 0, infinity 1, or allocation error 2. */
@@ -104,10 +84,11 @@ extern "C" {
  */
 void    SharkSslECCurve_constructor(SharkSslECCurve *o, U16 type);
 
-#if SHARKSSL_HAS_MLDSA_EDDSA_CERT
+#if SHARKSSL_NATIVE_EDDSA
 int SharkSslEdDSA_verify(const U8 *key, U16 keyLen, const U8 *signature, U16 signatureLen, const U8 *message, U32 messageLen);
-#if SHARKSSL_ENABLE_MLDSA_SIGN
-#if SHARKSSL_HAS_MLDSA_EDDSA_KEYGEN
+#if SHARKSSL_EDDSA_SIGN
+#if SHARKSSL_EDDSA_DERIVE
+#define SHARKSSL_EDDSA_NO_MEMORY (-2)
 int SharkSslEdDSA_publicKey(U8 *key, const U8 *seed, U16 keyLen);
 #endif
 int SharkSslEdDSA_sign(const U8 *seed, const U8 *key, U16 keyLen, U8 *signature, const U8 *message, U32 messageLen);
@@ -123,10 +104,10 @@ int     SharkSslECCurve_setPoint_ED(SharkSslECCurve *o, SharkSslECPoint *p);
 #endif
 
 int     SharkSslECCurve_multiply_NB(SharkSslECCurve *o, SharkSslBigInt *k, 
-                                   SharkSslECPoint *result);
+                                    SharkSslECPoint *result);
 #if SHARKSSL_ECC_USE_EDWARDS
 int     SharkSslECCurve_multiply_ED(SharkSslECCurve *o, SharkSslBigInt *k, 
-                                   SharkSslECPoint *result);
+                                    SharkSslECPoint *result);
 #define SharkSslECCurve_multiply(o,k,r) (o)->multiply(o, k, r)  /* virtualized function */
 #else
 #define SharkSslECCurve_multiply(o,k,r) SharkSslECCurve_multiply_NB(o,k,r)

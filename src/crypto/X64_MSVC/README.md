@@ -12,24 +12,13 @@
  ***************************************************************************
    PROGRAM MODULE
 
-   $Id: README.md 7263 2026-12-27 21:27:23Z gianluca $
+   $Id: README.md 7280 2026-12-30 21:45:56Z wini $
 
    COPYRIGHT:  Real Time Logic LLC, 2026
 
-   This software is copyrighted by and is the sole property of Real
-   Time Logic LLC.  All rights, title, ownership, or other interests in
-   the software remain the property of Real Time Logic LLC.  This
-   software may only be used in accordance with the terms and
-   conditions stipulated in the corresponding license agreement under
-   which the software has been supplied.  Any unauthorized use,
-   duplication, transmission, distribution, or disclosure of this
-   software is expressly forbidden.
-
-   This Copyright notice may not be removed or modified without prior
-   written consent of Real Time Logic LLC.
-
-   Real Time Logic LLC. reserves the right to modify this software
-   without notice.
+   For the license terms applicable to this software, see the
+   accompanying licensing information or your license agreement
+   with Real Time Logic LLC.
 
                http://www.realtimelogic.com
                http://www.sharkssl.com
@@ -131,7 +120,7 @@ The eight-block AES-NI loop authenticates ciphertext with PCLMULQDQ.
 Encryption reads the previous output group. Decryption reads the current
 input group before overwriting it, including for in-place operations.
 
-Keep the private header [SharkSslAesGcm_X64.h](../X64/SharkSslAesGcm_X64.h)
+Keep the private header `../X64/SharkSslAesGcm_X64.h`
 with the sources when building `SharkSslCrypto.c`. For one-shot AES-NI GCM
 with 0 to 16 bytes of AAD, it reuses the eight GHASH powers prepared at key
 setup. For payloads up to 96 bytes, one reduction covers the AAD, ciphertext

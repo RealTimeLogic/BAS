@@ -10,24 +10,13 @@
  ****************************************************************************
  *   PROGRAM MODULE
  *
- *   $Id: SharkSslBigInt.h 7270 2026-12-28 15:24:18Z gianluca $
+ *   $Id: SharkSslBigInt.h 7280 2026-12-30 21:45:56Z wini $
  *
  *   COPYRIGHT:  Real Time Logic LLC, 2010 - 2026
  *
- *   This software is copyrighted by and is the sole property of Real
- *   Time Logic LLC.  All rights, title, ownership, or other interests in
- *   the software remain the property of Real Time Logic LLC. This
- *   software may only be used in accordance with the terms and
- *   conditions stipulated in the corresponding license agreement under
- *   which the software has been supplied. Any unauthorized use,
- *   duplication, transmission, distribution, or disclosure of this
- *   software is expressly forbidden.
- *
- *   This Copyright notice may not be removed or modified without prior
- *   written consent of Real Time Logic LLC.
- *
- *   Real Time Logic LLC. reserves the right to modify this software
- *   without notice.
+ *   For the license terms applicable to this software, see the
+ *   accompanying licensing information or your license agreement
+ *   with Real Time Logic LLC.
  *
  *               https://realtimelogic.com
  ****************************************************************************
@@ -320,7 +309,7 @@ void    SharkSslBigInt_modulo_(SharkSslBigInt *dividend, const SharkSslBigInt *m
                                SharkSslBigIntWord *tmpBuf);
 
 int     SharkSslBigInt_modulo(SharkSslBigInt *dividend, const SharkSslBigInt *mod);
-#if (SHARKSSL_ENABLE_RSA || SHARKSSL_ENABLE_ECCKEY_CREATE || SHARKSSL_HAS_MLDSA_EDDSA_SIGN)
+#if (SHARKSSL_ENABLE_RSA || SHARKSSL_ENABLE_ECCKEY_CREATE || SHARKSSL_EDDSA_SIGN)
 /**
  * Each scratch array has mod->len + 1 words. Inputs are nonnegative, independent,
  * and padded to their fixed widths. The modulus may be even.
@@ -382,7 +371,7 @@ void SharkSslBigInt_verifyX64(U32 *base, U32 *modulus, const U8 *signature,
          (SHARKSSL_SSL_CLIENT_CODE && SHARKSSL_ENABLE_CLIENT_AUTH) ||                         \
          (SHARKSSL_HAS_MLDSA_RSA_CERT && SHARKSSL_ENABLE_MLDSA_SIGN)))
 
-#if (SHARKSSL_HAS_MLDSA_EDDSA_SIGN || SHARKSSL_RSA_PRIVATE_CT || SHARKSSL_ENABLE_ECDHE_RSA || SHARKSSL_ENABLE_ECDHE_ECDSA || (SHARKSSL_USE_ECC && SHARKSSL_ECC_USE_CURVE25519 && SHARKSSL_ENABLE_X25519_API))
+#if (SHARKSSL_EDDSA_SIGN || SHARKSSL_RSA_PRIVATE_CT || SHARKSSL_TLS_ECDH || (SHARKSSL_USE_ECC && SHARKSSL_ECC_USE_CURVE25519 && SHARKSSL_ENABLE_X25519_API))
 void    SharkSslBigInt_submodCT(SharkSslBigInt *o1, const SharkSslBigInt *o2, const SharkSslBigInt *mod);
 #endif
 
@@ -390,7 +379,7 @@ void    SharkSslBigInt_submodCT(SharkSslBigInt *o1, const SharkSslBigInt *o2, co
 int     SharkSslBigInt_invmodOddCT(SharkSslBigInt *o, const SharkSslBigInt *mod);
 #endif
 
-#if (SHARKSSL_ENABLE_RSA || SHARKSSL_ECDSA_ORDER_CT || SHARKSSL_HAS_MLDSA_EDDSA_SIGN)
+#if (SHARKSSL_ENABLE_RSA || SHARKSSL_ECDSA_ORDER_CT || SHARKSSL_EDDSA_SIGN)
 void    SharkSslBigInt_addmodCT(SharkSslBigInt *o1, const SharkSslBigInt *o2, const SharkSslBigInt *mod);
 #endif
 

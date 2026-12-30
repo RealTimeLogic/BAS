@@ -260,6 +260,7 @@ $(OBJS): $(SHARKSSL_STAMP)
 $(ODIR)/BAS.$(OBJEXT): src/crypto/SharkSslCryptoASM.h
 $(ODIR)/MakoMain.$(OBJEXT): $(ENCRYPTION_KEY_HEADER) examples/MakoServer/src/MakoConfig.h inc/BaServerLib.h
 mako.zip: $(wildcard $(BASRESDIR)/src/mako/.config $(BASRESDIR)/src/mako/.openports $(BASRESDIR)/src/core/.lua/smq/cluster.lua)
+mako.zip: $(wildcard $(BASRESDIR)/src/mako/.lua/sqlutil.lua)
 $(OBJS) $(SHARKSSL_STAMP): | $(ODIR)
 
 $(ODIR):

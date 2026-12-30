@@ -98,6 +98,11 @@ If startup cannot obtain the full buffer or SharkSSL rejects it, the host warns 
 
 ### Preserve the softTPM product secret
 
+The standard software Trusted Platform Module (softTPM) requires a trusted
+local execution environment. It can bind keys to a device, but it does not
+isolate keys between operating system accounts. On a shared host with
+untrusted users, use a key store that enforces access for each service.
+
 `mako.mk` selects `MAKO_SOFTTPM_KEY_HEADER="NewEncryptionKey.h"` when it
 finds `python3` on POSIX or `python` on Windows through `PATH`. If
 `examples/MakoServer/src/NewEncryptionKey.h` is missing, it runs
@@ -666,14 +671,24 @@ changing these macros.
 
 ```sh
 # Use distribution paths and preserve earlier trace entries across restarts.
-export CFLAGS='-DMAKO_SYSTEM_CONFIG_DIR=\"/etc/mako-server\" -DMAKO_SYSTEM_LOG_FILE=\"/var/log/mako-server.log\" -DMAKO_ENABLE_SYSTEM_LOG_APPEND=1'
+export CFLAGS='-DMAKO_SYSTEM_CONFIG_DIR=\"/etc/mako-server\" -DMAKO_SYSTEM_DB_DIR=\"/var/lib/mako-server\" -DMAKO_SYSTEM_LOG_FILE=\"/var/log/mako-server.log\" -DMAKO_ENABLE_SYSTEM_LOG_APPEND=1'
 make -f mako.mk clean
 make -f mako.mk
 ```
 
 - `MAKO_SYSTEM_CONFIG_DIR` is an optional directory string. It replaces the executable directory in the search for `mako.conf`. The current and home directories remain fallbacks. The executable directory still supplies `mako.zip`.
+- `MAKO_SYSTEM_DB_DIR` sets `mako.dbdir`, the optional default parent directory for `sqlutil`. A `dbdir` string in `mako.conf` overrides it. In this example, create `/var/lib/mako-server`, give the service account write access and deploy the matching `mako.zip` from BAS-Resources. Check that `su.dir()` returns `/var/lib/mako-server/data/`. If `sqlutil` cannot find or create `data` under the selected parent, it tries the configuration, home and executable directories in order.
 - `MAKO_SYSTEM_LOG_FILE` is an optional POSIX filename string. The default is `"/var/log/mako.log"`. For a service running with `-s` or `-d`, ensure that the directory exists and the service can write the file.
 - `MAKO_ENABLE_SYSTEM_LOG_APPEND` is an optional integer. Use `0` (default) to truncate the system trace on open or `1` to append. Restart Mako after renaming a log. If opening the system file fails, fallback files still open in truncate mode.
+
+Without a configured certificate, Mako generates a new self-signed
+certificate at each startup so you can try HTTPS immediately. For
+browser-trusted HTTPS on private networks, we recommend
+[SharkTrustX](https://realtimelogic.com/products/SharkTrustX/).
+If you package Mako for Debian, you can generate a unique certificate and
+private key on each machine during installation. Set `certfile` and `keyfile`
+in `/etc/mako-server/mako.conf` and preserve both files across upgrades.
+See the [Mako HTTPS certificate settings](https://realtimelogic.com/ba/doc/en/Mako.html#certificate).
 
 Other Mako features can be selected independently.
 

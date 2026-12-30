@@ -10,24 +10,13 @@
  ****************************************************************************
  *   PROGRAM MODULE
  *
- *   $Id: SharkSslKeccak.h 7247 2026-12-21 20:34:02Z gianluca $
+ *   $Id: SharkSslKeccak.h 7280 2026-12-30 21:45:56Z wini $
  *
  *   COPYRIGHT:  Real Time Logic LLC, 2010 - 2026
  *
- *   This software is copyrighted by and is the sole property of Real
- *   Time Logic LLC.  All rights, title, ownership, or other interests in
- *   the software remain the property of Real Time Logic LLC. This
- *   software may only be used in accordance with the terms and
- *   conditions stipulated in the corresponding license agreement under
- *   which the software has been supplied. Any unauthorized use,
- *   duplication, transmission, distribution, or disclosure of this
- *   software is expressly forbidden.
- *
- *   This Copyright notice may not be removed or modified without prior
- *   written consent of Real Time Logic LLC.
- *
- *   Real Time Logic LLC. reserves the right to modify this software
- *   without notice.
+ *   For the license terms applicable to this software, see the
+ *   accompanying licensing information or your license agreement
+ *   with Real Time Logic LLC.
  *
  *               https://realtimelogic.com
  ****************************************************************************
@@ -44,8 +33,8 @@
  * \file SharkSslKeccak.h
  * \brief Byte-oriented SHA-3 and SHAKE sponge interface.
  * \ingroup SharkSslKeccakApi
- * Enable SHARKSSL_USE_SHAKE, SHARKSSL_USE_MLKEM or SHARKSSL_USE_MLDSA to
- * use this interface. Initialize the context, absorb zero or more chunks
+ * The SHAKE, ML-KEM, ML-DSA and native Ed448 configurations enable this
+ * interface. Initialize the context, absorb zero or more chunks
  * and finalize once. Squeeze the output and then clear the context.
  * You own the context and must serialize access to it. Calls are
  * synchronous. Keep buffers separate from the context. Choose the rate and
@@ -67,7 +56,7 @@ typedef struct SharkSslKeccak
    U8  squeezing; /**< Internal absorb/output phase flag. */
 } SharkSslKeccak;
 
-#if (SHARKSSL_USE_SHAKE || SHARKSSL_USE_MLKEM || SHARKSSL_USE_MLDSA)
+#if SHARKSSL_HAS_KECCAK
 #ifdef __cplusplus
 extern "C" {
 #endif

@@ -10,24 +10,13 @@
  ****************************************************************************
  *   PROGRAM MODULE
  *
- *   $Id: SharkSSL.h 7245 2026-12-21 18:19:10Z wini $
+ *   $Id: SharkSSL.h 7281 2026-12-30 21:50:33Z gianluca $
  *
  *   COPYRIGHT:  Real Time Logic LLC, 2010 - 2026
  *
- *   This software is copyrighted by and is the sole property of Real
- *   Time Logic LLC.  All rights, title, ownership, or other interests in
- *   the software remain the property of Real Time Logic LLC. This
- *   software may only be used in accordance with the terms and
- *   conditions stipulated in the corresponding license agreement under
- *   which the software has been supplied. Any unauthorized use,
- *   duplication, transmission, distribution, or disclosure of this
- *   software is expressly forbidden.
- *
- *   This Copyright notice may not be removed or modified without prior
- *   written consent of Real Time Logic LLC.
- *
- *   Real Time Logic LLC. reserves the right to modify this software
- *   without notice.
+ *   For the license terms applicable to this software, see the
+ *   accompanying licensing information or your license agreement
+ *   with Real Time Logic LLC.
  *
  *               https://realtimelogic.com
  ****************************************************************************
@@ -342,6 +331,31 @@ typedef const U8 *SharkSslCert;
 extern "C" {
 #endif
 
+#if (SHARKSSL_NATIVE_EDDSA && SHARKSSL_ENABLE_EDDSA_API)
+/** @addtogroup RayCryptoApi
+    @{
+    Native PureEdDSA keys use the SharkSSL binary key format. Generate with
+    SHARKSSL_ED25519_BITS or SHARKSSL_ED448_BITS, or import 32 or 57 bytes.
+    A private input is the RFC 8032 seed. A public input is the encoded point.
+    Release each allocated key with SharkSslEdDSAKey_free. PSA applications
+    use SharkSslPSAEdDSAKey from psa-consumer/SharkSslPSAConsumerEdDSA.h.
+
+    Operations return zero on success and a negative value on failure.
+    Sign and verify take the original message and a raw 64 or 114 byte
+    signature. A NULL message is valid only for a zero length message.
+ */
+SHARKSSL_API int SharkSslEdDSAKey_generate(SharkSslKey *key, U16 bits);
+SHARKSSL_API int SharkSslEdDSAKey_importPrivate(SharkSslKey *key, const U8 *seed, U16 seedLen);
+SHARKSSL_API int SharkSslEdDSAKey_importPublic(SharkSslKey *key, const U8 *encoded, U16 encodedLen);
+SHARKSSL_API int SharkSslEdDSAKey_exportPublic(const SharkSslKey key, U8 *encoded, U16 size, U16 *len);
+SHARKSSL_API int SharkSslEdDSAKey_sign(const SharkSslKey key, const U8 *message, U32 messageLen,
+                                       U8 *signature, U16 signatureSize, U16 *signatureLen);
+SHARKSSL_API int SharkSslEdDSAKey_verify(const SharkSslKey key, const U8 *message, U32 messageLen,
+                                         const U8 *signature, U16 signatureLen);
+SHARKSSL_API void SharkSslEdDSAKey_free(SharkSslKey key);
+/** @} */
+#endif
+
 /** @ingroup SharkSslCertApi
     Get the certificate length in bytes.
     \param cert A valid SharkSSL certificate.
@@ -374,12 +388,12 @@ U32 baGetUnixTime(void);
 
     \param o pointer to an initialized #SharkSslASN1Create instance.
 
-    \param privKey a private key (ECC or RSA) in SharkSSL format. The
-    key can be created with #SharkSslECCKey_create and
-    #SharkSslRSAKey_create.
+    \param privKey an RSA, ECC or EdDSA private key in SharkSSL format.
+    For native Ed25519 or Ed448, use SharkSslEdDSAKey_generate or sharkssl_PEM
+    and pass SHARKSSL_HASHID_NONE as hashID.
 
-    \param hashID an identifier for the digest function used in the CSR signature
-    Allowed values are:
+    \param hashID use SHARKSSL_HASHID_NONE for PureEdDSA. RSA and ECDSA
+    accept the enabled digest algorithms below.
          SHARKSSL_HASHID_SHA512
          SHARKSSL_HASHID_SHA384
          SHARKSSL_HASHID_SHA256
@@ -435,7 +449,8 @@ SharkSslASN1Create_CSR(struct SharkSslASN1Create *o,
 #endif
 
 #if SHARKSSL_ENABLE_ASN1_KEY_CREATION
-/** Convert a SharkSslKey to ASN.1. See CSR.c for an example.
+/** Convert a SharkSslKey to ASN.1. Ed25519 and Ed448 produce unencrypted
+    RFC 8410 PKCS#8 DER containing the private seed.
     \param o the ASN.1 instance
     \param key a valid SharkSslKey
     \return Zero on success or a negative value on failure.
@@ -1749,6 +1764,8 @@ U8  SharkSslCon_selectProtocol(SharkSslCon *o, U8 protocol);
 #define SHARKSSL_PQC_REQUIRE_HYBRID       2
 /** Permit compiled hybrid and standalone ML-KEM groups, with no classical-only exchange. */
 #define SHARKSSL_PQC_REQUIRE_PQC          3
+/** Prefer a hybrid key share on the server without changing protocol selection. */
+#define SHARKSSL_PQC_PREFER_HYBRID        4
 
 /** Selects the TLS 1.3 key agreement policy for this client or server
     connection before the handshake starts.
@@ -1758,6 +1775,12 @@ U8  SharkSslCon_selectProtocol(SharkSslCon *o, U8 protocol);
     SHARKSSL_PQC_REQUIRE_HYBRID permits only the compiled hybrid groups.
     SHARKSSL_PQC_REQUIRE_PQC permits hybrid and standalone ML-KEM groups,
     but no classical key exchange. Standalone groups must be compiled in.
+    These three policies select TLS 1.3.
+    SHARKSSL_PQC_PREFER_HYBRID is server-only and requires at least one
+    compiled hybrid group. It leaves protocol selection unchanged. In TLS 1.3
+    the server prefers the first compatible hybrid key share offered by the
+    client. Otherwise the usual enabled groups remain available, including
+    classical groups. A usable share avoids a HelloRetryRequest.
     Without this call the configured defaults apply.
     Builds with SHARKSSL_PQC_ONLY start with SHARKSSL_PQC_REQUIRE_PQC and
     accept only that policy. Their group list contains standalone ML-KEM.
@@ -1766,14 +1789,14 @@ U8  SharkSslCon_selectProtocol(SharkSslCon *o, U8 protocol);
     A TLS 1.3 ticket may be attached before or after this call.
     See \ref SharkSslPqc for the supported groups, build settings and a
     client setup example.
-    Requires SHARKSSL_ENABLE_PQC. Success selects TLS 1.3. If a standalone
+    Requires SHARKSSL_ENABLE_PQC. If a standalone
     ML-KEM group was selected first, select a hybrid group before requiring
     a hybrid-only policy.
     \param o Connection to configure before starting its handshake.
     \param policy SHARKSSL_PQC_ALLOW_X25519, SHARKSSL_PQC_REQUIRE_HYBRID,
-    or SHARKSSL_PQC_REQUIRE_PQC. No other value is accepted.
+    SHARKSSL_PQC_REQUIRE_PQC or SHARKSSL_PQC_PREFER_HYBRID.
     \return 1 on success, 0 for NULL o, a conflicting protocol or initial
-    group, an invalid policy, or a handshake already in progress.
+    group, an invalid or unsupported policy, or a handshake already in progress.
  */
 SHARKSSL_API U8 SharkSslCon_setPQCPolicy(SharkSslCon *o, U8 policy);
 
@@ -2162,6 +2185,11 @@ typedef enum
     a public-only result can be paired with a PSA signing key by using
     SharkSsl_addCertificatePSA.
 
+    With SHARKSSL_ENABLE_EDDSA, native TLS 1.3 accepts an Ed25519 or Ed448
+    certificate chain and its RFC 8410 PKCS#8 private key. The returned
+    identity contains the private seed. Protect it as private key material.
+    Use SHARKSSL_ENABLE_ENCRYPTED_PKCS8_SUPPORT for encrypted PKCS#8.
+
     example:
 
     \code
@@ -2352,6 +2380,33 @@ typedef enum
 
 /** @} */ /* end group SharkSslInfoAndCodes */ 
 
+#if (SHARKSSL_ENABLE_PEM_API && (SHARKSSL_ENABLE_RSA_API || SHARKSSL_ENABLE_ECDSA_API || SHARKSSL_HAS_EDDSA))
+/** @ingroup SharkSslCertApi
+    Extract the public key from a PEM certificate.
+
+    When you finish with the key, release it with SharkSslKey_free.
+
+    \code
+    {
+       SharkSslKey publicKey = sharkssl_PEM_extractPublicKey(certPEM);
+       if (publicKey)
+       {
+          // Use the key here.
+          SharkSslKey_free(publicKey);
+       }
+    }
+    \endcode
+
+    \return The RSA, ECC or EdDSA public key as a #SharkSslKey, or NULL if conversion fails.
+
+ */
+SHARKSSL_API SharkSslKey
+sharkssl_PEM_extractPublicKey(const char *certPEM);
+
+SHARKSSL_API SharkSslKey
+sharkssl_PEM_extractPublicKey_ext(const char *certPEM, U8 *keyType);
+#endif
+
 #if SHARKSSL_ENABLE_RSA_API
 
 /** \defgroup RSA RSA encrypt/decrypt functions
@@ -2387,30 +2442,6 @@ typedef U8* SharkSslRSAKey;
  */
 SHARKSSL_API SharkSslRSAKey sharkssl_PEM_to_RSAKey(
    const char *PEMKey, const char *passphrase);
-
-/** Extract the public key from a PEM certificate.
-
-    When you finish with the key, release it with SharkSslKey_free.
-
-    \code
-    {
-       SharkSslKey publicKey = sharkssl_PEM_extractPublicKey(certPEM);
-       if (publicKey)
-       {
-          // Use the key here.
-          SharkSslKey_free(publicKey);
-       }
-    }
-    \endcode
-
-    \return The RSA or ECC public key as a #SharkSslKey, or NULL if conversion fails.
-
- */
-SHARKSSL_API SharkSslKey
-sharkssl_PEM_extractPublicKey(const char *certPEM);
-
-SHARKSSL_API SharkSslKey
-sharkssl_PEM_extractPublicKey_ext(const char *certPEM, U8 *keyType);
 #endif  /* SHARKSSL_ENABLE_PEM_API */
 
 #if (SHARKSSL_ENABLE_PEM_API || (SHARKSSL_ENABLE_RSA && SHARKSSL_ENABLE_RSAKEY_CREATE))
@@ -2964,14 +2995,16 @@ SHARKSSL_API U16 SharkSslKey_vectSize(const SharkSslKey key);
 /* return values of function SharkSslKey_vectSize_keyInfo for the parameter keyType */
 #define SHARKSSL_KEYTYPE_RSA     0x00 
 #define SHARKSSL_KEYTYPE_EC      0x02
+#define SHARKSSL_KEYTYPE_EDDSA   0x04
 #define SHARKSSL_KEYTYPE_MLDSA   0x06
 
 /** @ingroup SharkSslCertApi
     Get the size and components of a key in SharkSSL's binary format. An
     invalid key returns zero. On success, keyType identifies the key as
-    SHARKSSL_KEYTYPE_RSA, SHARKSSL_KEYTYPE_EC or, with ML-DSA certificate
-    support, SHARKSSL_KEYTYPE_MLDSA. The isKeyPrivate flag is 0 for a public
-    key and 1 for a private key.
+    SHARKSSL_KEYTYPE_RSA, SHARKSSL_KEYTYPE_EC, SHARKSSL_KEYTYPE_EDDSA or
+    SHARKSSL_KEYTYPE_MLDSA. The isKeyPrivate flag is 0 for a public key
+    and 1 for a private key. For EdDSA, d1 is the encoded public key and
+    d2 is the private seed when present. Each is 32 or 57 bytes.
 
     For RSA, d1 points to the modulus and d2 to the exponent. For EC, they
     point to the X and Y coordinates. Both use big-endian byte order. The

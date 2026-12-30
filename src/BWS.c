@@ -13,7 +13,11 @@ Real Time Logic offers the SDK as a separate commercial product.
 The amalgamation includes the following components:
 
 1: ZLIB (zlib License)
-2: BWS-Amalgamated (GPLv2, or custom; See LICENSE file)
+2: BWS-Amalgamated
+
+For the license terms applicable to this software, see the
+accompanying licensing information or your license agreement
+with Real Time Logic LLC.
 
 Ref: https://realtimelogic.com/products/barracuda-web-server/
 */
@@ -7549,7 +7553,7 @@ typedef struct SharkSslCertEnum
 
 SharkSslCert removerecursive(SharkSslCertEnum *o);
 
-#if (SHARKSSL_HAS_X509 || (SHARKSSL_ENABLE_EDDSA && SHARKSSL_PSA_CONSUMER))
+#if SHARKSSL_HAS_X509
 U8 SharkSslCert_validateBlob(SharkSslCert cert, U32 len);
 #endif
 
@@ -7567,6 +7571,9 @@ U8 SharkSslCert_validateBlob(SharkSslCert cert, U32 len);
    SHARKSSL_EXPLEN_LENGTH_BYTE(e) > 32) ? SHARKSSL_EXPLEN_LENGTH_BYTE(e) * 32 : SHARKSSL_EXPLEN_LENGTH_BYTE(e)))
 #else
 #define mousethresh(e)              ((U16)SHARKSSL_EXPLEN_LENGTH_BYTE(e))
+#endif
+#if SHARKSSL_HAS_EDDSA
+U8 SharkSslCertKey_validEdDSALengths(U16 expLen, U16 _XzY0x2D9);
 #endif
 #if SHARKSSL_ENABLE_MLDSA_CERT
 U8 SharkSslCertKey_validMldsaLengths(U16 expLen, U16 _XzY0x2D9);
@@ -7617,6 +7624,7 @@ U8 SharkSslCertKey_validMldsaLengths(U16 expLen, U16 _XzY0x2D9);
 #define deltaticks(e)     (e |= (U16)(ts409partitions + cacherange) << 8)
 #define hsspidevice(e)    (e |= (U16)(ts409partitions) << 8)
 #define SHARKSSL_EXPLEN_SET_KEYTYPE_EDDSA_PUB(e)     (e |= (U16)(SHARKSSL_EXPLEN_KEYTYPE_EDDSA + cacherange) << 8)
+#define SHARKSSL_EXPLEN_SET_KEYTYPE_EDDSA_PRIVATE(e) (e |= (U16)SHARKSSL_EXPLEN_KEYTYPE_EDDSA << 8)
 #define SHARKSSL_EXPLEN_SET_KEYTYPE_MLDSA_PUB(e)     (e |= (U16)(SHARKSSL_EXPLEN_KEYTYPE_MLDSA + cacherange) << 8)
 #define SHARKSSL_EXPLEN_SET_KEYTYPE_MLDSA_PRIVATE(e) (e |= (U16)SHARKSSL_EXPLEN_KEYTYPE_MLDSA << 8)
 #define gpiolibbanka(e, l)             (e = (e & 0xFF00) | (l & 0xFF))
@@ -7680,7 +7688,7 @@ typedef struct SharkSslCSCert
 #define SHARKSSL_OID_EC_PUBLIC_KEY                 0x0C  
 
 
-#define processsdccr                0x00
+#define processsdccr                SHARKSSL_HASHID_NONE
 #define skciphercreate                 SHARKSSL_HASHID_MD5
 #define presentpages                SHARKSSL_HASHID_SHA1
 #define registershashes              0x03
@@ -7776,8 +7784,7 @@ typedef struct SharkSslDHParam
 #endif
 
 
-#if (SHARKSSL_ENABLE_ECDHE_RSA || SHARKSSL_ENABLE_ECDHE_ECDSA || \
-     (SHARKSSL_USE_ECC && SHARKSSL_ECC_USE_CURVE25519 && SHARKSSL_ENABLE_X25519_API))
+#if (SHARKSSL_TLS_ECDH || (SHARKSSL_USE_ECC && SHARKSSL_ECC_USE_CURVE25519 && SHARKSSL_ENABLE_X25519_API))
 typedef struct SharkSslECDHParam
 {
    U8 *XY;         /* X[,Y] coordinate[s] */
@@ -7819,8 +7826,7 @@ int  SharkSslDHParam_DH(const SharkSslDHParam*, U8 op, U8*);
 void SharkSslDHParam_setParam(SharkSslDHParam *dh);
 #endif
 #endif  
-#if (SHARKSSL_ENABLE_ECDHE_RSA || SHARKSSL_ENABLE_ECDHE_ECDSA || \
-     (SHARKSSL_USE_ECC && SHARKSSL_ECC_USE_CURVE25519 && SHARKSSL_ENABLE_X25519_API))
+#if (SHARKSSL_TLS_ECDH || (SHARKSSL_USE_ECC && SHARKSSL_ECC_USE_CURVE25519 && SHARKSSL_ENABLE_X25519_API))
 #define SHARKSSL_ECDH_INVALID_KEY (-1)
 int  SharkSslECDHParam_ECDH(const SharkSslECDHParam*, U8 op, U8*);
 #endif
@@ -7851,6 +7857,9 @@ U8   SharkSslCAList_validate(SharkSslCAList, U32);
 SHARKSSL_API sharkssl_PEM_RetVal sharkssl_PEM_attachCerts(const char *certPEM, SharkSslCert key, SharkSslCert *out);
 #endif
 
+#if SHARKSSL_EDDSA_DERIVE
+U8 SharkSslCertKey_validEdDSAPair(const SharkSslCertKey *key);
+#endif
 #if SHARKSSL_HAS_X509
 
 #if SHARKSSL_HAS_CERT_SIGNER
@@ -7901,6 +7910,8 @@ U8   SharkSslCertKey_validateECDSACertPSA(const SharkSslCertKey*, SharkSslCert, 
 #endif
 #if (SHARKSSL_ENABLE_EDDSA && SHARKSSL_PSA_CONSUMER)
 U8   SharkSslCertKey_validateEdDSACertPSA(const SharkSslCertKey*, SharkSslCert, psa_key_id_t);
+#elif (SHARKSSL_NATIVE_EDDSA && SHARKSSL_TLS_1_3)
+U8   SharkSslCertKey_validateEdDSACert(const SharkSslCertKey*, SharkSslCert);
 #endif
 #if (SHARKSSL_ENABLE_CLIENT_AUTH && SHARKSSL_HAS_CERT_PARSER)
 U8   domainassociate(SharkSslCert, U8*, U16);
@@ -8146,7 +8157,7 @@ void    SharkSslBigInt_modulo_(SharkSslBigInt *injectexception, const SharkSslBi
                                SharkSslBigIntWord *afterhandler);
 
 int     SharkSslBigInt_modulo(SharkSslBigInt *injectexception, const SharkSslBigInt *mod);
-#if (SHARKSSL_ENABLE_RSA || SHARKSSL_ENABLE_ECCKEY_CREATE || SHARKSSL_HAS_MLDSA_EDDSA_SIGN)
+#if (SHARKSSL_ENABLE_RSA || SHARKSSL_ENABLE_ECCKEY_CREATE || SHARKSSL_EDDSA_SIGN)
 
 void    SharkSslBigInt_moduloRSACT(SharkSslBigInt *o, const SharkSslBigInt *mod,
                                    SharkSslBigIntWord *remainder, SharkSslBigIntWord *_XzY0x20E);
@@ -8198,7 +8209,7 @@ void SharkSslBigInt_verifyX64(U32 *base, U32 *memorycommon, const U8 *signature,
          (SHARKSSL_SSL_CLIENT_CODE && SHARKSSL_ENABLE_CLIENT_AUTH) ||                         \
          (SHARKSSL_HAS_MLDSA_RSA_CERT && SHARKSSL_ENABLE_MLDSA_SIGN)))
 
-#if (SHARKSSL_HAS_MLDSA_EDDSA_SIGN || SHARKSSL_RSA_PRIVATE_CT || SHARKSSL_ENABLE_ECDHE_RSA || SHARKSSL_ENABLE_ECDHE_ECDSA || (SHARKSSL_USE_ECC && SHARKSSL_ECC_USE_CURVE25519 && SHARKSSL_ENABLE_X25519_API))
+#if (SHARKSSL_EDDSA_SIGN || SHARKSSL_RSA_PRIVATE_CT || SHARKSSL_TLS_ECDH || (SHARKSSL_USE_ECC && SHARKSSL_ECC_USE_CURVE25519 && SHARKSSL_ENABLE_X25519_API))
 void    SharkSslBigInt_submodCT(SharkSslBigInt *o1, const SharkSslBigInt *o2, const SharkSslBigInt *mod);
 #endif
 
@@ -8206,7 +8217,7 @@ void    SharkSslBigInt_submodCT(SharkSslBigInt *o1, const SharkSslBigInt *o2, co
 int     SharkSslBigInt_invmodOddCT(SharkSslBigInt *o, const SharkSslBigInt *mod);
 #endif
 
-#if (SHARKSSL_ENABLE_RSA || SHARKSSL_ECDSA_ORDER_CT || SHARKSSL_HAS_MLDSA_EDDSA_SIGN)
+#if (SHARKSSL_ENABLE_RSA || SHARKSSL_ECDSA_ORDER_CT || SHARKSSL_EDDSA_SIGN)
 void    SharkSslBigInt_addmodCT(SharkSslBigInt *o1, const SharkSslBigInt *o2, const SharkSslBigInt *mod);
 #endif
 
@@ -8270,15 +8281,6 @@ int     SharkSslBigInt_GCD(const SharkSslBigInt *o1, const SharkSslBigInt *o2,
 #define SHARKSSL_CURVE25519_POINTLEN          32
 #define SHARKSSL_CURVE448_POINTLEN            56
 
-
-#define SHARKSSL_ED25519_PUBLIC_KEY_LEN       32
-#define SHARKSSL_ED448_PUBLIC_KEY_LEN         57
-
-#define SHARKSSL_ED25519_SIGNATURE_LEN        64
-#define SHARKSSL_ED448_SIGNATURE_LEN          114
-
-#define SHARKSSL_ED25519_BITS                 255
-#define SHARKSSL_ED448_BITS                   448
 #define SHARKSSL_SECP521R1_BITS               521
 
 
@@ -8309,10 +8311,10 @@ typedef struct SharkSslECCurve
    U16 bits;     /* the size of the prime in bits */
 } SharkSslECCurve;
 
-#define SharkSslECCurve_bits_Montgomery_flag  0x8000
+#define SharkSslECCurve_bits_Montgomery_flag   0x8000
 
 
-#define SHARKSSL_EC_SETPOINT_ALLOCATION_ERROR 3
+#define SHARKSSL_EC_SETPOINT_ALLOCATION_ERROR  3
 
 #define SHARKSSL_EC_MULTIPLY2_ALLOCATION_ERROR 2
 
@@ -8325,10 +8327,11 @@ extern "\103" {
 
 void    clearerrors(SharkSslECCurve *o, U16 type);
 
-#if SHARKSSL_HAS_MLDSA_EDDSA_CERT
+#if SHARKSSL_NATIVE_EDDSA
 int SharkSslEdDSA_verify(const U8 *key, U16 keyLen, const U8 *signature, U16 signatureLen, const U8 *message, U32 messageLen);
-#if SHARKSSL_ENABLE_MLDSA_SIGN
-#if SHARKSSL_HAS_MLDSA_EDDSA_KEYGEN
+#if SHARKSSL_EDDSA_SIGN
+#if SHARKSSL_EDDSA_DERIVE
+#define SHARKSSL_EDDSA_NO_MEMORY (-2)
 int SharkSslEdDSA_publicKey(U8 *key, const U8 *seed, U16 keyLen);
 #endif
 int SharkSslEdDSA_sign(const U8 *seed, const U8 *key, U16 keyLen, U8 *signature, const U8 *message, U32 messageLen);
@@ -8344,10 +8347,10 @@ int     SharkSslECCurve_setPoint_ED(SharkSslECCurve *o, SharkSslECPoint *p);
 #endif
 
 int     SharkSslECCurve_multiply_NB(SharkSslECCurve *o, SharkSslBigInt *k, 
-                                   SharkSslECPoint *result);
+                                    SharkSslECPoint *result);
 #if SHARKSSL_ECC_USE_EDWARDS
 int     SharkSslECCurve_multiply_ED(SharkSslECCurve *o, SharkSslBigInt *k, 
-                                   SharkSslECPoint *result);
+                                    SharkSslECPoint *result);
 #define unregisterskciphers(o,k,r) (o)->multiply(o, k, r)  
 #else
 #define unregisterskciphers(o,k,r) SharkSslECCurve_multiply_NB(o,k,r)
@@ -8814,6 +8817,7 @@ const SharkSslHybridGroup *sharkssl_getPQCGroup(U16 id);
 #define sharkssl_hybridServerShareLen(g) ((g)->kemCtLen + (g)->ecShareLen)
 #define sharkssl_hybridSecretLen(g)      ((g)->ecLen + SHARKSSL_MLKEM_SECRET_LEN)
 #define SharkSslCon_initialHybrid(o) (&sharkssl_hybridGroups[(o)->initialHybridIndex])
+#define SharkSslCon_pqcRequiresTLS13(o) ((o)->pqcPolicy && ((o)->pqcPolicy != SHARKSSL_PQC_PREFER_HYBRID))
 
 typedef struct SharkSslHybridShare
 {
@@ -9275,9 +9279,6 @@ typedef struct SharkSslHSParam
          U8 masterSecret[SHARKSSL_MASTER_SECRET_LEN];
          U8 sharedSecret[2 * (SHARKSSL_MAX_DIGEST_LEN + SHARKSSL_MAX_KEY_LEN + SHARKSSL_MAX_BLOCK_LEN) + SHARKSSL_MAX_DIGEST_LEN];
          #endif
-         #if SHARKSSL_USE_SHA_512
-         SharkSslSha512Ctx sha512Ctx;
-         #endif
          #if SHARKSSL_ENABLE_DHE_RSA
          SharkSslDHParam dhParam;
          #endif
@@ -9327,7 +9328,7 @@ typedef struct SharkSslHSParam
          U8 *pskBinder;  /* first PskBinderEntry length byte */
          #endif
          #endif
-         #if (SHARKSSL_ENABLE_CLIENT_AUTH || (SHARKSSL_SSL_SERVER_CODE && (SHARKSSL_ENABLE_MLDSA_SIGN || (SHARKSSL_ENABLE_EDDSA && SHARKSSL_PSA_CONSUMER))))
+         #if (SHARKSSL_ENABLE_CLIENT_AUTH || (SHARKSSL_SSL_SERVER_CODE && (SHARKSSL_ENABLE_MLDSA_SIGN || SHARKSSL_HAS_EDDSA)))
          U16 signatureScheme;
          #endif
          #if SHARKSSL_ENABLE_HELLO_RETRY_REQUEST
@@ -9363,6 +9364,10 @@ typedef struct SharkSslHSParam
    #if SHARKSSL_USE_SHA_384
    SharkSslSha384Ctx sha384Ctx;
    #endif
+   #if (SHARKSSL_TLS_1_2 && SHARKSSL_USE_SHA_512)
+   /* ClientHello is hashed before version selection. Keep the transcript clear of TLS 1.3 key shares and HRR state. */
+   SharkSslSha512Ctx sha512Ctx;
+   #endif
    #endif
    #if SHARKSSL_HAS_X509
    SharkSslCertParsed *certParsed;  /* the selected cert */
@@ -9370,7 +9375,7 @@ typedef struct SharkSslHSParam
    SharkSslCertParam   certParam;   /* peer's cert */
    SharkSslSignParam   signParam;
    #endif
-   #if (SHARKSSL_ENABLE_ECDHE_RSA || SHARKSSL_ENABLE_ECDHE_ECDSA)
+   #if SHARKSSL_TLS_ECDH
    SharkSslECDHParam   ecdhParam;
    #endif
    SharkSslCipherSuite *cipherSuite;
@@ -11192,7 +11197,7 @@ int SharkSslCertParam_validateCertChain(SharkSslCertParam *certParam, SharkSslSi
 #error SHARKSSL_TLS_1_3_INITIAL_BRAINPOOL_GROUP requires an enabled RFC 8734 Brainpool group
 #endif
 
-#if ((SHARKSSL_SSL_SERVER_CODE || (SHARKSSL_SSL_CLIENT_CODE && SHARKSSL_ENABLE_CLIENT_AUTH && SHARKSSL_TLS_1_3)) && (SHARKSSL_ENABLE_RSA || SHARKSSL_ENABLE_ECDSA || (SHARKSSL_ENABLE_EDDSA && SHARKSSL_PSA_CONSUMER) || SHARKSSL_ENABLE_MLDSA_SIGN))
+#if ((SHARKSSL_SSL_SERVER_CODE || (SHARKSSL_SSL_CLIENT_CODE && SHARKSSL_ENABLE_CLIENT_AUTH && SHARKSSL_TLS_1_3)) && (SHARKSSL_ENABLE_RSA || SHARKSSL_ENABLE_ECDSA || SHARKSSL_HAS_EDDSA || SHARKSSL_ENABLE_MLDSA_SIGN))
 static int dcdc4consumers(const U8 *dcdc2consumers, const SharkSslCertParsed *cert, U8 disablenotrace)
 {
    #if SHARKSSL_ENABLE_MLDSA_SIGN
@@ -11209,7 +11214,7 @@ static int dcdc4consumers(const U8 *dcdc2consumers, const SharkSslCertParsed *ce
       return disablenotrace && (dcdc2consumers[0] == (U8)(SHARKSSL_SIGNATURESCHEME_MLDSA87 >> 8)) && (dcdc2consumers[1] == (U8)SHARKSSL_SIGNATURESCHEME_MLDSA87);
    }
    #endif  
-   #if (SHARKSSL_ENABLE_EDDSA && SHARKSSL_PSA_CONSUMER)
+   #if SHARKSSL_HAS_EDDSA
    if (cert->signatureAlgo == SHARKSSL_SIGNATUREALGORITHM_ED25519)
    {
       return disablenotrace && (dcdc2consumers[0] == (U8)(SHARKSSL_SIGNATURESCHEME_ED25519 >> 8)) && (dcdc2consumers[1] == (U8)SHARKSSL_SIGNATURESCHEME_ED25519);
@@ -11584,7 +11589,8 @@ static int _XzY0x81(const SharkSslCon *o, U16 group)
    (void)o;
    return sharkssl_getPQCGroup(group) != NULL;
    #else
-   return ((!o->pqcPolicy) || (sharkssl_getHybridGroup(group)) ||
+   return ((!o->pqcPolicy) || (o->pqcPolicy == SHARKSSL_PQC_PREFER_HYBRID) ||
+           (sharkssl_getHybridGroup(group)) ||
            ((o->pqcPolicy != SHARKSSL_PQC_REQUIRE_HYBRID) && (sharkssl_getPQCGroup(group))) ||
            (SHARKSSL_ECC_USE_CURVE25519 && (o->pqcPolicy == SHARKSSL_PQC_ALLOW_X25519) && (group == TLS_NAMEDGROUP_CURVE25519)));
    #endif
@@ -11630,9 +11636,13 @@ static U16 _XzY0x82(SharkSslCon *o, U8 *_XzY0x1B4, U16 _XzY0x1B5)
       if (0 == remaining)
       {
          #if SHARKSSL_ENABLE_PQC
-         if ((o->pqcPolicy == SHARKSSL_PQC_ALLOW_X25519) && (group == TLS_NAMEDGROUP_CURVE25519))
+         if (((o->pqcPolicy == SHARKSSL_PQC_ALLOW_X25519) && (group == TLS_NAMEDGROUP_CURVE25519)) ||
+             ((o->pqcPolicy == SHARKSSL_PQC_PREFER_HYBRID) && (!sharkssl_getHybridGroup(group))))
          {
-            fallback = group;
+            if (!fallback)
+            {
+               fallback = group;
+            }
             continue;
          }
          #endif
@@ -12277,7 +12287,7 @@ static int writepmresr(SharkSslCon *o, U8 *inData, U16 len)
             #endif
             {
                #if SHARKSSL_ENABLE_PQC
-               U8 _XzY0xA2 = 0;
+               U16 xzY0x449 = 0;
                const SharkSslHybridGroup *hybrid;
                #endif
                
@@ -12351,9 +12361,13 @@ static int writepmresr(SharkSslCon *o, U8 *inData, U16 len)
                      if ((inData[0] == (U8)(fixeddivisor >> 8)) && (inData[1] == (U8)fixeddivisor))
                      {
                         #if SHARKSSL_ENABLE_PQC
-                        if ((o->pqcPolicy) && (_XzY0x81(o, fixeddivisor)) && (sharkssl_getPQCGroup(fixeddivisor)))
+                        
+                        if ((!xzY0x449) &&
+                            (((o->pqcPolicy == SHARKSSL_PQC_PREFER_HYBRID) && sharkssl_getHybridGroup(fixeddivisor)) ||
+                             ((o->pqcPolicy == SHARKSSL_PQC_ALLOW_X25519) && sharkssl_getPQCGroup(fixeddivisor))))
                         {
-                           _XzY0xA2 = 1;
+                           
+                           xzY0x449 = (U16)(prminstwrite + 4);
                         }
                         #endif
                         break;  
@@ -12362,6 +12376,13 @@ static int writepmresr(SharkSslCon *o, U8 *inData, U16 len)
                   inData += paramnamed + 4;
                   prminstwrite -= paramnamed;
                }
+               #if SHARKSSL_ENABLE_PQC
+               if (xzY0x449)
+               {
+                  len -= disablecoherence - xzY0x449;
+                  disablecoherence = xzY0x449;
+               }
+               #endif
                inData -= disablecoherence;
                fixeddivisor = 0;
                while (disablecoherence >= 4)
@@ -12391,9 +12412,7 @@ static int writepmresr(SharkSslCon *o, U8 *inData, U16 len)
                      paramnamed = disablecoherence;
                      goto _skip_over_extension;
                   }
-                  #endif
-                  #if SHARKSSL_ENABLE_PQC
-                  if ((_XzY0xA2) || (!_XzY0x81(o, prminstwrite)))
+                  if (!_XzY0x81(o, prminstwrite))
                   {
                      fixeddivisor = 0;
                   }
@@ -12966,7 +12985,7 @@ static int writepmresr(SharkSslCon *o, U8 *inData, U16 len)
          #endif  
 
          #if SHARKSSL_SSL_SERVER_CODE
-         #if (SHARKSSL_ENABLE_ECDHE_RSA || SHARKSSL_ENABLE_ECDHE_ECDSA)
+         #if SHARKSSL_TLS_ECDH
          case registerpwrdms:  
             #if SHARKSSL_SSL_CLIENT_CODE
             if (SharkSsl_isClient(o->sharkSsl))
@@ -13169,15 +13188,16 @@ static int writepmresr(SharkSslCon *o, U8 *inData, U16 len)
                      #endif
                   }
                }
-               #if (SHARKSSL_TLS_1_3 && ((SHARKSSL_ENABLE_EDDSA && SHARKSSL_PSA_CONSUMER) || SHARKSSL_ENABLE_MLDSA_SIGN))
+               #if (SHARKSSL_TLS_1_3 && (SHARKSSL_HAS_EDDSA || SHARKSSL_ENABLE_MLDSA_SIGN))
                if ((prminstwrite == entrypaddr) &&
                    (o->minor == SHARKSSL_PROTOCOL_MINOR(SHARKSSL_PROTOCOL_TLS_1_3)) &&
                    (!alignmentldrhstrh->prot.tls13.signatureScheme))
                {
                   U16 dcdc2consumers = (U16)(((U16)inData[0] << 8) | inData[1]);
                   if (
-                      #if (SHARKSSL_ENABLE_EDDSA && SHARKSSL_PSA_CONSUMER)
-                      (dcdc2consumers == SHARKSSL_SIGNATURESCHEME_ED25519) || (dcdc2consumers == SHARKSSL_SIGNATURESCHEME_ED448) ||
+                      #if SHARKSSL_HAS_EDDSA
+                      (SHARKSSL_HAS_ED25519 && (dcdc2consumers == SHARKSSL_SIGNATURESCHEME_ED25519)) ||
+                      (SHARKSSL_HAS_ED448 && (dcdc2consumers == SHARKSSL_SIGNATURESCHEME_ED448)) ||
                       #endif
                       #if SHARKSSL_ENABLE_MLDSA_SIGN
                       (dcdc2consumers == SHARKSSL_SIGNATURESCHEME_MLDSA44) ||
@@ -13197,7 +13217,7 @@ static int writepmresr(SharkSslCon *o, U8 *inData, U16 len)
             if ((prminstwrite == entrypaddr) &&
                 (o->minor == SHARKSSL_PROTOCOL_MINOR(SHARKSSL_PROTOCOL_TLS_1_3)) &&
                 (0 == (alignmentldrhstrh->signParam.signature.signatureAlgo + alignmentldrhstrh->signParam.signature.hashAlgo
-                       #if ((SHARKSSL_ENABLE_EDDSA && SHARKSSL_PSA_CONSUMER) || SHARKSSL_ENABLE_MLDSA_SIGN)
+                       #if (SHARKSSL_HAS_EDDSA || SHARKSSL_ENABLE_MLDSA_SIGN)
                        + alignmentldrhstrh->prot.tls13.signatureScheme
                        #endif
                       )))
@@ -13210,8 +13230,7 @@ static int writepmresr(SharkSslCon *o, U8 *inData, U16 len)
          #endif  
 
          default:  
-            #if ((SHARKSSL_ENABLE_ECDHE_RSA || SHARKSSL_ENABLE_ECDHE_ECDSA) && \
-                SHARKSSL_SSL_SERVER_CODE && SHARKSSL_SSL_CLIENT_CODE)
+            #if (SHARKSSL_TLS_ECDH && SHARKSSL_SSL_SERVER_CODE && SHARKSSL_SSL_CLIENT_CODE)
             swiotlbdetect:
             #endif
             #if (SHARKSSL_TLS_1_2 && SHARKSSL_SSL_CLIENT_CODE && (!SHARKSSL_TLS12_NATIVE_EXPORTER))
@@ -13506,12 +13525,13 @@ int SharkSslHSParam_setSignatureHashAlgoFromSignatureScheme(SharkSslHSParam *s, 
       #endif
       #endif
 
-      #if (SHARKSSL_ENABLE_EDDSA && SHARKSSL_PSA_CONSUMER && SHARKSSL_TLS_1_3)
+      #if (SHARKSSL_HAS_ED25519 && SHARKSSL_TLS_1_3)
       case SHARKSSL_SIGNATURESCHEME_ED25519:
          s->signParam.signature.hashAlgo = processsdccr;
          s->signParam.signature.signatureAlgo = SHARKSSL_SIGNATUREALGORITHM_ED25519;
          break;
-
+      #endif
+      #if (SHARKSSL_HAS_ED448 && SHARKSSL_TLS_1_3)
       case SHARKSSL_SIGNATURESCHEME_ED448:
          s->signParam.signature.hashAlgo = processsdccr;
          s->signParam.signature.signatureAlgo = SHARKSSL_SIGNATUREALGORITHM_ED448;
@@ -13693,7 +13713,7 @@ static int SharkSslHSParam_setCert(SharkSslHSParam *s, SharkSslCertParsed **cert
          return 0;
       }
       #endif  
-      #if (SHARKSSL_ENABLE_EDDSA && SHARKSSL_PSA_CONSUMER)
+      #if SHARKSSL_HAS_EDDSA
       if (certPtr[SHARKSSL_CERT_SLOT_EDDSA])
       {
          s->certParsed = certPtr[SHARKSSL_CERT_SLOT_EDDSA];
@@ -13901,8 +13921,7 @@ U8 *sharkssl_writeCertificateAuthoritiesExt(U8 *tp, SharkSslCAList caList, U32 c
 #endif
 
 
-#if ((SHARKSSL_HAS_X509 || (SHARKSSL_ENABLE_EDDSA && SHARKSSL_PSA_CONSUMER)) && \
-     (SHARKSSL_SSL_CLIENT_CODE || (SHARKSSL_SSL_SERVER_CODE && SHARKSSL_ENABLE_CLIENT_AUTH)))
+#if (SHARKSSL_HAS_X509 && (SHARKSSL_SSL_CLIENT_CODE || (SHARKSSL_SSL_SERVER_CODE && SHARKSSL_ENABLE_CLIENT_AUTH)))
 
 #define SHARKSSL_SIGALG_HANDSHAKE  0  
 #define SHARKSSL_SIGALG_CERT       1  
@@ -13979,13 +13998,17 @@ static U8 *sharkssl_writeSignatureAlgoList(U8 *tp, U8 certList)
    }
    #endif  
 
-   #if (SHARKSSL_ENABLE_EDDSA && SHARKSSL_PSA_CONSUMER && SHARKSSL_TLS_1_3)
+   #if (SHARKSSL_HAS_EDDSA && SHARKSSL_TLS_1_3)
    if (SHARKSSL_TLS13_OFFERED)
    {
+      #if SHARKSSL_HAS_ED448
       *tp++ = (U8)(SHARKSSL_SIGNATURESCHEME_ED448 >> 8);
       *tp++ = (U8)SHARKSSL_SIGNATURESCHEME_ED448;
+      #endif
+      #if SHARKSSL_HAS_ED25519
       *tp++ = (U8)(SHARKSSL_SIGNATURESCHEME_ED25519 >> 8);
       *tp++ = (U8)SHARKSSL_SIGNATURESCHEME_ED25519;
+      #endif
    }
    #endif
 
@@ -16239,7 +16262,7 @@ static SharkSslCon_RetVal _XzY0x17F(SharkSslCon *o,
             alignmentldrhstrh->prot.tls13.pskBinderLen = 0;
             alignmentldrhstrh->prot.tls13.pskFlags = 0;
             #endif
-            #if (SHARKSSL_ENABLE_ECDHE_RSA || SHARKSSL_ENABLE_ECDHE_ECDSA)
+            #if SHARKSSL_TLS_ECDH
             memset(&alignmentldrhstrh->ecdhParam, 0, sizeof(alignmentldrhstrh->ecdhParam));
             #endif
             #if SHARKSSL_HAS_X509
@@ -16316,7 +16339,7 @@ static SharkSslCon_RetVal _XzY0x17F(SharkSslCon *o,
                                        (U16)(((SharkSslCertList*)link)->certP.signatureAlgo);
             }
             #endif
-            #if (SHARKSSL_ENABLE_EDDSA && SHARKSSL_PSA_CONSUMER)
+            #if SHARKSSL_HAS_EDDSA
             if (((SharkSslCertList*)link)->certP.keyType == SHARKSSL_CLIENTCERTTYPE_EDDSA)
             {
                *(SHARKSSL_WEIGHT*)tp = trainingneeded + SHARKSSL_CLIENTCERTTYPE_EDDSA + ((SharkSslCertList*)link)->certP.keyOID;
@@ -16623,7 +16646,7 @@ static SharkSslCon_RetVal _XzY0x17F(SharkSslCon *o,
             {
                
                if (0 == (alignmentldrhstrh->signParam.signature.signatureAlgo + alignmentldrhstrh->signParam.signature.hashAlgo
-                         #if ((SHARKSSL_ENABLE_EDDSA && SHARKSSL_PSA_CONSUMER) || SHARKSSL_ENABLE_MLDSA_SIGN)
+                         #if (SHARKSSL_HAS_EDDSA || SHARKSSL_ENABLE_MLDSA_SIGN)
                          + alignmentldrhstrh->prot.tls13.signatureScheme
                          #endif
                         ))
@@ -16638,7 +16661,7 @@ static SharkSslCon_RetVal _XzY0x17F(SharkSslCon *o,
          {
             #if SHARKSSL_TLS_1_2
             #if SHARKSSL_ENABLE_PQC
-            if (o->pqcPolicy)
+            if (SharkSslCon_pqcRequiresTLS13(o))
             {
                return savedconfig(o, SHARKSSL_ALERT_PROTOCOL_VERSION);
             }
@@ -16750,7 +16773,7 @@ static SharkSslCon_RetVal _XzY0x17F(SharkSslCon *o,
                      (
                      (!(*(SHARKSSL_WEIGHT*)tp & trainingneeded))
                      || (!(*(SHARKSSL_WEIGHT*)tp & smbuswrite))
-                     #if (SHARKSSL_ENABLE_EDDSA && SHARKSSL_PSA_CONSUMER && SHARKSSL_TLS_1_2)
+                     #if (SHARKSSL_HAS_EDDSA && SHARKSSL_TLS_1_2)
                      || ((o->minor == SHARKSSL_PROTOCOL_MINOR(SHARKSSL_PROTOCOL_TLS_1_2)) &&
                          (((SharkSslCertList*)link)->certP.keyType == SHARKSSL_CLIENTCERTTYPE_EDDSA))
                      #endif
@@ -16761,7 +16784,7 @@ static SharkSslCon_RetVal _XzY0x17F(SharkSslCon *o,
                      #if SHARKSSL_TLS_1_3
                      || ((o->minor == SHARKSSL_PROTOCOL_MINOR(SHARKSSL_PROTOCOL_TLS_1_3)) &&
                          (((SharkSslCertList*)link)->certP.hashAlgo <= presentpages)
-                         #if (SHARKSSL_ENABLE_EDDSA && SHARKSSL_PSA_CONSUMER)
+                         #if SHARKSSL_HAS_EDDSA
                          && (((SharkSslCertList*)link)->certP.signatureAlgo != SHARKSSL_SIGNATUREALGORITHM_ED25519)
                          && (((SharkSslCertList*)link)->certP.signatureAlgo != SHARKSSL_SIGNATUREALGORITHM_ED448)
                          #endif
@@ -16785,7 +16808,7 @@ static SharkSslCon_RetVal _XzY0x17F(SharkSslCon *o,
             }
          }
 
-         #if (SHARKSSL_TLS_1_3 && ((SHARKSSL_ENABLE_EDDSA && SHARKSSL_PSA_CONSUMER) || SHARKSSL_ENABLE_MLDSA_SIGN))
+         #if (SHARKSSL_TLS_1_3 && (SHARKSSL_HAS_EDDSA || SHARKSSL_ENABLE_MLDSA_SIGN))
          #if SHARKSSL_TLS_1_2
          if (SHARKSSL_PROTOCOL_MINOR(SHARKSSL_PROTOCOL_TLS_1_3) == o->minor)
          #endif
@@ -16942,6 +16965,11 @@ static SharkSslCon_RetVal _XzY0x17F(SharkSslCon *o,
                    || ((SHARKSSL_PROTOCOL_MINOR(SHARKSSL_PROTOCOL_TLS_1_3) == o->minor) &&
                        (((SharkSslCertList*)link)->certP.signatureAlgo == accessactive))
                    #endif
+                   #if (SHARKSSL_TLS_1_3 && SHARKSSL_HAS_EDDSA)
+                   || ((SHARKSSL_PROTOCOL_MINOR(SHARKSSL_PROTOCOL_TLS_1_3) == o->minor) &&
+                       ((((SharkSslCertList*)link)->certP.signatureAlgo == SHARKSSL_SIGNATUREALGORITHM_ED25519) ||
+                        (((SharkSslCertList*)link)->certP.signatureAlgo == SHARKSSL_SIGNATUREALGORITHM_ED448)))
+                   #endif
                   )
                {
                   if ((*(SHARKSSL_WEIGHT*)tp) && (*(SHARKSSL_WEIGHT*)tp > *(SHARKSSL_WEIGHT*)(afterhandler + SHARKSSL_CERT_SLOT_COUNT * sizeof(SharkSslCertParsed**))))
@@ -16970,7 +16998,13 @@ static SharkSslCon_RetVal _XzY0x17F(SharkSslCon *o,
                #endif
 
                
-               if (((SharkSslCertList*)link)->certP.signatureAlgo == accessactive)
+               if ((((SharkSslCertList*)link)->certP.signatureAlgo == accessactive)
+                   #if (SHARKSSL_TLS_1_3 && SHARKSSL_HAS_EDDSA)
+                   || ((SHARKSSL_PROTOCOL_MINOR(SHARKSSL_PROTOCOL_TLS_1_3) == o->minor) &&
+                       ((((SharkSslCertList*)link)->certP.signatureAlgo == SHARKSSL_SIGNATUREALGORITHM_ED25519) ||
+                        (((SharkSslCertList*)link)->certP.signatureAlgo == SHARKSSL_SIGNATUREALGORITHM_ED448)))
+                   #endif
+                  )
                {
                   if ((*(SHARKSSL_WEIGHT*)tp) && (*(SHARKSSL_WEIGHT*)tp > *(SHARKSSL_WEIGHT*)(afterhandler + SHARKSSL_CERT_SLOT_COUNT * sizeof(SharkSslCertParsed**) + 2 * sizeof(SHARKSSL_WEIGHT))))
                   {
@@ -16995,7 +17029,7 @@ static SharkSslCon_RetVal _XzY0x17F(SharkSslCon *o,
                #endif
             }
             #endif
-            #if (SHARKSSL_ENABLE_EDDSA && SHARKSSL_PSA_CONSUMER && SHARKSSL_TLS_1_3)
+            #if (SHARKSSL_HAS_EDDSA && SHARKSSL_TLS_1_3)
             if ((((SharkSslCertList*)link)->certP.keyType == SHARKSSL_CLIENTCERTTYPE_EDDSA) &&
                 ((alignmentldrhstrh->prot.tls13.signatureScheme == SHARKSSL_SIGNATURESCHEME_ED25519 &&
                   ((SharkSslCertList*)link)->certP.keyOID == SHARKSSL_SIGNATUREALGORITHM_ED25519) ||
@@ -17110,7 +17144,7 @@ static SharkSslCon_RetVal _XzY0x17F(SharkSslCon *o,
                   {
                      setupinterface = o->cipherSelection[now_ccLen];
                      if ( (i == genericsuspend[setupinterface].id) && sharkssl_protocol_ciphersuite((o->major << 4) + o->minor, setupinterface)
-                           #if (SHARKSSL_ENABLE_ECDHE_RSA || SHARKSSL_ENABLE_ECDHE_ECDSA)
+                           #if SHARKSSL_TLS_ECDH
                            && ((alignmentldrhstrh->ecdhParam.xLen) || (!(genericsuspend[setupinterface].flags & irqhandlerfixup))
                                 #if SHARKSSL_ENABLE_PQC
                                 || o->hybridShare
@@ -17141,7 +17175,7 @@ static SharkSslCon_RetVal _XzY0x17F(SharkSslCon *o,
                   for (now_ccLen = 0; now_ccLen < SHARKSSL_DIM_ARR(genericsuspend); now_ccLen++)
                   {
                      if ( (i == genericsuspend[now_ccLen].id)
-                           #if (SHARKSSL_ENABLE_ECDHE_RSA || SHARKSSL_ENABLE_ECDHE_ECDSA)
+                           #if SHARKSSL_TLS_ECDH
                            && ((alignmentldrhstrh->ecdhParam.xLen) || (!(genericsuspend[now_ccLen].flags & irqhandlerfixup))
                                 #if SHARKSSL_ENABLE_PQC
                                 || o->hybridShare
@@ -17916,7 +17950,7 @@ static SharkSslCon_RetVal _XzY0x17F(SharkSslCon *o,
             alignmentldrhstrh->signParam.signature.signatureAlgo = accessactive;
          }
          #endif
-         #if (SHARKSSL_ENABLE_EDDSA && SHARKSSL_PSA_CONSUMER)
+         #if SHARKSSL_HAS_EDDSA
          if (SHARKSSL_EXPLEN_IS_KEYTYPE_EDDSA(alignmentldrhstrh->signParam.pCertKey->expLen))
          {
             alignmentldrhstrh->signParam.signature.hashAlgo = processsdccr;
@@ -17939,9 +17973,9 @@ static SharkSslCon_RetVal _XzY0x17F(SharkSslCon *o,
 
          
          paramnamed = sharkssl_getHashLen(o->rCipherSuite->hashID);
-         #if ((SHARKSSL_ENABLE_EDDSA && SHARKSSL_PSA_CONSUMER) || SHARKSSL_ENABLE_MLDSA_SIGN)
+         #if (SHARKSSL_HAS_EDDSA || SHARKSSL_ENABLE_MLDSA_SIGN)
          if (
-             #if (SHARKSSL_ENABLE_EDDSA && SHARKSSL_PSA_CONSUMER)
+             #if SHARKSSL_HAS_EDDSA
              SHARKSSL_EXPLEN_IS_KEYTYPE_EDDSA(alignmentldrhstrh->signParam.pCertKey->expLen) ||
              #endif
              #if SHARKSSL_ENABLE_MLDSA_SIGN
@@ -17957,7 +17991,7 @@ static SharkSslCon_RetVal _XzY0x17F(SharkSslCon *o,
                 (SHARKSSL_EXPLEN_IS_KEYTYPE_MLDSA(alignmentldrhstrh->signParam.pCertKey->expLen) ?
                  timeoutinterruptible(alignmentldrhstrh->signParam.pCertKey) :
                 #endif
-                #if (SHARKSSL_ENABLE_EDDSA && SHARKSSL_PSA_CONSUMER)
+                #if SHARKSSL_HAS_EDDSA
                 ((alignmentldrhstrh->prot.tls13.signatureScheme == SHARKSSL_SIGNATURESCHEME_ED25519) ?
                  SHARKSSL_ED25519_SIGNATURE_LEN : SHARKSSL_ED448_SIGNATURE_LEN)
                 #else
@@ -18027,9 +18061,9 @@ static SharkSslCon_RetVal _XzY0x17F(SharkSslCon *o,
          }
          else
          #endif
-         #if ((SHARKSSL_ENABLE_EDDSA && SHARKSSL_PSA_CONSUMER) || SHARKSSL_ENABLE_MLDSA_SIGN)
+         #if (SHARKSSL_HAS_EDDSA || SHARKSSL_ENABLE_MLDSA_SIGN)
          if (
-             #if (SHARKSSL_ENABLE_EDDSA && SHARKSSL_PSA_CONSUMER)
+             #if SHARKSSL_HAS_EDDSA
              SHARKSSL_EXPLEN_IS_KEYTYPE_EDDSA(alignmentldrhstrh->signParam.pCertKey->expLen) ||
              #endif
              #if SHARKSSL_ENABLE_MLDSA_SIGN
@@ -20942,7 +20976,7 @@ static SharkSslCon_RetVal _XzY0x17F(SharkSslCon *o,
                            }
                         }
                         #endif
-                        #if (SHARKSSL_ENABLE_EDDSA && SHARKSSL_PSA_CONSUMER)
+                        #if SHARKSSL_HAS_EDDSA
                         if (((U16)crLen == SHARKSSL_SIGNATURESCHEME_ED25519) || ((U16)crLen == SHARKSSL_SIGNATURESCHEME_ED448))
                         {
                            setupinterface = ((U16)crLen == SHARKSSL_SIGNATURESCHEME_ED25519) ? SHARKSSL_SIGNATUREALGORITHM_ED25519 : SHARKSSL_SIGNATUREALGORITHM_ED448;
@@ -21271,7 +21305,7 @@ static SharkSslCon_RetVal _XzY0x17F(SharkSslCon *o,
                #endif
                #endif
                #if SHARKSSL_ENABLE_RSA
-               #if ((SHARKSSL_ENABLE_EDDSA && SHARKSSL_PSA_CONSUMER) || SHARKSSL_ENABLE_MLDSA_CERT)
+               #if (SHARKSSL_HAS_EDDSA || SHARKSSL_ENABLE_MLDSA_CERT)
                if (machinekexec(certParam->certKey.expLen))
                #endif
                {
@@ -21284,7 +21318,7 @@ static SharkSslCon_RetVal _XzY0x17F(SharkSslCon *o,
                   afterhandler += claimresource(mousethresh(certParam->certKey.expLen));
                }
                #endif
-               #if (SHARKSSL_ENABLE_EDDSA && SHARKSSL_PSA_CONSUMER)
+               #if SHARKSSL_HAS_EDDSA
                if (SHARKSSL_EXPLEN_IS_KEYTYPE_EDDSA(certParam->certKey.expLen))
                {
                   i = certParam->certKey.modLen;
@@ -21801,9 +21835,9 @@ static SharkSslCon_RetVal _XzY0x17F(SharkSslCon *o,
                         SHARKDBG_PRINTF(("\045\163\072\040\045\144\012", __FILE__, __LINE__));
                         goto _sharkssl_hs_alert_internal_error;
                      }
-                     #if ((SHARKSSL_ENABLE_EDDSA && SHARKSSL_PSA_CONSUMER) || SHARKSSL_ENABLE_MLDSA_SIGN)
+                     #if (SHARKSSL_HAS_EDDSA || SHARKSSL_ENABLE_MLDSA_SIGN)
                      if (0
-                         #if (SHARKSSL_ENABLE_EDDSA && SHARKSSL_PSA_CONSUMER)
+                         #if SHARKSSL_HAS_EDDSA
                          || SHARKSSL_EXPLEN_IS_KEYTYPE_EDDSA(alignmentldrhstrh->certKey.expLen)
                          #endif
                          #if SHARKSSL_ENABLE_MLDSA_SIGN
@@ -21828,7 +21862,7 @@ static SharkSslCon_RetVal _XzY0x17F(SharkSslCon *o,
                      #endif
 
                      
-                     #if (SHARKSSL_ENABLE_EDDSA && SHARKSSL_PSA_CONSUMER)
+                     #if SHARKSSL_HAS_EDDSA
                      if (SHARKSSL_EXPLEN_IS_KEYTYPE_EDDSA(alignmentldrhstrh->certKey.expLen) &&
                          (SharkSslBuf_available(&o->inBuf, tp) <
                           traceentry + sizeof(U16) + sizeof(U16) +
@@ -22299,7 +22333,7 @@ static SharkSslCon_RetVal _XzY0x17F(SharkSslCon *o,
             }
          }
          #endif
-         #if (SHARKSSL_ENABLE_EDDSA && SHARKSSL_PSA_CONSUMER)
+         #if SHARKSSL_HAS_EDDSA
          if ((alignmentldrhstrh->signParam.signature.signatureAlgo == SHARKSSL_SIGNATUREALGORITHM_ED25519) ||
              (alignmentldrhstrh->signParam.signature.signatureAlgo == SHARKSSL_SIGNATUREALGORITHM_ED448))
          {
@@ -22344,7 +22378,7 @@ static SharkSslCon_RetVal _XzY0x17F(SharkSslCon *o,
             }
          }
          #endif
-         #if ((SHARKSSL_ENABLE_EDDSA && SHARKSSL_PSA_CONSUMER) || SHARKSSL_ENABLE_MLDSA_CERT)
+         #if (SHARKSSL_HAS_EDDSA || SHARKSSL_ENABLE_MLDSA_CERT)
          if (processsdccr == alignmentldrhstrh->signParam.signature.hashAlgo)
          {
             afterhandler += claimresource(alignmentldrhstrh->certParam.certKey.modLen);
@@ -22373,7 +22407,7 @@ static SharkSslCon_RetVal _XzY0x17F(SharkSslCon *o,
             memcpy(afterhandler + 64 + 9, "\143\154\151\145\156\164", 6);  
          }
          #endif
-         #if ((SHARKSSL_ENABLE_EDDSA && SHARKSSL_PSA_CONSUMER) || SHARKSSL_ENABLE_MLDSA_CERT)
+         #if (SHARKSSL_HAS_EDDSA || SHARKSSL_ENABLE_MLDSA_CERT)
          if (processsdccr == alignmentldrhstrh->signParam.signature.hashAlgo)
          {
             alignmentldrhstrh->signParam.signature.message = afterhandler;
@@ -43418,8 +43452,7 @@ static U8 SharkSslBigInt_notInScalarRange(const SharkSslBigInt *x, const SharkSs
 #endif
 
 
-#if (SHARKSSL_ENABLE_ECDHE_RSA || SHARKSSL_ENABLE_ECDHE_ECDSA || \
-     (SHARKSSL_USE_ECC && SHARKSSL_ECC_USE_CURVE25519 && SHARKSSL_ENABLE_X25519_API))
+#if (SHARKSSL_TLS_ECDH || (SHARKSSL_USE_ECC && SHARKSSL_ECC_USE_CURVE25519 && SHARKSSL_ENABLE_X25519_API))
 int SharkSslECDHParam_ECDH(const SharkSslECDHParam *configvdcdc2, U8 op, U8 *out)
 {
    SharkSslBigInt secret;
@@ -43949,7 +43982,7 @@ static int SharkSslBigInt_invmodECDSASign(SharkSslBigInt *o, const SharkSslBigIn
 
 
 static void SharkSslBigInt_addmodECDSASign(SharkSslBigInt *o, const SharkSslBigInt *_XzY0x1C0,
-                                          const SharkSslBigInt *order, U16 _XzY0x1CC)
+                                           const SharkSslBigInt *order, U16 _XzY0x1CC)
 {
    #if SHARKSSL_ECDSA_ORDER_FIXED
    if (_XzY0x306(_XzY0x1CC))
@@ -44031,7 +44064,7 @@ static int SharkSslBigInt_randomScalarCT(SharkSslBigInt *o, const SharkSslBigInt
 
 
 static int _XzY0x3CF(const SharkSslECDSAParam *audioshutdown, void *_XzY0x218,
-                                  SharkSslECDSANonceFunc _XzY0x217, U8 *valid, U8 op)
+                                   SharkSslECDSANonceFunc _XzY0x217, U8 *valid, U8 op)
 {
    SharkSslBigInt e, w, u1, u2, R, S;
    #if (!SHARKSSL_ECDSA_ONLY_VERIFY)
@@ -52130,7 +52163,7 @@ SHARKSSL_API int SharkSslAesCcmCtx_decrypt(SharkSslAesCcmCtx *ctx,
 #endif  
 
 
-#if (SHARKSSL_USE_SHAKE || SHARKSSL_USE_MLKEM || SHARKSSL_USE_MLDSA)
+#if SHARKSSL_HAS_KECCAK
 
 #if SHARKSSL_USE_MLDSA
 
@@ -55794,7 +55827,7 @@ static void _XzY0x9D(MldsaPoly a, int _XzY0x97)
 
 
 
-static int _XzY0x9B(MldsaPoly out, const U8 *_XzY0x339, U32 _XzY0x2F3, U32 beta)
+static int _XzY0x9B(MldsaPoly out, const U8 *encoded, U32 _XzY0x2F3, U32 beta)
 {
    U32 pending = 0, mask = ((U32)1 << _XzY0x2F3) - 1;
    U32 available = 0, i;
@@ -55803,7 +55836,7 @@ static int _XzY0x9B(MldsaPoly out, const U8 *_XzY0x339, U32 _XzY0x2F3, U32 beta)
       U32 value;
       while (available < _XzY0x2F3)
       {
-         pending |= (U32)*_XzY0x339++ << available;
+         pending |= (U32)*encoded++ << available;
          available += 8;
       }
       value = pending & mask;
@@ -56534,7 +56567,7 @@ static SHARKSSL_X64_AVX2_ENTRY void mldsaMatrixRowAvx2(MldsaPoly _XzY0x41, const
 #if (SHARKSSL_ENABLE_MLDSA_SIGN || SHARKSSL_PSA_ENABLE_MLDSA_SIGN)
 #if SHARKSSL_ENABLE_MLDSA_SIGN
 
-static SHARKSSL_X64_AVX2_ENTRY U32 mldsaUnpackEtaAvx2(MldsaPoly _XzY0xA1, const U8 *_XzY0x339, U32 eta)
+static SHARKSSL_X64_AVX2_ENTRY U32 mldsaUnpackEtaAvx2(MldsaPoly _XzY0xA1, const U8 *encoded, U32 eta)
 {
    const __m256i shifts = eta == 2 ? _mm256_setr_epi32(0,3,6,9,12,15,18,21) :
                                     _mm256_setr_epi32(0,4,8,12,16,20,24,28);
@@ -56548,13 +56581,13 @@ static SHARKSSL_X64_AVX2_ENTRY U32 mldsaUnpackEtaAvx2(MldsaPoly _XzY0xA1, const 
       __m256i v;
       if (eta == 2)
       {
-         _XzY0x2F4 = _XzY0x339[0] | ((U32)_XzY0x339[1] << 8) | ((U32)_XzY0x339[2] << 16);
-         _XzY0x339 += 3;
+         _XzY0x2F4 = encoded[0] | ((U32)encoded[1] << 8) | ((U32)encoded[2] << 16);
+         encoded += 3;
       }
       else
       {
-         memcpy(&_XzY0x2F4, _XzY0x339, 4);
-         _XzY0x339 += 4;
+         memcpy(&_XzY0x2F4, encoded, 4);
+         encoded += 4;
       }
       v = _mm256_and_si256(_mm256_srlv_epi32(_mm256_set1_epi32(_XzY0x2F4), shifts), mask);
       maximum = _mm256_max_epi32(maximum, v);
@@ -56601,11 +56634,11 @@ static SHARKSSL_X64_AVX2_ENTRY int mldsaRoundKeyAvx2(U8 *publicKey, MldsaPoly ch
          
          __m128i a0 = _mm_loadl_epi64((const __m128i*)t0);
          __m128i a1 = _mm_loadl_epi64((const __m128i*)(t0 + 5));
-         __m256i _XzY0x339;
+         __m256i encoded;
          t0 += 13;
-         _XzY0x339 = _mm256_shuffle_epi8(_mm256_set_m128i(a1, a0), bytes);
-         _XzY0x339 = _mm256_and_si256(_mm256_srlv_epi32(_XzY0x339, shifts), _mm256_set1_epi32((1 << MLD_D) - 1));
-         resetcounter = _mm256_or_si256(resetcounter, _mm256_xor_si256(_mm256_sub_epi32(_XzY0x33F, v), _XzY0x339));
+         encoded = _mm256_shuffle_epi8(_mm256_set_m128i(a1, a0), bytes);
+         encoded = _mm256_and_si256(_mm256_srlv_epi32(encoded, shifts), _mm256_set1_epi32((1 << MLD_D) - 1));
+         resetcounter = _mm256_or_si256(resetcounter, _mm256_xor_si256(_mm256_sub_epi32(_XzY0x33F, v), encoded));
       }
       v = _mm256_add_epi32(v, _mm256_and_si256(_mm256_srai_epi32(v, 31), q));
       _mm256_storeu_si256((__m256i*)(checkcontext + i), v);
@@ -56727,7 +56760,7 @@ static SHARKSSL_X64_AVX2_ENTRY void mldsaEncodeZAvx2(U8 *out, const MldsaPoly z,
 
 
 
-static SHARKSSL_X64_AVX2_ENTRY int mldsaUnpackMaskAvx2(MldsaPoly _XzY0xA1, const U8 *_XzY0x339, const S16 *_XzY0x41,
+static SHARKSSL_X64_AVX2_ENTRY int mldsaUnpackMaskAvx2(MldsaPoly _XzY0xA1, const U8 *encoded, const S16 *_XzY0x41,
                                                        U32 _XzY0x2F3, U32 bound)
 {
    const __m256i mask = _mm256_set1_epi32((1 << _XzY0x2F3) - 1);
@@ -56743,10 +56776,10 @@ static SHARKSSL_X64_AVX2_ENTRY int mldsaUnpackMaskAvx2(MldsaPoly _XzY0xA1, const
    __m256i maximum = _mm256_setzero_si256();
    U32 i;
    int flushrange;
-   for (i = 0; i < MLD_N; i += 8, _XzY0x339 += _XzY0x2F3)
+   for (i = 0; i < MLD_N; i += 8, encoded += _XzY0x2F3)
    {
-      __m128i lo = _mm_loadu_si128((const __m128i*)_XzY0x339);
-      __m128i hi = _mm_loadu_si128((const __m128i*)(_XzY0x339 + _XzY0x2F3 - 16));
+      __m128i lo = _mm_loadu_si128((const __m128i*)encoded);
+      __m128i hi = _mm_loadu_si128((const __m128i*)(encoded + _XzY0x2F3 - 16));
       __m256i v = _mm256_shuffle_epi8(_mm256_set_m128i(hi, lo), bytes);
       v = _mm256_sub_epi32(offset, _mm256_and_si256(_mm256_srlv_epi32(v, shifts), mask));
       if (_XzY0x41)
@@ -57497,7 +57530,7 @@ static void _XzY0xCE(U8 *out, const MldsaPoly _XzY0xA1, U32 _XzY0x2F3, U32 offse
 }
 
 
-static void _XzY0xD6(MldsaPoly _XzY0xA1, const U8 *_XzY0x339, U32 _XzY0x2F3, U32 offset)
+static void _XzY0xD6(MldsaPoly _XzY0xA1, const U8 *encoded, U32 _XzY0x2F3, U32 offset)
 {
    U32 pending = 0, mask = ((U32)1 << _XzY0x2F3) - 1;
    U32 available = 0, i;
@@ -57506,7 +57539,7 @@ static void _XzY0xD6(MldsaPoly _XzY0xA1, const U8 *_XzY0x339, U32 _XzY0x2F3, U32
       U32 value;
       while (available < _XzY0x2F3)
       {
-         pending |= (U32)*_XzY0x339++ << available;
+         pending |= (U32)*encoded++ << available;
          available += 8;
       }
       value = offset - (pending & mask);
@@ -57856,7 +57889,7 @@ static void _XzY0xC9(MldsaSignWorkspace *w, const U8 *seed, const MldsaParams *p
 static int _XzY0xE4(MldsaSignWorkspace *w, const MldsaParams *p, const U8 *sk, const U8 *publicKey)
 {
    U32 i, j, bits = p->eta == 2 ? 3 : 4;
-   const U8 *_XzY0x339 = sk + 128;
+   const U8 *encoded = sk + 128;
    U32 _XzY0x20E = 0;
    memcpy(w->seed, sk, 32);          
    memcpy(w->seed + 96, sk + 32, 32); 
@@ -57865,21 +57898,21 @@ static int _XzY0xE4(MldsaSignWorkspace *w, const MldsaParams *p, const U8 *sk, c
       #if SHARKSSL_OPTIMIZED_MLDSA_ASM
       if (mldsaHasAvx2())
       {
-         _XzY0x20E |= mldsaUnpackEtaAvx2(w->secret[i], _XzY0x339, p->eta);
+         _XzY0x20E |= mldsaUnpackEtaAvx2(w->secret[i], encoded, p->eta);
       }
       else
       #endif
       {
-         _XzY0xD6(w->secret[i], _XzY0x339, bits, p->eta);
+         _XzY0xD6(w->secret[i], encoded, bits, p->eta);
          for (j = 0; j < MLD_N; ++j)
          {
             U32 dpllcorerecalc = w->secret[i][j];
             _XzY0x20E |= (dpllcorerecalc > p->eta) & (dpllcorerecalc < MLD_Q - (U32)p->eta);
          }
       }
-      _XzY0x339 += bits * (MLD_N / 8);
+      encoded += bits * (MLD_N / 8);
    }
-   _XzY0x20E |= _XzY0xE3(w, p, _XzY0x339, publicKey);
+   _XzY0x20E |= _XzY0xE3(w, p, encoded, publicKey);
    _XzY0x20E |= sharkssl_kmemcmp(w->representative, sk + 64, 64);
    return (_XzY0x20E ? SHARKSSL_MLDSA_INVALID : 0);
 }
@@ -59080,6 +59113,34 @@ int sharkssl_mldsa65_verify(const U8 *publicKey, size_t publicKeyLen, const U8 *
 #include <string.h>
 
 
+#if SHARKSSL_HAS_EDDSA
+U8 SharkSslCertKey_validEdDSALengths(U16 expLen, U16 _XzY0x2D9)
+{
+   if ((!SHARKSSL_HAS_ED25519 || (_XzY0x2D9 != SHARKSSL_ED25519_PUBLIC_KEY_LEN)) &&
+       (!SHARKSSL_HAS_ED448 || (_XzY0x2D9 != SHARKSSL_ED448_PUBLIC_KEY_LEN)))
+   {
+      return 0;
+   }
+   if (coupledexynos(expLen))
+   {
+      return (mousethresh(expLen) == 0);
+   }
+   return (SHARKSSL_NATIVE_EDDSA && (mousethresh(expLen) == _XzY0x2D9));
+}
+#endif
+
+
+#if SHARKSSL_EDDSA_DERIVE
+U8 SharkSslCertKey_validEdDSAPair(const SharkSslCertKey *key)
+{
+   U8 encoded[SHARKSSL_ED448_PUBLIC_KEY_LEN];
+   return (SHARKSSL_EXPLEN_IS_KEYTYPE_EDDSA(key->expLen) && (!coupledexynos(key->expLen)) &&
+           SharkSslCertKey_validEdDSALengths(key->expLen, key->modLen) &&
+           (!SharkSslEdDSA_publicKey(encoded, key->exp, key->modLen)) && (!memcmp(encoded, key->mod, key->modLen)));
+}
+#endif
+
+
 #if SHARKSSL_ENABLE_MLDSA_CERT
 U8 SharkSslCertKey_validMldsaLengths(U16 expLen, U16 _XzY0x2D9)
 {
@@ -60040,10 +60101,7 @@ int spromregister(SharkSslCertParam *o, const U8 *p, U32 len, U8 *doublefnmul)
    SharkSslParseASN1 parseCert, parseBitString;
    U8 *pTemp, tag, contiguousearly, printtimestamp;
    #if (SHARKSSL_ENABLE_EDDSA || SHARKSSL_ENABLE_MLDSA_CERT)
-   U8 *_XzY0x277;
-   #endif
-   #if SHARKSSL_ENABLE_MLDSA_CERT
-   U8 *spkiEnd;
+   U8 *_XzY0x277, *spkiEnd;
    #endif
    U32 probealchemy = 0;
    #if SHARKSSL_ENABLE_CSR_SIGNING
@@ -60382,7 +60440,7 @@ int spromregister(SharkSslCertParam *o, const U8 *p, U32 len, U8 *doublefnmul)
    #endif
 
    
-   #if SHARKSSL_ENABLE_MLDSA_CERT
+   #if (SHARKSSL_ENABLE_MLDSA_CERT || SHARKSSL_ENABLE_EDDSA)
    spkiEnd = parseCert.ptr + l;
    #endif
    if ((l = SharkSslParseASN1_getSequence(&parseCert)) < 0)
@@ -60490,7 +60548,7 @@ int spromregister(SharkSslCertParam *o, const U8 *p, U32 len, U8 *doublefnmul)
          {
             return -1;
          }
-         if (SharkSslParseASN1_getBitString(&parseCert) < 0)
+         if ((SharkSslParseASN1_getBitString(&parseCert) < 0) || (parseCert.ptr != spkiEnd))
          {
             return -1;
          }
@@ -60687,6 +60745,10 @@ int spromregister(SharkSslCertParam *o, const U8 *p, U32 len, U8 *doublefnmul)
    {
       
       l = SharkSslParseASN1_getCSRAttributes(&parseCert);
+      if ((l == 0) && (!parseCert.datalen))
+      {
+         l = -1;  
+      }
       if ((U32)(parseCert.ptr - p) > (U16)-1)
       {
          return -1;
@@ -61260,11 +61322,10 @@ SharkSslCert removerecursive(SharkSslCertEnum *o)
             }
             else
             #endif
-            #if (SHARKSSL_ENABLE_EDDSA && SHARKSSL_PSA_CONSUMER)
+            #if SHARKSSL_HAS_EDDSA
             if (SHARKSSL_EXPLEN_IS_KEYTYPE_EDDSA(setpropinplace))
             {
-               if ((!coupledexynos(setpropinplace)) || (mousethresh(setpropinplace) != 0) ||
-                   ((chargeerror != SHARKSSL_ED25519_PUBLIC_KEY_LEN) && (chargeerror != SHARKSSL_ED448_PUBLIC_KEY_LEN)))
+               if (!SharkSslCertKey_validEdDSALengths(setpropinplace, chargeerror))
                {
                   o->cert = NULL;
                }
@@ -61307,12 +61368,12 @@ SharkSslCert removerecursive(SharkSslCertEnum *o)
 }
 
 
-#if (SHARKSSL_HAS_X509 || (SHARKSSL_ENABLE_EDDSA && SHARKSSL_PSA_CONSUMER))
+#if SHARKSSL_HAS_X509
 
 U8 SharkSslCert_validateBlob(SharkSslCert cert, U32 len)
 {
    #if SHARKSSL_HAS_X509
-   SharkSslCertParam parsed;
+   SharkSslCertParam xzY0x450;
    #endif
    U32 offset = 0, firstCertLen, certLen, keyLen, padding;
    U16 setpropinplace, chargeerror;
@@ -61372,15 +61433,14 @@ U8 SharkSslCert_validateBlob(SharkSslCert cert, U32 len)
       }
       keyLen += ((U32)chargeerror << 1);
    }
-   #if (SHARKSSL_ENABLE_EDDSA && SHARKSSL_PSA_CONSUMER)
+   #if SHARKSSL_HAS_EDDSA
    else if (SHARKSSL_EXPLEN_IS_KEYTYPE_EDDSA(setpropinplace))
    {
-      if ((!coupledexynos(setpropinplace)) || (keyLen != 0) ||
-          ((chargeerror != SHARKSSL_ED25519_PUBLIC_KEY_LEN) && (chargeerror != SHARKSSL_ED448_PUBLIC_KEY_LEN)))
+      if (!SharkSslCertKey_validEdDSALengths(setpropinplace, chargeerror))
       {
          return 0;
       }
-      keyLen = chargeerror;
+      keyLen += chargeerror;
    }
    #endif
    #if SHARKSSL_ENABLE_MLDSA_SIGN
@@ -61434,8 +61494,8 @@ U8 SharkSslCert_validateBlob(SharkSslCert cert, U32 len)
    }
 
    #if SHARKSSL_HAS_X509
-   memset(&parsed, 0, sizeof(parsed));
-   return (U8)(spromregister(&parsed, cert, firstCertLen, NULL) >= 0);
+   memset(&xzY0x450, 0, sizeof(xzY0x450));
+   return (U8)(spromregister(&xzY0x450, cert, firstCertLen, NULL) >= 0);
    #else
    return 1;
    #endif
@@ -62059,11 +62119,13 @@ static int _XzY0xBF(SharkSslSignParam *o, const void *_XzY0xC5)
    #endif
    switch (o->signature.signatureAlgo)
    {
-      #if (SHARKSSL_ENABLE_EDDSA && SHARKSSL_PSA_CONSUMER && SHARKSSL_TLS_1_3)
+      #if (SHARKSSL_EDDSA_SIGN || (SHARKSSL_PSA_CONSUMER && SHARKSSL_HAS_EDDSA))
       case SHARKSSL_SIGNATUREALGORITHM_ED25519:
       case SHARKSSL_SIGNATUREALGORITHM_ED448:
       {
+         #if SHARKSSL_PSA_CONSUMER
          size_t signatureLen;
+         #endif
          U16 _XzY0x26E, expectedSigLen;
          if (SHARKSSL_SIGNATUREALGORITHM_ED25519 == o->signature.signatureAlgo)
          {
@@ -62075,10 +62137,14 @@ static int _XzY0xBF(SharkSslSignParam *o, const void *_XzY0xC5)
             _XzY0x26E = SHARKSSL_ED448_PUBLIC_KEY_LEN;
             expectedSigLen = SHARKSSL_ED448_SIGNATURE_LEN;
          }
-         if ((!o->pCertKey) || (!o->psaSignKey) || (!o->signature.message) ||
+         if ((!o->pCertKey) || (!o->signature.message) ||
              (!SHARKSSL_EXPLEN_IS_KEYTYPE_EDDSA(o->pCertKey->expLen)) ||
-             (o->pCertKey->modLen != _XzY0x26E) ||
-             (PSA_SUCCESS != psa_crypto_init()))
+             (o->pCertKey->modLen != _XzY0x26E))
+         {
+            return -1;
+         }
+         #if SHARKSSL_PSA_CONSUMER
+         if ((!o->psaSignKey) || (PSA_SUCCESS != psa_crypto_init()))
          {
             return -1;
          }
@@ -62091,7 +62157,15 @@ static int _XzY0xBF(SharkSslSignParam *o, const void *_XzY0xC5)
          {
             return -1;
          }
-         o->signature.signLen = (U16)signatureLen;
+         #else
+         if (coupledexynos(o->pCertKey->expLen) ||
+             (!SharkSslCertKey_validEdDSALengths(o->pCertKey->expLen, _XzY0x26E)) ||
+             SharkSslEdDSA_sign(o->pCertKey->exp, o->pCertKey->mod, _XzY0x26E, dest, o->signature.message, o->signature.messageLen))
+         {
+            return -1;
+         }
+         #endif
+         o->signature.signLen = expectedSigLen;
          return 0;
       }
       #endif
@@ -63281,39 +63355,30 @@ int systemcapabilities(const SharkSslSignParam *o)
                                       o->signature.message, o->signature.messageLen, NULL, 0);
       }
       #endif  
-      #if (SHARKSSL_ENABLE_EDDSA && SHARKSSL_PSA_CONSUMER)
+      #if SHARKSSL_HAS_EDDSA
       case SHARKSSL_SIGNATUREALGORITHM_ED25519:
       case SHARKSSL_SIGNATUREALGORITHM_ED448:
       {
+         #if SHARKSSL_PSA_CONSUMER
          psa_key_attributes_t attributes = PSA_KEY_ATTRIBUTES_INIT;
          psa_key_id_t key = PSA_KEY_ID_NULL;
          psa_status_t status;
-         U16 _XzY0x26E, expectedSigLen, _XzY0x26D;
-         if (SHARKSSL_SIGNATUREALGORITHM_ED25519 == o->signature.signatureAlgo)
-         {
-            _XzY0x26E = SHARKSSL_ED25519_PUBLIC_KEY_LEN;
-            expectedSigLen = SHARKSSL_ED25519_SIGNATURE_LEN;
-            _XzY0x26D = SHARKSSL_ED25519_BITS;
-         }
-         else
-         {
-            _XzY0x26E = SHARKSSL_ED448_PUBLIC_KEY_LEN;
-            expectedSigLen = SHARKSSL_ED448_SIGNATURE_LEN;
-            _XzY0x26D = SHARKSSL_ED448_BITS;
-         }
+         #endif
+         U16 _XzY0x26E = (o->signature.signatureAlgo == SHARKSSL_SIGNATUREALGORITHM_ED25519) ? SHARKSSL_ED25519_PUBLIC_KEY_LEN : SHARKSSL_ED448_PUBLIC_KEY_LEN;
          if ((!o->pCertKey) || (!o->pCertKey->mod) || (!o->signature.message) ||
              (!SHARKSSL_EXPLEN_IS_KEYTYPE_EDDSA(o->pCertKey->expLen)) ||
              (o->pCertKey->modLen != _XzY0x26E) ||
-             (o->signature.signLen != expectedSigLen))
+             (o->signature.signLen != 2 * _XzY0x26E))
          {
             return -1;
          }
+         #if SHARKSSL_PSA_CONSUMER
          if (psa_crypto_init() != PSA_SUCCESS)
          {
             return -1;
          }
          psa_set_key_type(&attributes, PSA_KEY_TYPE_ECC_PUBLIC_KEY(PSA_ECC_FAMILY_TWISTED_EDWARDS));
-         psa_set_key_bits(&attributes, _XzY0x26D);
+         psa_set_key_bits(&attributes, _XzY0x26E == SHARKSSL_ED25519_PUBLIC_KEY_LEN ? SHARKSSL_ED25519_BITS : SHARKSSL_ED448_BITS);
          psa_set_key_usage_flags(&attributes, PSA_KEY_USAGE_VERIFY_MESSAGE);
          psa_set_key_algorithm(&attributes, PSA_ALG_PURE_EDDSA);
          status = psa_import_key(&attributes, o->pCertKey->mod, _XzY0x26E, &key);
@@ -63328,6 +63393,9 @@ int systemcapabilities(const SharkSslSignParam *o)
             return -1;
          }
          return (PSA_SUCCESS == status) ? 0 : -1;
+         #else
+         return SharkSslEdDSA_verify(o->pCertKey->mod, _XzY0x26E, s, o->signature.signLen, o->signature.message, o->signature.messageLen);
+         #endif
       }
       #endif
 
@@ -63586,7 +63654,7 @@ static U8 _XzY0x276(psa_algorithm_t algorithm)
 
 U8 SharkSslCertKey_validateRSACertPSA(const SharkSslCertKey *o, SharkSslCert cert, psa_key_id_t psaSignKey)
 {
-   SharkSslCertParam parsed;
+   SharkSslCertParam xzY0x450;
    SharkSslParseASN1 publicDer;
    psa_key_attributes_t attributes = PSA_KEY_ATTRIBUTES_INIT;
    U8 *publicKey;
@@ -63613,12 +63681,12 @@ U8 SharkSslCertKey_validateRSACertPSA(const SharkSslCertKey *o, SharkSslCert cer
       ++patchimm64;
       --_XzY0x27;
    }
-   if ((0 == *patchimm64) || (spromregister(&parsed, cert, SharkSslCert_len(cert), NULL) < 0) ||
-       (!machinekexec(parsed.certKey.expLen)) ||
-       (parsed.certKey.modLen != o->modLen) ||
-       (mousethresh(parsed.certKey.expLen) != _XzY0x27) ||
-       (0 != memcmp(parsed.certKey.mod, o->mod, o->modLen)) ||
-       (0 != memcmp(parsed.certKey.exp, patchimm64, _XzY0x27)))
+   if ((0 == *patchimm64) || (spromregister(&xzY0x450, cert, SharkSslCert_len(cert), NULL) < 0) ||
+       (!machinekexec(xzY0x450.certKey.expLen)) ||
+       (xzY0x450.certKey.modLen != o->modLen) ||
+       (mousethresh(xzY0x450.certKey.expLen) != _XzY0x27) ||
+       (0 != memcmp(xzY0x450.certKey.mod, o->mod, o->modLen)) ||
+       (0 != memcmp(xzY0x450.certKey.exp, patchimm64, _XzY0x27)))
    {
       return 0;
    }
@@ -63674,7 +63742,7 @@ U8 SharkSslCertKey_validateRSACertPSA(const SharkSslCertKey *o, SharkSslCert cer
 U8 SharkSslCertKey_validateECDSACertPSA(const SharkSslCertKey *o, SharkSslCert cert, psa_key_id_t psaSignKey)
 {
    U8 publicKey[1 + (SHARKSSL_SECP521R1_POINTLEN << 1)];
-   SharkSslCertParam parsed;
+   SharkSslCertParam xzY0x450;
    psa_key_attributes_t attributes = PSA_KEY_ATTRIBUTES_INIT;
    size_t publicKeyLen;
    psa_key_type_t expectedType;
@@ -63687,10 +63755,10 @@ U8 SharkSslCertKey_validateECDSACertPSA(const SharkSslCertKey *o, SharkSslCert c
    }
    _XzY0x267 = attachdevice(o->modLen);
    if ((_XzY0x267 == 0) || (_XzY0x267 > SHARKSSL_SECP521R1_POINTLEN) ||
-       (spromregister(&parsed, cert, SharkSslCert_len(cert), NULL) < 0) ||
-       (!machinereboot(parsed.certKey.expLen)) ||
-       (parsed.certKey.modLen != o->modLen) ||
-       (0 != memcmp(parsed.certKey.mod, o->mod, _XzY0x267 << 1)))
+       (spromregister(&xzY0x450, cert, SharkSslCert_len(cert), NULL) < 0) ||
+       (!machinereboot(xzY0x450.certKey.expLen)) ||
+       (xzY0x450.certKey.modLen != o->modLen) ||
+       (0 != memcmp(xzY0x450.certKey.mod, o->mod, _XzY0x267 << 1)))
    {
       return 0;
    }
@@ -63735,7 +63803,7 @@ U8 SharkSslCertKey_validateECDSACertPSA(const SharkSslCertKey *o, SharkSslCert c
 U8 SharkSslCertKey_validateEdDSACertPSA(const SharkSslCertKey *o, SharkSslCert cert, psa_key_id_t psaSignKey)
 {
    U8 publicKey[SHARKSSL_ED448_PUBLIC_KEY_LEN];
-   SharkSslCertParam parsed;
+   SharkSslCertParam xzY0x450;
    psa_key_attributes_t attributes = PSA_KEY_ATTRIBUTES_INIT;
    size_t publicKeyLen;
    U16 _XzY0x26D;
@@ -63743,9 +63811,9 @@ U8 SharkSslCertKey_validateEdDSACertPSA(const SharkSslCertKey *o, SharkSslCert c
    if ((!o) || (!cert) || (!psaSignKey) || (!SHARKSSL_EXPLEN_IS_KEYTYPE_EDDSA(o->expLen)) ||
        (!coupledexynos(o->expLen)) || (mousethresh(o->expLen) != 0) ||
        ((o->modLen != SHARKSSL_ED25519_PUBLIC_KEY_LEN) && (o->modLen != SHARKSSL_ED448_PUBLIC_KEY_LEN)) ||
-       (spromregister(&parsed, cert, SharkSslCert_len(cert), NULL) < 0) ||
-       (!SHARKSSL_EXPLEN_IS_KEYTYPE_EDDSA(parsed.certKey.expLen)) ||
-       (parsed.certKey.modLen != o->modLen) || (0 != memcmp(parsed.certKey.mod, o->mod, o->modLen)))
+       (spromregister(&xzY0x450, cert, SharkSslCert_len(cert), NULL) < 0) ||
+       (!SHARKSSL_EXPLEN_IS_KEYTYPE_EDDSA(xzY0x450.certKey.expLen)) ||
+       (xzY0x450.certKey.modLen != o->modLen) || (0 != memcmp(xzY0x450.certKey.mod, o->mod, o->modLen)))
    {
       return 0;
    }
@@ -63763,6 +63831,20 @@ U8 SharkSslCertKey_validateEdDSACertPSA(const SharkSslCertKey *o, SharkSslCert c
       return 0;
    }
    psa_reset_key_attributes(&attributes);
+   return 1;
+}
+#elif (SHARKSSL_NATIVE_EDDSA && SHARKSSL_TLS_1_3 && (SHARKSSL_SSL_SERVER_CODE || SHARKSSL_SSL_CLIENT_CODE))
+
+U8 SharkSslCertKey_validateEdDSACert(const SharkSslCertKey *o, SharkSslCert cert)
+{
+   SharkSslCertParam xzY0x450;
+   if ((!SharkSslCertKey_validEdDSAPair(o)) ||
+       (spromregister(&xzY0x450, (U8*)cert, SharkSslCert_len(cert), NULL) < 0) ||
+       (!SHARKSSL_EXPLEN_IS_KEYTYPE_EDDSA(xzY0x450.certKey.expLen)) ||
+       (xzY0x450.certKey.modLen != o->modLen) || memcmp(xzY0x450.certKey.mod, o->mod, o->modLen))
+   {
+      return 0;
+   }
    return 1;
 }
 #endif
@@ -63849,6 +63931,32 @@ SHARKSSL_API U16 SharkSslKey_vectSize_keyInfo(const SharkSslKey key, U8 *keyType
             *d2 = disableclock.mod + attachdevice(disableclock.modLen);  
          }
       }
+      #if SHARKSSL_HAS_EDDSA
+      else if (SHARKSSL_EXPLEN_IS_KEYTYPE_EDDSA(disableclock.expLen))
+      {
+         if (!SharkSslCertKey_validEdDSALengths(disableclock.expLen, disableclock.modLen))
+         {
+            return 0;
+         }
+         size += disableclock.modLen;
+         if (keyType)
+         {
+            *keyType = SHARKSSL_KEYTYPE_EDDSA;
+         }
+         if (d1Len)
+         {
+            *d1Len = disableclock.modLen;
+         }
+         if (d2)
+         {
+            *d2 = disableclock.exp;
+         }
+         if (d2Len)
+         {
+            *d2Len = mousethresh(disableclock.expLen);
+         }
+      }
+      #endif
       #if SHARKSSL_ENABLE_MLDSA_CERT
       else if (SHARKSSL_EXPLEN_IS_KEYTYPE_MLDSA(disableclock.expLen))
       {
@@ -64167,9 +64275,11 @@ static U32 clockgettime64(U8 **key, const char *statesuspended, U32 pernodememor
    }
    return 0;
 }
+#endif  
 
 
-static sharkssl_PEM_RetVal tcpudpnofold(SharkSslCertKey *disableclock, U8 *key, U32 signaldefined)
+#if (SHARKSSL_ENABLE_PEM_API || (SHARKSSL_NATIVE_EDDSA && SHARKSSL_ENABLE_EDDSA_API))
+static int tcpudpnofold(SharkSslCertKey *disableclock, U8 *key, U32 signaldefined)
 {
    
    U16 expLen, modLen;
@@ -64207,10 +64317,176 @@ static sharkssl_PEM_RetVal tcpudpnofold(SharkSslCertKey *disableclock, U8 *key, 
       
       memmove(key, disableclock->mod, modLen);
    }
-   return SHARKSSL_PEM_OK;
+   return 0;
+}
+#endif
+
+
+#if (SHARKSSL_EDDSA_DERIVE && (SHARKSSL_ENABLE_PEM_API || SHARKSSL_ENABLE_EDDSA_API))
+static SharkSslKey xzY0x44A(SharkSslCertKey *key)
+{
+   U8 *buf = (U8*)baMalloc(8 + key->modLen + mousethresh(key->expLen));
+   if (buf)
+   {
+      
+      buf[0] = 0x30;
+      buf[1] = 0x82;
+      buf[2] = buf[3] = 0;
+      tcpudpnofold(key, buf + 4, 0);
+   }
+   return buf;
+}
+#endif
+
+
+#if (SHARKSSL_NATIVE_EDDSA && SHARKSSL_ENABLE_EDDSA_API)
+static int xzY0x44B(SharkSslKey *out, const U8 *data, U16 _XzY0x2F3, int privateKey)
+{
+   SharkSslCertKey key;
+   U8 encoded[SHARKSSL_ED448_PUBLIC_KEY_LEN];
+   if (!out)
+   {
+      return -1;
+   }
+   *out = NULL;
+   key.expLen = 0;
+   SHARKSSL_EXPLEN_SET_KEYTYPE_EDDSA_PUB(key.expLen);
+   if (!data || !SharkSslCertKey_validEdDSALengths(key.expLen, _XzY0x2F3))
+   {
+      return -1;
+   }
+   key.modLen = _XzY0x2F3;
+   key.mod = (U8*)data;
+   key.exp = NULL;
+   if (privateKey)
+   {
+      if (SharkSslEdDSA_publicKey(encoded, data, _XzY0x2F3))
+      {
+         return -1;
+      }
+      key.expLen = _XzY0x2F3;
+      SHARKSSL_EXPLEN_SET_KEYTYPE_EDDSA_PRIVATE(key.expLen);
+      key.exp = (U8*)data;
+      key.mod = encoded;
+   }
+   *out = xzY0x44A(&key);
+   return *out ? 0 : -1;
 }
 
 
+SHARKSSL_API int SharkSslEdDSAKey_importPrivate(SharkSslKey *key, const U8 *seed, U16 seedLen)
+{
+   return xzY0x44B(key, seed, seedLen, 1);
+}
+
+
+SHARKSSL_API int SharkSslEdDSAKey_importPublic(SharkSslKey *key, const U8 *encoded, U16 encodedLen)
+{
+   return xzY0x44B(key, encoded, encodedLen, 0);
+}
+
+
+SHARKSSL_API int SharkSslEdDSAKey_generate(SharkSslKey *key, U16 bits)
+{
+   U8 seed[(SHARKSSL_ED448_PUBLIC_KEY_LEN + 3) & ~3];
+   U16 _XzY0x2F3;
+   int result = -1;
+   if (!key)
+   {
+      return -1;
+   }
+   *key = NULL;
+   if (SHARKSSL_NATIVE_ED25519 && (bits == SHARKSSL_ED25519_BITS))
+   {
+      _XzY0x2F3 = SHARKSSL_ED25519_PUBLIC_KEY_LEN;
+   }
+   else if (SHARKSSL_NATIVE_ED448 && (bits == SHARKSSL_ED448_BITS))
+   {
+      _XzY0x2F3 = SHARKSSL_ED448_PUBLIC_KEY_LEN;
+   }
+   else
+   {
+      return -1;
+   }
+   if (!sharkssl_rng(seed, (U16)((_XzY0x2F3 + 3) & ~3)))
+   {
+      result = SharkSslEdDSAKey_importPrivate(key, seed, _XzY0x2F3);
+   }
+   sharkssl_clear(seed, sizeof(seed));
+   return result;
+}
+
+
+static int xzY0x44C(SharkSslCertKey *xzY0x450, const SharkSslKey key)
+{
+   return (interrupthandler(xzY0x450, key) &&
+           SHARKSSL_EXPLEN_IS_KEYTYPE_EDDSA(xzY0x450->expLen) &&
+           SharkSslCertKey_validEdDSALengths(xzY0x450->expLen, xzY0x450->modLen));
+}
+
+
+SHARKSSL_API int SharkSslEdDSAKey_exportPublic(const SharkSslKey key, U8 *encoded, U16 size, U16 *len)
+{
+   SharkSslCertKey xzY0x450;
+   if (!len)
+   {
+      return -1;
+   }
+   *len = 0;
+   if (!encoded || !xzY0x44C(&xzY0x450, key) || (size < xzY0x450.modLen))
+   {
+      return -1;
+   }
+   memmove(encoded, xzY0x450.mod, xzY0x450.modLen);
+   *len = xzY0x450.modLen;
+   return 0;
+}
+
+
+SHARKSSL_API int SharkSslEdDSAKey_sign(const SharkSslKey key, const U8 *message, U32 messageLen,
+                                       U8 *signature, U16 signatureSize, U16 *signatureLen)
+{
+   SharkSslCertKey xzY0x450;
+   if (!signatureLen)
+   {
+      return -1;
+   }
+   *signatureLen = 0;
+   if ((!message && messageLen) || !signature || !xzY0x44C(&xzY0x450, key) ||
+       coupledexynos(xzY0x450.expLen) || (signatureSize < 2 * xzY0x450.modLen) ||
+       SharkSslEdDSA_sign(xzY0x450.exp, xzY0x450.mod, xzY0x450.modLen, signature, message ? message : (const U8*)"", messageLen))
+   {
+      return -1;
+   }
+   *signatureLen = (U16)(2 * xzY0x450.modLen);
+   return 0;
+}
+
+
+SHARKSSL_API int SharkSslEdDSAKey_verify(const SharkSslKey key, const U8 *message, U32 messageLen,
+                                         const U8 *signature, U16 signatureLen)
+{
+   SharkSslCertKey xzY0x450;
+   if ((!message && messageLen) || !signature || !xzY0x44C(&xzY0x450, key))
+   {
+      return -1;
+   }
+   return SharkSslEdDSA_verify(xzY0x450.mod, xzY0x450.modLen, signature, signatureLen, message ? message : (const U8*)"", messageLen);
+}
+
+
+SHARKSSL_API void SharkSslEdDSAKey_free(SharkSslKey key)
+{
+   if (key)
+   {
+      sharkssl_clear(key, SharkSslKey_vectSize(key));
+      baFree(key);
+   }
+}
+#endif
+
+
+#if SHARKSSL_ENABLE_PEM_API
 
 int sharkssl_PEM_getSeqVersion(SharkSslParseASN1 *parseKey, U32 len)
 {
@@ -64726,6 +65002,99 @@ static const char *sharkssl_PEM_findHeaderText(const char *_XzY0x265, const char
 }
 
 
+#if SHARKSSL_EDDSA_DERIVE
+
+static sharkssl_PEM_RetVal xzY0x451(U8 *_XzY0x116, U32 len, int encrypted, U16 _XzY0x2F3, SharkSslCert *out)
+{
+   SharkSslParseASN1 pk, inner;
+   SharkSslCertKey key;
+   U8 publicKey[SHARKSSL_ED448_PUBLIC_KEY_LEN], *algoEnd;
+   U32 padding;
+   int size, version;
+
+   pk.ptr = _XzY0x116 + disablehazard;
+   pk.len = len;
+   size = SharkSslParseASN1_getSequence(&pk);
+   if (size < 0)
+   {
+      return SHARKSSL_PEM_KEY_PARSE_ERROR;
+   }
+   padding = pk.len - (U32)size;
+   if (encrypted)
+   {
+      U32 i;
+      if ((!padding) || (padding > 16))
+      {
+         return SHARKSSL_PEM_KEY_PARSE_ERROR;
+      }
+      for (i = 0; i < padding; i++)
+      {
+         if (pk.ptr[size + i] != padding)
+         {
+            return SHARKSSL_PEM_KEY_PARSE_ERROR;
+         }
+      }
+   }
+   else if (padding)
+   {
+      return SHARKSSL_PEM_KEY_PARSE_ERROR;
+   }
+   pk.len = (U32)size;
+   if ((SharkSslParseASN1_getInt(&pk) < 0) || (pk.datalen != 1) || (pk.dataptr[0] > 1))
+   {
+      return SHARKSSL_PEM_KEY_PARSE_ERROR;
+   }
+   version = pk.dataptr[0];
+   
+   size = SharkSslParseASN1_getSequence(&pk);
+   if (size < 0)
+   {
+      return SHARKSSL_PEM_KEY_PARSE_ERROR;
+   }
+   algoEnd = pk.ptr + size;
+   if ((SharkSslParseASN1_getOID(&pk) < 0) || (pk.ptr != algoEnd) ||
+       (pk.ptr != pk.dataptr + pk.datalen) || (SharkSslParseASN1_getOctetString(&pk) < 0))
+   {
+      return SHARKSSL_PEM_KEY_PARSE_ERROR;
+   }
+   inner.ptr = pk.dataptr;
+   inner.len = pk.datalen;
+   if ((SharkSslParseASN1_getOctetString(&inner) < 0) || (inner.datalen != _XzY0x2F3) || inner.len)
+   {
+      return SHARKSSL_PEM_KEY_PARSE_ERROR;
+   }
+   key.exp = inner.dataptr;
+   key.expLen = _XzY0x2F3;
+   SHARKSSL_EXPLEN_SET_KEYTYPE_EDDSA_PRIVATE(key.expLen);
+   key.mod = publicKey;
+   key.modLen = _XzY0x2F3;
+   if (!SharkSslCertKey_validEdDSALengths(key.expLen, _XzY0x2F3))
+   {
+      return SHARKSSL_PEM_KEY_UNSUPPORTED_FORMAT;
+   }
+   if (pk.len && (*pk.ptr == (SHARKSSL_ASN1_CONTEXT_SPECIFIC | SHARKSSL_ASN1_CONSTRUCTED)) && (SharkSslParseASN1_getCSRAttributes(&pk) < 0))
+   {
+      return SHARKSSL_PEM_KEY_PARSE_ERROR;
+   }
+   if ((version && ((SharkSslParseASN1_getType(&pk, SHARKSSL_ASN1_CONTEXT_SPECIFIC | 1) < 0) || (pk.datalen != (U32)_XzY0x2F3 + 1) || pk.dataptr[0])) || pk.len)
+   {
+      return SHARKSSL_PEM_KEY_PARSE_ERROR;
+   }
+   size = SharkSslEdDSA_publicKey(publicKey, key.exp, _XzY0x2F3);
+   if (size == SHARKSSL_EDDSA_NO_MEMORY)
+   {
+      return SHARKSSL_PEM_ALLOCATION_ERROR;
+   }
+   if (size || (version && memcmp(publicKey, pk.dataptr + 1, _XzY0x2F3)))
+   {
+      return SHARKSSL_PEM_KEY_PARSE_ERROR;
+   }
+   *out = xzY0x44A(&key);
+   return (*out ? SHARKSSL_PEM_OK : SHARKSSL_PEM_ALLOCATION_ERROR);
+}
+#endif
+
+
 static sharkssl_PEM_RetVal clusterpower(const char *keyPEM, const char *passphrase, SharkSslCert *sharkSslCert, U16 passphraseLen)
 {
    SharkSslParseASN1 parseKey;
@@ -64734,6 +65103,9 @@ static sharkssl_PEM_RetVal clusterpower(const char *keyPEM, const char *passphra
    int l;
    U32 pernodememory;
    U8 *key;
+   #if SHARKSSL_EDDSA_DERIVE
+   U32 xzY0x44D = 0;
+   #endif
    #if (SHARKSSL_ENABLE_RSA || SHARKSSL_USE_ECC || SHARKSSL_ENABLE_ENCRYPTED_PKCS8_SUPPORT)
    int loongson3priority = 0;
    key_enc_type debugpreserved = mmcsd0device;
@@ -64766,7 +65138,7 @@ static sharkssl_PEM_RetVal clusterpower(const char *keyPEM, const char *passphra
             kaux = sharkssl_PEM_findHeaderText(statesuspended, vectoraddress, "\120\122\111\126\101\124\105");
             if (NULL == kaux)
             {
-               #if SHARKSSL_ENABLE_MLDSA_CERT
+               #if (SHARKSSL_ENABLE_MLDSA_CERT || SHARKSSL_HAS_EDDSA)
                U8 *spkiEnd, *algoEnd;
                #endif
                if (NULL == sharkssl_PEM_findHeaderText(statesuspended, vectoraddress, "\120\125\102\114\111\103"))
@@ -64792,14 +65164,20 @@ static sharkssl_PEM_RetVal clusterpower(const char *keyPEM, const char *passphra
                if ((l < 0) || ((U32)l > pernodememory))
                {
                   _key_parse_error:
+                  #if SHARKSSL_EDDSA_DERIVE
+                  if (xzY0x44D)
+                  {
+                     sharkssl_clear(key, xzY0x44D + disablehazard);
+                  }
+                  #endif
                   baFree(key);
                   return SHARKSSL_PEM_KEY_PARSE_ERROR;
                }
-               #if SHARKSSL_ENABLE_MLDSA_CERT
+               #if (SHARKSSL_ENABLE_MLDSA_CERT || SHARKSSL_HAS_EDDSA)
                spkiEnd = parseKey.ptr + l;
                #endif
                l = SharkSslParseASN1_getSequence(&parseKey);
-               #if SHARKSSL_ENABLE_MLDSA_CERT
+               #if (SHARKSSL_ENABLE_MLDSA_CERT || SHARKSSL_HAS_EDDSA)
                algoEnd = l < 0 ? NULL : parseKey.ptr + l;
                #endif
                if ((l < 0) || (SharkSslParseASN1_getOID(&parseKey) < 0))
@@ -64807,6 +65185,27 @@ static sharkssl_PEM_RetVal clusterpower(const char *keyPEM, const char *passphra
                   goto _key_parse_error;
                }
                l = SharkSslParseASN1_getAlgoID(&parseKey);
+               #if SHARKSSL_HAS_EDDSA
+               if ((l == SHARKSSL_ASN1_ALGO_ID_ED25519) || (l == SHARKSSL_ASN1_ALGO_ID_ED448))
+               {
+                  U16 _XzY0x2F3 = (l == SHARKSSL_ASN1_ALGO_ID_ED25519) ? SHARKSSL_ED25519_PUBLIC_KEY_LEN : SHARKSSL_ED448_PUBLIC_KEY_LEN;
+                  disableclock.exp = NULL;
+                  disableclock.expLen = 0;
+                  SHARKSSL_EXPLEN_SET_KEYTYPE_EDDSA_PUB(disableclock.expLen);
+                  if ((!SharkSslCertKey_validEdDSALengths(disableclock.expLen, _XzY0x2F3)) ||
+                      (algoEnd != parseKey.ptr) || (algoEnd != parseKey.dataptr + parseKey.datalen) ||
+                      (spkiEnd != key + disablehazard + pernodememory) ||
+                      (SharkSslParseASN1_getBitString(&parseKey) < 0) || (parseKey.datalen != (U32)_XzY0x2F3 + 1) ||
+                      (parseKey.ptr != spkiEnd) || parseKey.dataptr[0])
+                  {
+                     goto _key_parse_error;
+                  }
+                  disableclock.mod = parseKey.dataptr + 1;
+                  disableclock.modLen = _XzY0x2F3;
+                  pernodememory = 0;
+               }
+               else
+               #endif
                #if SHARKSSL_ENABLE_MLDSA_CERT
                if ((l == SHARKSSL_ASN1_ALGO_ID_MLDSA44) || (l == SHARKSSL_ASN1_ALGO_ID_MLDSA65) || (l == SHARKSSL_ASN1_ALGO_ID_MLDSA87))
                {
@@ -64977,6 +65376,9 @@ static sharkssl_PEM_RetVal clusterpower(const char *keyPEM, const char *passphra
                   {
                      return SHARKSSL_PEM_ALLOCATION_ERROR;
                   }
+                  #if SHARKSSL_EDDSA_DERIVE
+                  xzY0x44D = pernodememory;
+                  #endif
                   parseKey.len = pernodememory;
                   parseKey.ptr = key + disablehazard;
                   #if SHARKSSL_ENABLE_RSA
@@ -65126,6 +65528,16 @@ static sharkssl_PEM_RetVal clusterpower(const char *keyPEM, const char *passphra
                            goto _key_parse_error;
                         }
                         l = SharkSslParseASN1_getAlgoID(&parseKey);
+                        #if SHARKSSL_EDDSA_DERIVE
+                        if ((l == SHARKSSL_ASN1_ALGO_ID_ED25519) || (l == SHARKSSL_ASN1_ALGO_ID_ED448))
+                        {
+                           U16 _XzY0x2F3 = (l == SHARKSSL_ASN1_ALGO_ID_ED25519) ? SHARKSSL_ED25519_PUBLIC_KEY_LEN : SHARKSSL_ED448_PUBLIC_KEY_LEN;
+                           l = xzY0x451(key, pernodememory, kenc != NULL, _XzY0x2F3, sharkSslCert);
+                           sharkssl_clear(key, xzY0x44D + disablehazard);
+                           baFree(key);
+                           return (sharkssl_PEM_RetVal)l;
+                        }
+                        #endif
                         #if SHARKSSL_ENABLE_MLDSA_SIGN
                         if ((SHARKSSL_ASN1_ALGO_ID_MLDSA44 == l) ||
                             (SHARKSSL_ASN1_ALGO_ID_MLDSA65 == l) ||
@@ -65255,6 +65667,9 @@ static sharkssl_PEM_RetVal clusterpower(const char *keyPEM, const char *passphra
                   {
                      return SHARKSSL_PEM_ALLOCATION_ERROR;
                   }
+                  #if SHARKSSL_EDDSA_DERIVE
+                  xzY0x44D = pernodememory;
+                  #endif
                   parseKey.len = pernodememory;
                   parseKey.ptr = key + disablehazard;
                   
@@ -65555,7 +65970,7 @@ SHARKSSL_API sharkssl_PEM_RetVal sharkssl_PEMEx(const char *certPEM, const char 
 {
    sharkssl_PEM_RetVal ret;
    U32 pernodememory = 0;
-   SharkSslCert parsed;
+   SharkSslCert xzY0x450;
    sharkssl_PEM_RetVal assembled;
 
    if ((!sharkSslCert) || ((!passphrase) && passphraseLen))
@@ -65582,6 +65997,8 @@ SHARKSSL_API sharkssl_PEM_RetVal sharkssl_PEMEx(const char *certPEM, const char 
    #if ((!SHARKSSL_PSA_CONSUMER) && (!SHARKSSL_RX_TSIP_ECDSA))
    if ((SHARKSSL_PEM_OK_PUBLIC == ret) && certPEM)
    {
+      baFree((void*)*sharkSslCert);
+      *sharkSslCert = NULL;
       return SHARKSSL_PEM_KEY_PRIVATE_KEY_REQUIRED;
    }
    #endif
@@ -65603,10 +66020,10 @@ SHARKSSL_API sharkssl_PEM_RetVal sharkssl_PEMEx(const char *certPEM, const char 
       }
       return ret;
    }
-   parsed = *sharkSslCert;
-   assembled = sharkssl_PEM_attachCerts(certPEM, parsed, sharkSslCert);
-   sharkssl_clear((void*)parsed, pernodememory);
-   baFree((void*)parsed);
+   xzY0x450 = *sharkSslCert;
+   assembled = sharkssl_PEM_attachCerts(certPEM, xzY0x450, sharkSslCert);
+   sharkssl_clear((void*)xzY0x450, pernodememory);
+   baFree((void*)xzY0x450);
    return (assembled < 0) ? assembled : ret;
 }
 
@@ -65629,8 +66046,8 @@ SHARKSSL_API sharkssl_PEM_RetVal sharkssl_PEM(const char *certPEM, const char *k
 
 
 
-#if ((SHARKSSL_ENABLE_RSA_API || SHARKSSL_ENABLE_ECDSA_API || SHARKSSL_PSA_CONSUMER || SHARKSSL_RX_TSIP_ECDSA) && \
-    ((SHARKSSL_SSL_CLIENT_CODE && (SHARKSSL_ENABLE_RSA || SHARKSSL_ENABLE_ECDSA)) || \
+#if ((SHARKSSL_ENABLE_RSA_API || SHARKSSL_ENABLE_ECDSA_API || SHARKSSL_HAS_EDDSA || SHARKSSL_PSA_CONSUMER || SHARKSSL_RX_TSIP_ECDSA) && \
+    ((SHARKSSL_SSL_CLIENT_CODE && (SHARKSSL_ENABLE_RSA || SHARKSSL_ENABLE_ECDSA || SHARKSSL_HAS_EDDSA)) || \
      (SHARKSSL_SSL_SERVER_CODE)))
 SHARKSSL_API SharkSslKey sharkssl_PEM_extractPublicKey_ext(const char *certPEM, U8 *keyType)
 {
@@ -65647,6 +66064,17 @@ SHARKSSL_API SharkSslKey sharkssl_PEM_extractPublicKey_ext(const char *certPEM, 
       if ((SHARKSSL_PEM_OK == pxafbmodes) || (SHARKSSL_PEM_OK_PUBLIC == pxafbmodes))
       {
          *keyType = (buttontable[4] & mutantchannel);  
+         #if SHARKSSL_EDDSA_DERIVE
+         if ((SHARKSSL_PEM_OK == pxafbmodes) && (*keyType == SHARKSSL_EXPLEN_KEYTYPE_EDDSA))
+         {
+            
+            U8 *seed = buttontable + setupfixed + pwrdmclear;
+            U16 _XzY0x2F3 = buttontable[5];
+            memcpy(seed, seed + _XzY0x2F3, _XzY0x2F3);
+            buttontable[4] |= cacherange;
+            buttontable[5] = 0;
+         }
+         #endif
          return buttontable;
       }
       
@@ -65721,7 +66149,7 @@ SHARKSSL_API SharkSslKey sharkssl_PEM_extractPublicKey_ext(const char *certPEM, 
       certParam.certKey.expLen = (certParam.certKey.expLen & 0xFF00) + kcoa;
    }
    #if SHARKSSL_USE_ECC
-   else
+   else if (ts409partitions == *keyType)
    {
       baAssert(0 == kco);
       pxafbmodes *= 2;
@@ -67096,7 +67524,7 @@ extern int sharkssl_bigint_monpro_x64(U32 *t, const U32 *a, const U32 *b, const 
 #endif
 
 
-#if (SHARKSSL_ENABLE_RSA || SHARKSSL_ENABLE_ECCKEY_CREATE || SHARKSSL_HAS_MLDSA_EDDSA_SIGN)
+#if (SHARKSSL_ENABLE_RSA || SHARKSSL_ENABLE_ECCKEY_CREATE || SHARKSSL_EDDSA_SIGN)
 
 void SharkSslBigInt_moduloRSACT(SharkSslBigInt *o, const SharkSslBigInt *mod,
                                 SharkSslBigIntWord *remainder, SharkSslBigIntWord *_XzY0x20E)
@@ -68552,7 +68980,7 @@ int SharkSslBigInt_expmod(const SharkSslBigInt *base,
 #endif  
 
 
-#if (SHARKSSL_HAS_MLDSA_EDDSA_SIGN || SHARKSSL_RSA_PRIVATE_CT || SHARKSSL_ENABLE_ECDHE_RSA || SHARKSSL_ENABLE_ECDHE_ECDSA || (SHARKSSL_USE_ECC && SHARKSSL_ECC_USE_CURVE25519 && SHARKSSL_ENABLE_X25519_API))
+#if (SHARKSSL_EDDSA_SIGN || SHARKSSL_RSA_PRIVATE_CT || SHARKSSL_TLS_ECDH || (SHARKSSL_USE_ECC && SHARKSSL_ECC_USE_CURVE25519 && SHARKSSL_ENABLE_X25519_API))
 
 void SharkSslBigInt_submodCT(SharkSslBigInt *o1, const SharkSslBigInt *o2, const SharkSslBigInt *mod)
 {
@@ -68575,7 +69003,7 @@ void SharkSslBigInt_submodCT(SharkSslBigInt *o1, const SharkSslBigInt *o2, const
 #endif
 
 
-#if (SHARKSSL_ENABLE_RSA || SHARKSSL_ECDSA_ORDER_CT || SHARKSSL_HAS_MLDSA_EDDSA_SIGN)
+#if (SHARKSSL_ENABLE_RSA || SHARKSSL_ECDSA_ORDER_CT || SHARKSSL_EDDSA_SIGN)
 
 
 
@@ -71578,7 +72006,7 @@ U16 SharkSsl_getCacheSize(SharkSsl *o)
 #endif
 
 
-#if (SHARKSSL_HAS_X509 || (SHARKSSL_ENABLE_EDDSA && SHARKSSL_PSA_CONSUMER))
+#if SHARKSSL_HAS_X509
 #if SHARKSSL_PSA_CONSUMER
 static U8 _XzY0x1FD(SharkSsl *o, SharkSslCert cert, U32 certLen, psa_key_id_t psaSignKey)
 #elif SHARKSSL_RX_TSIP_ECDSA
@@ -71675,11 +72103,11 @@ static U8 _XzY0x1FD(SharkSsl *o, SharkSslCert cert, U32 certLen)
             }
             if (tsipSignKey)
             {
-               SharkSslCertParam parsed;
-               if ((spromregister(&parsed, (U8*)cert, SharkSslCert_len(cert), NULL) < 0) ||
-                   (!machinereboot(parsed.certKey.expLen)) ||
-                   (parsed.certKey.modLen != key.modLen) ||
-                   (memcmp(parsed.certKey.mod, key.mod, 64) != 0) ||
+               SharkSslCertParam xzY0x450;
+               if ((spromregister(&xzY0x450, (U8*)cert, SharkSslCert_len(cert), NULL) < 0) ||
+                   (!machinereboot(xzY0x450.certKey.expLen)) ||
+                   (xzY0x450.certKey.modLen != key.modLen) ||
+                   (memcmp(xzY0x450.certKey.mod, key.mod, 64) != 0) ||
                    (!sharkssl_tsipValidateP256Key(tsipSignKey, key.mod)))
                {
                   goto _SharkSsl_addCertificate_exit;
@@ -71701,10 +72129,14 @@ static U8 _XzY0x1FD(SharkSsl *o, SharkSslCert cert, U32 certLen)
             c->certP.keyType = compatrestart;
             c->certP.keyOID =  wakeupenable(key.modLen);
          }
-         #if (SHARKSSL_ENABLE_EDDSA && SHARKSSL_PSA_CONSUMER)
+         #if (SHARKSSL_HAS_EDDSA && SHARKSSL_TLS_1_3)
          else if (SHARKSSL_EXPLEN_IS_KEYTYPE_EDDSA(key.expLen))
          {
+            #if SHARKSSL_PSA_CONSUMER
             if (!SharkSslCertKey_validateEdDSACertPSA(&key, cert, psaSignKey))
+            #else
+            if (!SharkSslCertKey_validateEdDSACert(&key, cert))
+            #endif
             {
                goto _SharkSsl_addCertificate_exit;
             }
@@ -71715,7 +72147,7 @@ static U8 _XzY0x1FD(SharkSsl *o, SharkSslCert cert, U32 certLen)
          #if SHARKSSL_ENABLE_MLDSA_SIGN
          else if (SHARKSSL_EXPLEN_IS_KEYTYPE_MLDSA(key.expLen))
          {
-            SharkSslCertParam parsed;
+            SharkSslCertParam xzY0x450;
             U8 keyOID;
             switch (key.modLen)
             {
@@ -71736,10 +72168,10 @@ static U8 _XzY0x1FD(SharkSsl *o, SharkSslCert cert, U32 certLen)
             }
             if ((coupledexynos(key.expLen)) ||
                 (!SharkSslCertKey_validMldsaLengths(key.expLen, key.modLen)) ||
-                (spromregister(&parsed, (U8*)cert, SharkSslCert_len(cert), NULL) < 0) ||
-                (!SHARKSSL_EXPLEN_IS_KEYTYPE_MLDSA(parsed.certKey.expLen)) ||
-                (parsed.certKey.modLen != key.modLen) ||
-                (memcmp(parsed.certKey.mod, key.mod, key.modLen) != 0))
+                (spromregister(&xzY0x450, (U8*)cert, SharkSslCert_len(cert), NULL) < 0) ||
+                (!SHARKSSL_EXPLEN_IS_KEYTYPE_MLDSA(xzY0x450.certKey.expLen)) ||
+                (xzY0x450.certKey.modLen != key.modLen) ||
+                (memcmp(xzY0x450.certKey.mod, key.mod, key.modLen) != 0))
             {
                goto _SharkSsl_addCertificate_exit;
             }
@@ -74676,7 +75108,7 @@ int breakpointhandler(SharkSslHSParam *o, SharkSslCon *con)
    SharkSslSha384Ctx_constructor(&o->sha384Ctx);
    #endif
    #if (SHARKSSL_USE_SHA_512 && SHARKSSL_TLS_1_2)
-   SharkSslSha512Ctx_constructor(&o->prot.tls12.sha512Ctx);
+   SharkSslSha512Ctx_constructor(&o->sha512Ctx);
    #endif
    #endif
    return 0;
@@ -74779,7 +75211,7 @@ int ioremapresource(SharkSslHSParam *o, U8 *data, U32 len)
       SharkSslSha384Ctx_append(&o->sha384Ctx, data, len);
       #endif
       #if (SHARKSSL_USE_SHA_512 && SHARKSSL_TLS_1_2)
-      SharkSslSha512Ctx_append(&o->prot.tls12.sha512Ctx, data, len);
+      SharkSslSha512Ctx_append(&o->sha512Ctx, data, len);
       #endif
    }
    #endif
@@ -74848,7 +75280,7 @@ int wakeupvector(SharkSslHSParam *o, U8 *hash, U8 hashID)
             return -1;
          }
          buf = selectaudio(bufMem);
-         memcpy(buf, &o->prot.tls12.sha512Ctx, sizeof(SharkSslSha512Ctx));
+         memcpy(buf, &o->sha512Ctx, sizeof(SharkSslSha512Ctx));
          SharkSslSha512Ctx_finish((SharkSslSha512Ctx*)buf, hash);
          break;
       #endif
@@ -81946,7 +82378,7 @@ U8 SharkSslCon_selectProtocol(SharkSslCon *o, U8 protocol)
 
    if ((!o) ||
        #if SHARKSSL_ENABLE_PQC
-       ((o->pqcPolicy) && (protocol != SHARKSSL_PROTOCOL_TLS_1_3)) ||
+       (SharkSslCon_pqcRequiresTLS13(o) && (protocol != SHARKSSL_PROTOCOL_TLS_1_3)) ||
        #endif
        #if SHARKSSL_SSL_CLIENT_CODE
        ((SharkSsl_isClient(o->sharkSsl)) && (o->state >= pciercxcfg070)) ||
@@ -82059,9 +82491,20 @@ SHARKSSL_API U8 SharkSslCon_setPQCPolicy(SharkSslCon *o, U8 policy)
       return 0;
    }
    #endif
-   if ((!o) || ((policy != SHARKSSL_PQC_ALLOW_X25519) && (policy != SHARKSSL_PQC_REQUIRE_HYBRID) && (policy != SHARKSSL_PQC_REQUIRE_PQC)) ||
-       (o->reqMajor) || (o->controlFlags & SHARKSSL_CON_DECRYPT_ACTIVE) || (o->inBuf.dataLen) ||
-       (o->state > pciercxcfg070) ||
+   if ((!o) || (o->reqMajor) || (o->controlFlags & SHARKSSL_CON_DECRYPT_ACTIVE) ||
+       (o->inBuf.dataLen) || (o->state > pciercxcfg070))
+   {
+      return 0;
+   }
+   #if (SHARKSSL_SSL_SERVER_CODE && SHARKSSL_HYBRID_GROUP_COUNT)
+   if ((policy == SHARKSSL_PQC_PREFER_HYBRID) && SharkSsl_isServer(o->sharkSsl))
+   {
+      
+      o->pqcPolicy = policy;
+      return 1;
+   }
+   #endif
+   if (((policy != SHARKSSL_PQC_ALLOW_X25519) && (policy != SHARKSSL_PQC_REQUIRE_HYBRID) && (policy != SHARKSSL_PQC_REQUIRE_PQC)) ||
        ((o->minor) && (o->minor != SHARKSSL_PROTOCOL_MINOR(SHARKSSL_PROTOCOL_TLS_1_3))))
    {
       return 0;
@@ -82295,7 +82738,7 @@ U8 SharkSslCon_resumeSession(SharkSslCon *o, SharkSslSession *s)
             {
                baAssert(s->cipherSuite);
                #if (SHARKSSL_ENABLE_PQC && SHARKSSL_TLS_1_2)
-               if ((o->pqcPolicy) && (!SharkSslSession_isProtocol(s, SHARKSSL_PROTOCOL_TLS_1_3)))
+               if (SharkSslCon_pqcRequiresTLS13(o) && (!SharkSslSession_isProtocol(s, SHARKSSL_PROTOCOL_TLS_1_3)))
                {
                   return 0;
                }
@@ -85163,7 +85606,7 @@ SHARKSSL_API int SharkSslAesCcmCtx_decrypt(SharkSslAesCcmCtx *o, const U8 vect[1
 #endif
 
 
-#if SHARKSSL_HAS_MLDSA_EDDSA_CERT
+#if SHARKSSL_NATIVE_EDDSA
 #include "SharkSslCrypto.h"
 #include "SharkSslKeccak.h"
 #endif
@@ -92209,9 +92652,9 @@ SHARKSSL_API int SharkSslECCKey_createEx(SharkSslECCKey *privKey, U16 curveID, v
 
 #endif
 
-#if SHARKSSL_HAS_MLDSA_EDDSA_CERT
+#if SHARKSSL_NATIVE_EDDSA
 
-#if SHARKSSL_HAS_MLDSA_ED448_CERT
+#if SHARKSSL_NATIVE_ED448
 #define SHARKSSL_ED_WORDS 14
 #else
 #define SHARKSSL_ED_WORDS 8
@@ -92243,7 +92686,7 @@ typedef struct SharkSslEdWork
 } SharkSslEdWork;
 
 
-#if SHARKSSL_HAS_MLDSA_ED25519_CERT
+#if SHARKSSL_NATIVE_ED25519
 static const SharkSslEdCurve ed25519 =
 {
    8,
@@ -92277,7 +92720,7 @@ static const SharkSslEdCurve ed25519 =
 };
 #endif
 
-#if SHARKSSL_HAS_MLDSA_ED448_CERT
+#if SHARKSSL_NATIVE_ED448
 static const SharkSslEdCurve ed448 =
 {
    14,
@@ -92343,7 +92786,7 @@ static void dataposition(SharkSslEdWork *w, SharkSslEdNum *x, const SharkSslEdNu
    SharkSslBigInt a, b;
    SharkSslBigInt_constructor_w(&a, w->curve->words, x->v);
    SharkSslBigInt_constructor_w(&b, w->curve->words, (void*)y->v);
-   #if SHARKSSL_HAS_MLDSA_EDDSA_SIGN
+   #if SHARKSSL_EDDSA_SIGN
    SharkSslBigInt_addmodCT(&a, &b, &w->prime);
    #else
    SharkSslBigInt_addmod(&a, &b, &w->prime);
@@ -92356,7 +92799,7 @@ static void headeroffsets(SharkSslEdWork *w, SharkSslEdNum *x, const SharkSslEdN
    SharkSslBigInt a, b;
    SharkSslBigInt_constructor_w(&a, w->curve->words, x->v);
    SharkSslBigInt_constructor_w(&b, w->curve->words, (void*)y->v);
-   #if SHARKSSL_HAS_MLDSA_EDDSA_SIGN
+   #if SHARKSSL_EDDSA_SIGN
    SharkSslBigInt_submodCT(&a, &b, &w->prime);
    #else
    SharkSslBigInt_submod(&a, &b, &w->prime);
@@ -92391,7 +92834,7 @@ static int debugcounters(const SharkSslEdWork *w, const SharkSslEdNum *n, int bi
 static const SharkSslEdNum edZero = {{0}};
 
 
-static int directoryslots(SharkSslEdWork *w, SharkSslEdPoint *p, const U8 *_XzY0x339)
+static int directoryslots(SharkSslEdWork *w, SharkSslEdPoint *p, const U8 *encoded)
 {
    const SharkSslEdCurve *c = w->curve;
    SharkSslEdNum *u = &w->t[0], *v = &w->t[1], *base = &w->t[2], *factor = &w->t[3], *doublefnmul = &w->t[4];
@@ -92400,19 +92843,19 @@ static int directoryslots(SharkSslEdWork *w, SharkSslEdPoint *p, const U8 *_XzY0
    int i;
    SharkSslBigInt y;
 
-   framecapacity(p->y.v, c->words, _XzY0x339, len);
+   framecapacity(p->y.v, c->words, encoded, len);
    if (c->words == 8)
    {
-      powerdownprepare = _XzY0x339[len - 1] >> 7;
+      powerdownprepare = encoded[len - 1] >> 7;
       p->y.v[0] &= 0x7FFFFFFF;
    }
    else
    {
-      if (_XzY0x339[len] & 0x7F)
+      if (encoded[len] & 0x7F)
       {
          return -1;
       }
-      powerdownprepare = _XzY0x339[len] >> 7;
+      powerdownprepare = encoded[len] >> 7;
    }
    SharkSslBigInt_constructor_w(&y, c->words, p->y.v);
    if (SharkSslBigInt_ge(&y, &w->prime))
@@ -92548,7 +92991,7 @@ static void fieldalignment(SharkSslEdWork *w, const SharkSslEdNum *k, const Shar
 
 static int drivercontext(U8 *digest, U16 len, const U8 *cpuidleprobe, const U8 *key, const U8 *message, U32 messageLen)
 {
-   #if SHARKSSL_HAS_MLDSA_ED25519_CERT
+   #if SHARKSSL_NATIVE_ED25519
    if (len == SHARKSSL_ED25519_PUBLIC_KEY_LEN)
    {
       SharkSslSha512Ctx ctx;
@@ -92563,7 +93006,7 @@ static int drivercontext(U8 *digest, U16 len, const U8 *cpuidleprobe, const U8 *
    else
    #endif
    {
-      #if SHARKSSL_HAS_MLDSA_ED448_CERT
+      #if SHARKSSL_NATIVE_ED448
       
       static const U8 localcursor[] = {'\123','\151','\147','\105','\144','\064','\064','\070',0,0};
       SharkSslKeccak sponge;
@@ -92589,8 +93032,7 @@ static int drivercontext(U8 *digest, U16 len, const U8 *cpuidleprobe, const U8 *
 }
 
 
-#if SHARKSSL_HAS_MLDSA_ED25519_CERT && SHARKSSL_X25519_FIXED_BASE && \
-    defined(SHARKSSL_X25519_ASM_HOOK) && SHARKSSL_X25519_ASM_HOOK && \
+#if SHARKSSL_NATIVE_ED25519 && SHARKSSL_X25519_FIXED_BASE && defined(SHARKSSL_X25519_ASM_HOOK) && SHARKSSL_X25519_ASM_HOOK && \
     ((defined(_MSC_VER) && defined(_M_X64) && !defined(_M_ARM64EC)) || \
      (defined(__x86_64__) && defined(__LP64__) && defined(__ELF__) && (defined(__linux__) || defined(__QNXNTO__))))
 #define SHARKSSL_ED25519_X64 1
@@ -92629,7 +93071,7 @@ static int descriptorhead(SharkSslEdWork *w, const U8 *key, U16 len, const U8 *s
 }
 
 
-#if SHARKSSL_HAS_MLDSA_EDDSA_SIGN
+#if SHARKSSL_EDDSA_SIGN
 static void indexlimit(U8 *out, U16 len, const SharkSslEdNum *value, U16 writepmresrn)
 {
    U16 i;
@@ -92712,13 +93154,13 @@ static int domainindex(SharkSslEdWork *w, const U8 *seed, U16 keyLen, U8 *expand
    const SharkSslEdCurve *c;
    switch (keyLen)
    {
-      #if SHARKSSL_HAS_MLDSA_ED25519_CERT
+      #if SHARKSSL_NATIVE_ED25519
       case SHARKSSL_ED25519_PUBLIC_KEY_LEN:
          c = &ed25519;
          break;
       #endif
 
-      #if SHARKSSL_HAS_MLDSA_ED448_CERT
+      #if SHARKSSL_NATIVE_ED448
       case SHARKSSL_ED448_PUBLIC_KEY_LEN:
          c = &ed448;
          break;
@@ -92751,7 +93193,7 @@ static int domainindex(SharkSslEdWork *w, const U8 *seed, U16 keyLen, U8 *expand
 }
 
 
-#if SHARKSSL_HAS_MLDSA_EDDSA_KEYGEN
+#if SHARKSSL_EDDSA_DERIVE
 int SharkSslEdDSA_publicKey(U8 *key, const U8 *seed, U16 keyLen)
 {
    SharkSslEdWork *w;
@@ -92760,7 +93202,7 @@ int SharkSslEdDSA_publicKey(U8 *key, const U8 *seed, U16 keyLen)
    int result;
    if (!mem)
    {
-      return SHARKSSL_MLDSA_NO_MEMORY;
+      return SHARKSSL_EDDSA_NO_MEMORY;
    }
    w = (SharkSslEdWork*)selectaudio(mem);
    memset(w, 0, sizeof(*w));
@@ -92931,12 +93373,12 @@ int SharkSslEdDSA_verify(const U8 *key, U16 keyLen, const U8 *signature, U16 sig
    }
    switch (keyLen)
    {
-      #if SHARKSSL_HAS_MLDSA_ED25519_CERT
+      #if SHARKSSL_NATIVE_ED25519
       case SHARKSSL_ED25519_PUBLIC_KEY_LEN:
          curve = &ed25519;
          break;
       #endif
-      #if SHARKSSL_HAS_MLDSA_ED448_CERT
+      #if SHARKSSL_NATIVE_ED448
       case SHARKSSL_ED448_PUBLIC_KEY_LEN:
          curve = &ed448;
          break;
@@ -94980,6 +95422,15 @@ HttpClient_destructor(HttpClient* o)
 
 
 #if (SHARKSSL_ENABLE_CSR_CREATION || SHARKSSL_ENABLE_CSR_SIGNING || SHARKSSL_ENABLE_ASN1_KEY_CREATION)
+#if SHARKSSL_HAS_EDDSA
+static int xzY0x452(SharkSslASN1Create *o, U16 _XzY0x2F3)
+{
+   return ((_XzY0x2F3 == SHARKSSL_ED25519_PUBLIC_KEY_LEN) ?
+           SharkSslASN1Create_oid(o, sharkssl_oid_ex(ed25519)) : SharkSslASN1Create_oid(o, sharkssl_oid_ex(ed448)));
+}
+#endif
+
+
 static int pandoralegacy(SharkSslASN1Create *o, SharkSslCertKey *disableclock, int flag)
 {
    #if SHARKSSL_USE_ECC
@@ -95101,16 +95552,13 @@ static int pandoralegacy(SharkSslASN1Create *o, SharkSslCertKey *disableclock, i
       }
    }
    #endif
-   #if (SHARKSSL_PSA_CONSUMER && SHARKSSL_ENABLE_EDDSA)
+   #if SHARKSSL_HAS_EDDSA
    #if (SHARKSSL_USE_ECC || SHARKSSL_ENABLE_RSA)
    else
    #endif
    if (SHARKSSL_EXPLEN_IS_KEYTYPE_EDDSA(disableclock->expLen))
    {
-      if (flag || (!disableclock->mod) || (!coupledexynos(disableclock->expLen)) ||
-          (mousethresh(disableclock->expLen) != 0) ||
-          ((disableclock->modLen != SHARKSSL_ED25519_PUBLIC_KEY_LEN) &&
-           (disableclock->modLen != SHARKSSL_ED448_PUBLIC_KEY_LEN)) ||
+      if (flag || (!disableclock->mod) || (!SharkSslCertKey_validEdDSALengths(disableclock->expLen, disableclock->modLen)) ||
           SharkSslASN1Create_raw(o, disableclock->mod, disableclock->modLen) ||
           ((o->ptr - o->start) < 1))
       {
@@ -95122,7 +95570,7 @@ static int pandoralegacy(SharkSslASN1Create *o, SharkSslCertKey *disableclock, i
          return -1;
       }
       timerdying = o->ptr;
-      status = (disableclock->modLen == SHARKSSL_ED25519_PUBLIC_KEY_LEN) ? SharkSslASN1Create_oid(o, sharkssl_oid_ex(ed25519)) : SharkSslASN1Create_oid(o, sharkssl_oid_ex(ed448));
+      status = xzY0x452(o, disableclock->modLen);
    }
    #endif
    else
@@ -95214,8 +95662,8 @@ static int removedomain(SharkSslASN1Create *o, const char *verbosemcheck)
 
 
 static int stage2idmap(SharkSslASN1Create *o,
-                                      SharkSslCertKey *configcheck,
-                                      U8 hashID, int _XzY0x293)
+                                       SharkSslCertKey *configcheck,
+                                       U8 hashID, int _XzY0x293)
 {
    int status = 0;
    U8 *ref = o->ptr;
@@ -95280,8 +95728,8 @@ static int stage2idmap(SharkSslASN1Create *o,
       }
    }
    #endif
-   #if (SHARKSSL_PSA_CONSUMER && SHARKSSL_ENABLE_EDDSA)
-   #if (SHARKSSL_USE_ECC || SHARKSSL_ENABLE_RSA)
+   #if SHARKSSL_HAS_EDDSA
+   #if ((SHARKSSL_ENABLE_ECDSA && (!SHARKSSL_ECDSA_ONLY_VERIFY)) || SHARKSSL_ENABLE_RSA)
    else
    #endif
    if (SHARKSSL_EXPLEN_IS_KEYTYPE_EDDSA(configcheck->expLen))
@@ -95291,7 +95739,7 @@ static int stage2idmap(SharkSslASN1Create *o,
       {
          return -1;
       }
-      status = (configcheck->modLen == SHARKSSL_ED25519_PUBLIC_KEY_LEN) ? SharkSslASN1Create_oid(o, sharkssl_oid_ex(ed25519)) : SharkSslASN1Create_oid(o, sharkssl_oid_ex(ed448));
+      status = xzY0x452(o, configcheck->modLen);
    }
    #endif
 
@@ -95301,56 +95749,40 @@ static int stage2idmap(SharkSslASN1Create *o,
 
 
 static int devicewm8750(SharkSslASN1Create *o,
-                                  SharkSslCertKey *configcheck,
-                                  U8 *start,
-                                  U8 *end,
-                                  #if SHARKSSL_PSA_CONSUMER
-                                  psa_key_id_t psaSignKey,
-                                  #endif
-                                  U8 hashID)
+                                   SharkSslCertKey *configcheck,
+                                   U8 *start,
+                                   U8 *end,
+                                   #if SHARKSSL_PSA_CONSUMER
+                                   psa_key_id_t psaSignKey,
+                                   #endif
+                                   U8 hashID)
 {
    SharkSslSignParam signParam;
    U16 probealchemy;
    
-   baAssert(end >= start);
-   #if (SHARKSSL_PSA_CONSUMER && SHARKSSL_ENABLE_EDDSA)
+   if (start && ((!end) || (end < start)))
+   {
+      return -1;
+   }
+   #if SHARKSSL_HAS_EDDSA
    if (SHARKSSL_EXPLEN_IS_KEYTYPE_EDDSA(configcheck->expLen))
    {
-      size_t signatureLen;
-      if ((!psaSignKey) || (hashID != processsdccr))
+      if ((hashID != SHARKSSL_HASHID_NONE) ||
+          (!SharkSslCertKey_validEdDSALengths(configcheck->expLen, configcheck->modLen))
+          #if SHARKSSL_PSA_CONSUMER
+          || (!psaSignKey)
+          #else
+          || coupledexynos(configcheck->expLen)
+          #endif
+         )
       {
          return -1;
       }
-      if (configcheck->modLen == SHARKSSL_ED25519_PUBLIC_KEY_LEN)
-      {
-         probealchemy = SHARKSSL_ED25519_SIGNATURE_LEN;
-      }
-      else if (configcheck->modLen == SHARKSSL_ED448_PUBLIC_KEY_LEN)
-      {
-         probealchemy = SHARKSSL_ED448_SIGNATURE_LEN;
-      }
-      else
-      {
-         return -1;
-      }
-      if ((o->ptr - o->start) < (probealchemy + 1))
-      {
-         return -1;
-      }
-      o->ptr -= probealchemy;
-      if (start)
-      {
-         if ((!end) || (end < start) ||
-             (PSA_SUCCESS != psa_sign_message(psaSignKey, PSA_ALG_PURE_EDDSA, start, (size_t)(end - start), o->ptr, probealchemy, &signatureLen)) ||
-             (signatureLen != probealchemy))
-         {
-            return -1;
-         }
-         return 0;
-      }
-      *--o->ptr = 0;
-      return (SharkSslASN1Create_length(o, probealchemy + 1) || SharkSslASN1Create_bitString(o) || stage2idmap(o, configcheck, hashID, 0));
+      probealchemy = (U16)(2 * configcheck->modLen);
+      signParam.signature.signatureAlgo = (configcheck->modLen == SHARKSSL_ED25519_PUBLIC_KEY_LEN) ?
+                                           SHARKSSL_SIGNATUREALGORITHM_ED25519 : SHARKSSL_SIGNATUREALGORITHM_ED448;
    }
+   else
    #endif
    #if (SHARKSSL_ENABLE_ECDSA && (!SHARKSSL_ECDSA_ONLY_VERIFY))
    if (machinereboot(configcheck->expLen))
@@ -95366,9 +95798,7 @@ static int devicewm8750(SharkSslASN1Create *o,
       #endif
       signParam.signature.signatureAlgo = accessactive;
    }
-   #if SHARKSSL_ENABLE_RSA
    else
-   #endif
    #endif
    #if SHARKSSL_ENABLE_RSA
    if (machinekexec(configcheck->expLen))
@@ -95376,13 +95806,13 @@ static int devicewm8750(SharkSslASN1Create *o,
       probealchemy = supportedvector(configcheck->modLen);
       signParam.signature.signatureAlgo = entryearly;
    }
-   #endif
    else
+   #endif
    {
       return -1;
    }
 
-   if((o->ptr - o->start) < (probealchemy + 8))
+   if ((o->ptr - o->start) < (probealchemy + 8))
    {
       return -1;
    }
@@ -95391,6 +95821,14 @@ static int devicewm8750(SharkSslASN1Create *o,
    
    if (start)
    {
+      #if SHARKSSL_HAS_EDDSA
+      if (SHARKSSL_EXPLEN_IS_KEYTYPE_EDDSA(configcheck->expLen))
+      {
+         signParam.signature.message = start;
+         signParam.signature.messageLen = (U32)(end - start);
+      }
+      else
+      #endif
       if (sharkssl_hash(signParam.signature.hash, start, (U16)(end - start), hashID))
       {
          return -1;
@@ -95803,8 +96241,8 @@ static int eventinterruptible(SharkSslASN1Create *o,
 
 
 static int _XzY0x27C(SharkSslASN1Create *o, SharkSslCertKey *disableclock,
-                                        SharkSslCertDN *certDN, const char *SAN,
-                                        SharkSslBitExtReq *keyUsage, SharkSslBitExtReq *nsCertType)
+                                         SharkSslCertDN *certDN, const char *SAN,
+                                         SharkSslBitExtReq *keyUsage, SharkSslBitExtReq *nsCertType)
 {
    U8 *ref;
    int status;
@@ -95827,6 +96265,13 @@ static int _XzY0x27C(SharkSslASN1Create *o, SharkSslCertKey *disableclock,
          SharkSslASN1Create_length(o, (int)(ref - o->ptr)) ||
          SharkSslASN1Create_CSRAttributes(o);
    }
+   #if SHARKSSL_HAS_EDDSA
+   else if ((!status) && SHARKSSL_EXPLEN_IS_KEYTYPE_EDDSA(disableclock->expLen))
+   {
+      
+      status = SharkSslASN1Create_length(o, 0) || SharkSslASN1Create_CSRAttributes(o);
+   }
+   #endif
    
 
    if( !status )
@@ -95856,7 +96301,8 @@ SharkSslASN1Create_CSR(SharkSslASN1Create *o,
    U8 *ref, *end;
    int status;
 
-   if ((!o) || (!certDN) || (!interrupthandler(&disableclock, privKey)))
+   if ((!o) || (!o->start) || (!o->end) || (o->ptr != o->end) ||
+       (!certDN) || (!interrupthandler(&disableclock, privKey)))
    {
       return -1;
    }
@@ -96289,12 +96735,13 @@ static int _XzY0x1F1(const SharkSslCertKey *first, const SharkSslCertKey *second
                                              supportedvector(second->modLen)))) ? 0 : -1;
    }
    #endif
-   #if (SHARKSSL_PSA_CONSUMER && SHARKSSL_ENABLE_EDDSA)
+   #if SHARKSSL_HAS_EDDSA
    if (SHARKSSL_EXPLEN_IS_KEYTYPE_EDDSA(first->expLen))
    {
       return ((SHARKSSL_EXPLEN_IS_KEYTYPE_EDDSA(second->expLen)) &&
               (first->modLen == second->modLen) &&
-              ((first->modLen == SHARKSSL_ED25519_PUBLIC_KEY_LEN) || (first->modLen == SHARKSSL_ED448_PUBLIC_KEY_LEN)) &&
+              SharkSslCertKey_validEdDSALengths(first->expLen, first->modLen) &&
+              SharkSslCertKey_validEdDSALengths(second->expLen, second->modLen) &&
               (first->mod) && (second->mod) &&
               (0 == sharkssl_kmemcmp(first->mod, second->mod, first->modLen))) ? 0 : -1;
    }
@@ -96679,6 +97126,15 @@ static int _XzY0xF3(const SharkSslCertParam *child, SharkSslCertParam *parent)
 
    switch (child->signature.hashAlgo)
    {
+      #if SHARKSSL_HAS_EDDSA
+      case processsdccr:
+         if ((child->signature.signatureAlgo != SHARKSSL_SIGNATUREALGORITHM_ED25519) &&
+             (child->signature.signatureAlgo != SHARKSSL_SIGNATUREALGORITHM_ED448))
+         {
+            return -1;
+         }
+         break;
+      #endif
       #if SHARKSSL_USE_SHA_256
       case SHARKSSL_HASHID_SHA256:
       #endif
@@ -96822,7 +97278,7 @@ SHARKSSL_API int SharkSslCert_verifySignerChain(const SharkSslCertDER *signer, c
       U32 next;     /* Next issuer to try when backtracking to this certificate. */
       U8 caBelow;   /* Non-self-issued intermediate CAs through this level. */
    } branch[SHARKSSL_SIGNER_CHAIN_MAX_DEPTH];
-   SharkSslSignerCert parsed[2], *child = parsed, *parent;
+   SharkSslSignerCert xzY0x450[2], *child = xzY0x450, *parent;
    const SharkSslCertDER *candidate;
    U8 now[14];
    U32 index, count = (U32)rootCount + intermediateCount;
@@ -96858,7 +97314,7 @@ SHARKSSL_API int SharkSslCert_verifySignerChain(const SharkSslCertDER *signer, c
             return -1;
          }
          _XzY0xF9--;
-         child = &parsed[_XzY0xF9 & 1];
+         child = &xzY0x450[_XzY0xF9 & 1];
          if (SharkSslSignerCert_parse(child, branch[_XzY0xF9].der, NULL, now))
          {
             return -1;
@@ -96866,7 +97322,7 @@ SHARKSSL_API int SharkSslCert_verifySignerChain(const SharkSslCertDER *signer, c
          continue;
       }
       branch[_XzY0xF9].next++;
-      parent = &parsed[(_XzY0xF9 + 1) & 1];
+      parent = &xzY0x450[(_XzY0xF9 + 1) & 1];
       candidate = (index < rootCount) ? &trustedRoots[index] : &intermediates[index - rootCount];
       if (SharkSslSignerCert_parse(parent, candidate, &child->names.issuer, now) ||
           ((index < rootCount) && ((!_XzY0xF0(&parent->names.issuer, &parent->names.subject)) || (!_XzY0xF4(parent, parent)))))
@@ -96920,7 +97376,7 @@ SHARKSSL_API int
 SharkSslCert_validateCAChain(const SharkSslCertDER *chain, const SharkSslCertDER *trustedRoot,
                             const SharkSslKey expectedKey, const char *utcNow, U16 count)
 {
-   SharkSslCertParam parsed[2], *child, *parent;
+   SharkSslCertParam xzY0x450[2], *child, *parent;
    SharkSslCertKey expected;
    SharkSslCertNames names[2];
    U8 now[14];
@@ -96951,7 +97407,7 @@ SharkSslCert_validateCAChain(const SharkSslCertDER *chain, const SharkSslCertDER
             return -1;
          }
       }
-      parent = &parsed[i & 1];
+      parent = &xzY0x450[i & 1];
       memset(parent, 0, sizeof(*parent));
       if (_XzY0xF1(&chain[i], &names[i & 1]) ||
           (spromregister(parent, chain[i].data, chain[i].length, NULL) < 0) ||
@@ -96966,16 +97422,25 @@ SharkSslCert_validateCAChain(const SharkSslCertDER *chain, const SharkSslCertDER
       }
       if (0 == i)
       {
+         if (_XzY0x1F1(&expected, &parent->certKey))
+         {
+            return -1;
+         }
+         #if SHARKSSL_HAS_EDDSA
+         if (SHARKSSL_EXPLEN_IS_KEYTYPE_EDDSA(parent->certKey.expLen))
+         {
+            continue;
+         }
+         #endif
          if ((!machinereboot(parent->certKey.expLen)) ||
              ((wakeupenable(parent->certKey.modLen) != SHARKSSL_EC_CURVE_ID_SECP256R1) &&
-              (wakeupenable(parent->certKey.modLen) != SHARKSSL_EC_CURVE_ID_SECP384R1)) ||
-             _XzY0x1F1(&expected, &parent->certKey))
+              (wakeupenable(parent->certKey.modLen) != SHARKSSL_EC_CURVE_ID_SECP384R1)))
          {
             return -1;
          }
          continue;
       }
-      child = &parsed[(i - 1) & 1];
+      child = &xzY0x450[(i - 1) & 1];
       if ((!_XzY0xF0(&names[(i - 1) & 1].issuer, &names[i & 1].subject)) ||
           (((parent->certPolicy & SHARKSSL_CERTPOLICY_PATHLEN_PRESENT) != 0) &&
            (i > parent->pathLenConstraint)))
@@ -97352,6 +97817,13 @@ static int sharkssl_CSR_keyID(const SharkSslCertKey *key, U8 keyID[20])
    U32 len;
    int size, status;
 
+   #if SHARKSSL_HAS_EDDSA
+   if (SHARKSSL_EXPLEN_IS_KEYTYPE_EDDSA(key->expLen))
+   {
+      size = key->modLen + 128;
+   }
+   else
+   #endif
    #if SHARKSSL_USE_ECC
    if (machinereboot(key->expLen))
    {
@@ -97575,12 +98047,14 @@ sharkssl_CSR_sign(SharkSslCert *signedCSR,
    }
    switch (hashID)
    {
-      #if (SHARKSSL_PSA_CONSUMER && SHARKSSL_ENABLE_EDDSA)
-      case processsdccr:
+      #if SHARKSSL_HAS_EDDSA
+      case SHARKSSL_HASHID_NONE:
+         #if SHARKSSL_PSA_CONSUMER
          if (PSA_KEY_ID_NULL == psaSignKey)
          {
             return -1;
          }
+         #endif
          break;
       #endif
       #if SHARKSSL_USE_SHA_256
@@ -97626,51 +98100,27 @@ sharkssl_CSR_sign(SharkSslCert *signedCSR,
       return -1;
    }
 
-   switch (certParam.signature.hashAlgo)
-   {
-      #if (SHARKSSL_PSA_CONSUMER && SHARKSSL_ENABLE_EDDSA)
-      case processsdccr:
-         if ((certParam.signature.signatureAlgo != SHARKSSL_SIGNATUREALGORITHM_ED25519) &&
-             (certParam.signature.signatureAlgo != SHARKSSL_SIGNATUREALGORITHM_ED448))
-         {
-            return -1;
-         }
-         break;
-      #endif
-      #if SHARKSSL_USE_SHA_256
-      case SHARKSSL_HASHID_SHA256:
-      #endif
-      #if SHARKSSL_USE_SHA_384
-      case SHARKSSL_HASHID_SHA384:
-      #endif
-      #if SHARKSSL_USE_SHA_512
-      case SHARKSSL_HASHID_SHA512:
-      #endif
-         break;
-      default:
-         return -1;  
-   }
-
-   if (!interrupthandler(&privKeyInfo, privKey))
-   {
-      if (NULL != privKey)
-      {
-         return -1;
-      }
-   }
-
    
+   if (_XzY0xF3(&certParam, &certParam))
    {
-      SharkSslSignParam signParam;
-      signParam.pCertKey = &certParam.certKey;
-      if (SharkSslSignParam_verifyCertSignature(&signParam, &certParam.signature, 1))
-      {
-         return -1;  
-      }
+      return -1;
+   }
+
+   if (privKey && !interrupthandler(&privKeyInfo, privKey))
+   {
+      return -1;
    }
 
    if (NULL != privKey)
    {
+      #if SHARKSSL_NATIVE_EDDSA
+      if (SHARKSSL_EXPLEN_IS_KEYTYPE_EDDSA(privKeyInfo.expLen) &&
+          ((SharkSslCert_len(privKey) != 4) || monadiccheck(privKeyInfo.expLen) ||
+           coupledexynos(privKeyInfo.expLen) || (caCert && !SharkSslCertKey_validEdDSAPair(&privKeyInfo))))
+      {
+         return -1;
+      }
+      #endif
       if (_XzY0x1F1(&privKeyInfo, &certParam.certKey))
       {
          return -3;  
@@ -97773,6 +98223,12 @@ sharkssl_CSR_sign(SharkSslCert *signedCSR,
          _XzY0x1D8 = sizeof(_XzY0x1F6);
       }
    }
+   #if SHARKSSL_HAS_EDDSA
+   if ((hashID == SHARKSSL_HASHID_NONE) != SHARKSSL_EXPLEN_IS_KEYTYPE_EDDSA(caKeyInfo.expLen))
+   {
+      return -1;
+   }
+   #endif
    #if SHARKSSL_PSA_CONSUMER
    if (psaSignKey && _XzY0x298(&caKeyInfo, psaSignKey, hashID))
    {
@@ -97828,6 +98284,13 @@ sharkssl_CSR_sign(SharkSslCert *signedCSR,
       }
       else
       #endif
+      #if SHARKSSL_NATIVE_EDDSA
+      if (SHARKSSL_EXPLEN_IS_KEYTYPE_EDDSA(privKeyInfo.expLen))
+      {
+         v += privKeyInfo.modLen;
+      }
+      else
+      #endif
       {
          return -1;
       }
@@ -97850,7 +98313,7 @@ sharkssl_CSR_sign(SharkSslCert *signedCSR,
    }
    else
    #endif
-   #if (SHARKSSL_PSA_CONSUMER && SHARKSSL_ENABLE_EDDSA)
+   #if SHARKSSL_HAS_EDDSA
    if (SHARKSSL_EXPLEN_IS_KEYTYPE_EDDSA(certParam.certKey.expLen))
    {
       if ((certParam.certKey.modLen != SHARKSSL_ED25519_PUBLIC_KEY_LEN) &&
@@ -97890,7 +98353,7 @@ sharkssl_CSR_sign(SharkSslCert *signedCSR,
    }
    else
    #endif
-   #if (SHARKSSL_PSA_CONSUMER && SHARKSSL_ENABLE_EDDSA)
+   #if SHARKSSL_HAS_EDDSA
    if (SHARKSSL_EXPLEN_IS_KEYTYPE_EDDSA(caKeyInfo.expLen))
    {
       if (caKeyInfo.modLen == SHARKSSL_ED25519_PUBLIC_KEY_LEN)
@@ -98123,18 +98586,42 @@ SharkSslASN1Create_key(SharkSslASN1Create *o, const SharkSslKey key)
 {
    SharkSslCertKey keyInfo;
    int status;
-   U8 *ref = o->ptr;
-   
-   if (!interrupthandler(&keyInfo, key))
+   U8 *ref;
+
+   if ((!o) || (!o->start) || (!o->ptr) || (!interrupthandler(&keyInfo, key)))
    {
       return -1;
    }
+   ref = o->ptr;
 
    if (coupledexynos(keyInfo.expLen))
    {
       return -2;  
    }
 
+   #if SHARKSSL_NATIVE_EDDSA
+   if (SHARKSSL_EXPLEN_IS_KEYTYPE_EDDSA(keyInfo.expLen))
+   {
+      static const U8 version[1] = {0};
+      U8 *shouldcrash;
+      if ((!SharkSslCertKey_validEdDSALengths(keyInfo.expLen, keyInfo.modLen)) ||
+          SharkSslASN1Create_raw(o, keyInfo.exp, keyInfo.modLen) ||
+          SharkSslASN1Create_length(o, keyInfo.modLen) || SharkSslASN1Create_octetString(o) ||
+          SharkSslASN1Create_length(o, (int)(ref - o->ptr)) || SharkSslASN1Create_octetString(o))
+      {
+         return -1;
+      }
+      shouldcrash = o->ptr;
+      status = xzY0x452(o, keyInfo.modLen);
+      if (status || SharkSslASN1Create_length(o, (int)(shouldcrash - o->ptr)) || SharkSslASN1Create_sequence(o) ||
+          SharkSslASN1Create_int(o, (U8*)version, 1) ||
+          SharkSslASN1Create_length(o, (int)(ref - o->ptr)) || SharkSslASN1Create_sequence(o))
+      {
+         return -1;
+      }
+      return 0;
+   }
+   #endif
    #if SHARKSSL_USE_ECC
    if (machinereboot(keyInfo.expLen))
    {
