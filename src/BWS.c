@@ -5186,9 +5186,17 @@ baHostGetEntropy(U8* buf, U16 len)
 #include <fcntl.h>
 #include <unistd.h>
 #if defined(__linux__) && defined(__has_include)
-#if __has_include(<sys/random.h>) && (!defined(__ANDROID__) || __ANDROID_API__ >= 28)
+
+#if defined(__GLIBC__) && (__GLIBC__ == 2) && (__GLIBC_MINOR__ < 25)
+#if defined(__USE_MISC) && __has_include(<sys/syscall.h>)
+#include <sys/syscall.h>
+#ifdef SYS_getrandom
+#define BA_HOST_GETRANDOM(buf, len) syscall(SYS_getrandom, (buf), (size_t)(len), 0U)
+#endif
+#endif
+#elif __has_include(<sys/random.h>) && (!defined(__ANDROID__) || __ANDROID_API__ >= 28)
 #include <sys/random.h>
-#define BA_HOST_GETRANDOM 1
+#define BA_HOST_GETRANDOM(buf, len) getrandom((buf), (len), 0)
 #endif
 #endif
 
@@ -5200,7 +5208,7 @@ baHostGetEntropy(U8* buf, U16 len)
 #ifdef BA_HOST_GETRANDOM
    while(len)
    {
-      ssize_t n = getrandom(buf, len, 0);
+      ssize_t n = BA_HOST_GETRANDOM(buf, len);
       if(n < 0 && errno == EINTR)
          continue;
       if(n < 0 && errno == ENOSYS)
@@ -16998,7 +17006,7 @@ static SharkSslCon_RetVal _XzY0x17F(SharkSslCon *o,
                #endif
 
                
-               if ((((SharkSslCertList*)link)->certP.signatureAlgo == accessactive)
+               if (((SharkSslCertList*)link)->certP.signatureAlgo == accessactive
                    #if (SHARKSSL_TLS_1_3 && SHARKSSL_HAS_EDDSA)
                    || ((SHARKSSL_PROTOCOL_MINOR(SHARKSSL_PROTOCOL_TLS_1_3) == o->minor) &&
                        ((((SharkSslCertList*)link)->certP.signatureAlgo == SHARKSSL_SIGNATUREALGORITHM_ED25519) ||
