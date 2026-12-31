@@ -22,9 +22,9 @@
  ****************************************************************************
  */
 
-#define BASLIB_VER_NO 7282
+#define BASLIB_VER_NO 7285
 #define BASLIB_VER_M(x) #x
-#define BASLIB_VER BASLIB_VER_M(7282)
+#define BASLIB_VER BASLIB_VER_M(7285)
 
 /*! \page HttpDirVolatileMem Volatile/temporary memory used as name in a HttpDir/HttpPage
 

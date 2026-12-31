@@ -97686,22 +97686,25 @@ static int _XzY0x1EF(const U8 *data, U16 dataLen, SharkSslCertSAN *names, U16 *_
 }
 
 
-static int _XzY0x1F(const SharkSslCertProfile *profile, const SharkSslCert caCert,
+
+static int _XzY0x1F(SharkSslCertProfile *profile, const SharkSslCert caCert,
                                      U8 _XzY0x289, const SharkSslCertSAN *names, U16 _XzY0x1E)
 {
    const SharkSslCertSAN *san;
    U16 i, j, uriCount = 0, hostCount = 0;
-   U8 _XzY0x1FF;
+   U8 _XzY0x1FF, selfSigned;
 
-   if (NULL == profile)
+   if (SHARKSSL_CERT_PROFILE_TLS_SERVER_SELF_SIGNED == profile->type)
    {
-      return -1;
+      profile->type = SHARKSSL_CERT_PROFILE_TLS_SERVER | SHARKSSL_CERT_SELF_SIGNED;
    }
+   selfSigned = (U8)(profile->type & SHARKSSL_CERT_SELF_SIGNED);
+   profile->type &= (U8)~SHARKSSL_CERT_SELF_SIGNED;
    _XzY0x1FF = (U8)((SHARKSSL_CERT_PROFILE_OPCUA_SERVER == profile->type) ||
                     (SHARKSSL_CERT_PROFILE_OPCUA_CLIENT == profile->type));
    if ((SHARKSSL_CERT_PROFILE_ROOT_CA == profile->type) || (SHARKSSL_CERT_PROFILE_INTERMEDIATE_CA == profile->type))
    {
-      if ((0 != _XzY0x1E) || (0xFFFF == profile->pathLenConstraint) ||
+      if (selfSigned || (0 != _XzY0x1E) || (0xFFFF == profile->pathLenConstraint) ||
           ((SHARKSSL_CERT_PROFILE_ROOT_CA == profile->type) != (NULL == caCert)) ||
           ((SHARKSSL_CERT_PROFILE_ROOT_CA == profile->type) && (!_XzY0x289)))
       {
@@ -97709,11 +97712,11 @@ static int _XzY0x1F(const SharkSslCertProfile *profile, const SharkSslCert caCer
       }
    }
    else if ((SHARKSSL_CERT_PROFILE_TLS_SERVER == profile->type) ||
-            (SHARKSSL_CERT_PROFILE_TLS_SERVER_SELF_SIGNED == profile->type) ||
             (SHARKSSL_CERT_PROFILE_TLS_CLIENT == profile->type) || _XzY0x1FF)
    {
-      if (((SHARKSSL_CERT_PROFILE_TLS_SERVER_SELF_SIGNED == profile->type) && ((NULL != caCert) || (!_XzY0x289))) ||
-          ((NULL == caCert) && (SHARKSSL_CERT_PROFILE_TLS_SERVER_SELF_SIGNED != profile->type) && (!_XzY0x1FF || (!_XzY0x289))) ||
+      
+      if ((selfSigned && (NULL != caCert)) ||
+          ((NULL == caCert) && (!_XzY0x289 || (!selfSigned && !_XzY0x1FF))) ||
           (0xFFFF != profile->pathLenConstraint) ||
           (0 == _XzY0x1E) || (NULL == profile->approveSANs))
       {
@@ -97791,7 +97794,7 @@ static int _XzY0x1F(const SharkSslCertProfile *profile, const SharkSslCert caCer
          }
       }
    }
-   if ((SHARKSSL_CERT_PROFILE_TLS_SERVER_SELF_SIGNED == profile->type) && !hostCount)
+   if (selfSigned && (SHARKSSL_CERT_PROFILE_TLS_SERVER == profile->type) && !hostCount)
    {
       return -1;
    }
@@ -97945,7 +97948,6 @@ static int sharkssl_CSR_addProfileExtensions(SharkSslASN1Create *o, const SharkS
          if (SharkSslASN1Create_oid(o, purpose, sizeof(purpose))) return -1;
       }
       purpose[7] = ((SHARKSSL_CERT_PROFILE_TLS_SERVER == profile->type) ||
-                     (SHARKSSL_CERT_PROFILE_TLS_SERVER_SELF_SIGNED == profile->type) ||
                      (SHARKSSL_CERT_PROFILE_OPCUA_SERVER == profile->type)) ? 1 : 2;
       status = SharkSslASN1Create_oid(o, purpose, sizeof(purpose)) ||
          SharkSslASN1Create_length(o, (int)(ref - o->ptr)) || SharkSslASN1Create_sequence(o) ||
@@ -97969,7 +97971,7 @@ static int sharkssl_CSR_addProfileExtensions(SharkSslASN1Create *o, const SharkS
       ku[0] = 2;
       ku[1] |= SHARKSSL_X509_KU_KEY_CERT_SIGN;
    }
-   if ((SHARKSSL_CERT_PROFILE_TLS_SERVER_SELF_SIGNED == profile->type) && isRSA)
+   if (selfSigned && (SHARKSSL_CERT_PROFILE_TLS_SERVER == profile->type) && isRSA)
    {
       ku[0] = 5;
       ku[1] |= SHARKSSL_X509_KU_KEY_ENCIPHERMENT;
@@ -98001,7 +98003,7 @@ static int sharkssl_CSR_addProfileExtensions(SharkSslASN1Create *o, const SharkS
 
 static int
 sharkssl_CSR_sign(SharkSslCert *signedCSR,
-                 const SharkSslCertProfile *profile,
+                 const SharkSslCertProfile *requested,
                  const U8 *csrData,
                  const SharkSslCert caCert,
                  const SharkSslKey privKey,
@@ -98023,6 +98025,7 @@ sharkssl_CSR_sign(SharkSslCert *signedCSR,
    U16 _XzY0x1E, i;
    U32 cachelmiss;
    SharkSslCertSAN names[16];
+   SharkSslCertProfile policy;
    SharkSslCertParam certParam, issuerParam;
    SharkSslCertKey privKeyInfo, caKeyInfo;
    SharkSslASN1Create fixupconfig;
@@ -98037,7 +98040,7 @@ sharkssl_CSR_sign(SharkSslCert *signedCSR,
       return -1;
    }
    *signedCSR = NULL;
-   if ((NULL == profile) || (NULL == searchbitmap) || (NULL == setupmodel)
+   if ((NULL == requested) || (NULL == searchbitmap) || (NULL == setupmodel)
        #if SHARKSSL_PSA_CONSUMER
        || ((NULL != privKey) && (PSA_KEY_ID_NULL != psaSignKey))
        #endif
@@ -98081,9 +98084,10 @@ sharkssl_CSR_sign(SharkSslCert *signedCSR,
    {
       return -1;
    }
+   policy = *requested;
    extPtr = (U8*)csrData + status;
    if (_XzY0x1EF(extPtr, (U16)(cachelmiss & 0xFFFF), names, &_XzY0x1E) ||
-       _XzY0x1F(profile, caCert,
+       _XzY0x1F(&policy, caCert,
                                  (U8)((NULL != privKey)
                                  #if SHARKSSL_PSA_CONSUMER
                                  || (PSA_KEY_ID_NULL != psaSignKey)
@@ -98092,8 +98096,8 @@ sharkssl_CSR_sign(SharkSslCert *signedCSR,
    {
       return -1;
    }
-   if (((SHARKSSL_CERT_PROFILE_OPCUA_SERVER == profile->type) ||
-        (SHARKSSL_CERT_PROFILE_OPCUA_CLIENT == profile->type)) &&
+   if (((SHARKSSL_CERT_PROFILE_OPCUA_SERVER == policy.type) ||
+        (SHARKSSL_CERT_PROFILE_OPCUA_CLIENT == policy.type)) &&
        ((certParam.certInfo.subject.commonNameLen == 0) ||
         (certParam.certInfo.subject.organizationLen == 0)))
    {
@@ -98127,7 +98131,7 @@ sharkssl_CSR_sign(SharkSslCert *signedCSR,
       }
    }
 
-   if ((_XzY0x1E > 0) && profile->approveSANs(profile->context, names, _XzY0x1E))
+   if ((_XzY0x1E > 0) && policy.approveSANs(policy.context, names, _XzY0x1E))
    {
       return -1;
    }
@@ -98169,10 +98173,10 @@ sharkssl_CSR_sign(SharkSslCert *signedCSR,
       {
          return -1;
       }
-      if ((SHARKSSL_CERT_PROFILE_INTERMEDIATE_CA == profile->type) &&
+      if ((SHARKSSL_CERT_PROFILE_INTERMEDIATE_CA == policy.type) &&
           ((issuerParam.certPolicy & SHARKSSL_CERTPOLICY_PATHLEN_PRESENT) != 0) &&
           ((0 == issuerParam.pathLenConstraint) ||
-           (profile->pathLenConstraint >= issuerParam.pathLenConstraint)))
+           (policy.pathLenConstraint >= issuerParam.pathLenConstraint)))
       {
          return -1;
       }
@@ -98240,8 +98244,8 @@ sharkssl_CSR_sign(SharkSslCert *signedCSR,
       return -1;
    }
    if ((NULL == caCert) &&
-       ((SHARKSSL_CERT_PROFILE_OPCUA_SERVER == profile->type) ||
-        (SHARKSSL_CERT_PROFILE_OPCUA_CLIENT == profile->type)))
+       ((SHARKSSL_CERT_PROFILE_OPCUA_SERVER == policy.type) ||
+        (SHARKSSL_CERT_PROFILE_OPCUA_CLIENT == policy.type)))
    {
       memcpy(issuerKeyID, _XzY0x1F6, sizeof(_XzY0x1F6));
       _XzY0x1D8 = sizeof(_XzY0x1F6);
@@ -98400,7 +98404,7 @@ sharkssl_CSR_sign(SharkSslCert *signedCSR,
 
    
    ref = fixupconfig.ptr;
-   status = sharkssl_CSR_addProfileExtensions(&fixupconfig, profile, names, _XzY0x1E,
+   status = sharkssl_CSR_addProfileExtensions(&fixupconfig, &policy, names, _XzY0x1E,
                                               _XzY0x1F6, issuerKeyID, _XzY0x1D8,
                                               (U8)machinekexec(certParam.certKey.expLen),
                                               (U8)(NULL == caCert));

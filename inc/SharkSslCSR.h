@@ -10,7 +10,7 @@
  ****************************************************************************
  *   PROGRAM MODULE
  *
- *   $Id: SharkSslCSR.h 7281 2026-12-30 21:50:33Z gianluca $
+ *   $Id: SharkSslCSR.h 7284 2026-12-31 03:42:52Z wini $
  *
  *   COPYRIGHT:  Real Time Logic LLC, 2026
  *
@@ -88,7 +88,12 @@ SHARKSSL_API int SharkSslCert_verifySignerChain(const SharkSslCertDER *signer, c
 #define SHARKSSL_CERT_PROFILE_TLS_CLIENT              4
 #define SHARKSSL_CERT_PROFILE_OPCUA_SERVER            5
 #define SHARKSSL_CERT_PROFILE_OPCUA_CLIENT            6
+/** Compatibility spelling of TLS_SERVER with SHARKSSL_CERT_SELF_SIGNED. */
 #define SHARKSSL_CERT_PROFILE_TLS_SERVER_SELF_SIGNED  7
+
+/** OR with one TLS or OPC UA profile to require self-signing with the
+    subject key. Do not supply an issuer certificate or use with CA profiles. */
+#define SHARKSSL_CERT_SELF_SIGNED                     0x80
 
 #define SHARKSSL_CERT_SAN_DNS                         2
 #define SHARKSSL_CERT_SAN_URI                         6
@@ -108,7 +113,7 @@ typedef struct SharkSslCertProfile
    int (*approveSANs)(void *context, const SharkSslCertSAN *names, U16 count);
    void *context;
    U16 pathLenConstraint;
-   U8 type;
+   U8 type; /**< One SHARKSSL_CERT_PROFILE_* value plus any permitted modifier. */
 } SharkSslCertProfile;
 
 /**
@@ -154,13 +159,15 @@ SharkSslCert_validateIssuedIdentity(const SharkSslCertDER *issued,
  * match the authorized enrollment identity. The callback receives pointers
  * into csrData that remain valid only during this call. No requested
  * extension bytes are copied to the certificate. Root CA requires caCert
- * to be NULL and privKey to match the CSR. OPC UA profiles also allow
- * caCert=NULL with a matching privKey, producing a self-signed application
- * leaf (cA=FALSE, keyCertSign present). TLS and intermediate profiles require
- * caCert, except TLS_SERVER_SELF_SIGNED, which requires caCert=NULL, a
- * matching signing key and at least one DNS/IP SAN. Its leaf has cA=FALSE,
- * serverAuth EKU and no CA signing usage. When supplied, 
- * caCert must identify a CA permitted to sign and its
+ * to be NULL and privKey to match the CSR. Intermediate CA requires caCert.
+ * For a self-signed TLS or OPC UA leaf, OR SHARKSSL_CERT_SELF_SIGNED
+ * into type, pass NULL for caCert and sign with the CSR's own key.
+ * Without the modifier, TLS requires an issuer. For compatibility, OPC UA
+ * also permits self-signing when caCert is NULL and the modifier is absent.
+ * Self-signed TLS servers require a DNS/IP SAN. TLS leaves have cA=FALSE,
+ * serverAuth or clientAuth respectively, and no CA signing usage.
+ * Self-signed OPC UA leaves have cA=FALSE and include keyCertSign.
+ * When supplied, caCert must identify a CA permitted to sign and its
  * attached signing key must match the certificate's public key. The caller
  * must validate the issuer's trust chain and current validity separately.
  * For an Ed25519 or Ed448 issuer use SHARKSSL_HASHID_NONE, independently
