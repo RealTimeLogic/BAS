@@ -87441,7 +87441,7 @@ static int _XzY0x1F(SharkSslCertProfile *profile, const SharkSslCert caCert,
       if ((selfSigned && (NULL != caCert)) ||
           ((NULL == caCert) && (!_XzY0x289 || (!selfSigned && !_XzY0x1FF))) ||
           (0xFFFF != profile->pathLenConstraint) ||
-          (0 == _XzY0x1E) || (NULL == profile->approveSANs))
+          (0 == _XzY0x1E) || (!selfSigned && (NULL == profile->approveSANs)))
       {
          return -1;
       }
@@ -87854,7 +87854,7 @@ sharkssl_CSR_sign(SharkSslCert *signedCSR,
       }
    }
 
-   if ((_XzY0x1E > 0) && policy.approveSANs(policy.context, names, _XzY0x1E))
+   if ((_XzY0x1E > 0) && policy.approveSANs && policy.approveSANs(policy.context, names, _XzY0x1E))
    {
       return -1;
    }
@@ -169434,11 +169434,16 @@ _XzY0x282(lua_State *L, BaCertificateArgs *args)
    else
    {
       lua_getfield(L, optionsIx, "\141\160\160\162\157\166\145\123\101\116\163");
-      luaL_argcheck(L, lua_isfunction(L, -1), optionsIx, "\141\160\160\162\157\166\145\123\101\116\163\040\143\141\154\154\142\141\143\153\040\162\145\161\165\151\162\145\144");
-      args->luaPolicy.L = L;
-      args->luaPolicy.callbackIx = lua_gettop(L); 
-      args->profile.approveSANs = _XzY0x1C2;
-      args->profile.context = &args->luaPolicy;
+      if(lua_isnil(L, -1) && (args->profile.type & SHARKSSL_CERT_SELF_SIGNED))
+         lua_pop(L, 1); 
+      else
+      {
+         luaL_argcheck(L, lua_isfunction(L, -1), optionsIx, "\141\160\160\162\157\166\145\123\101\116\163\040\143\141\154\154\142\141\143\153\040\162\145\161\165\151\162\145\144");
+         args->luaPolicy.L = L;
+         args->luaPolicy.callbackIx = lua_gettop(L); 
+         args->profile.approveSANs = _XzY0x1C2;
+         args->profile.context = &args->luaPolicy;
+      }
    }
    args->validFrom = getCertDateFromTab(L, keyIx+1);
    args->validTo = getCertDateFromTab(L, keyIx+2);

@@ -10,7 +10,7 @@
  ****************************************************************************
  *   PROGRAM MODULE
  *
- *   $Id: SharkSslCSR.h 7284 2026-12-31 03:42:52Z wini $
+ *   $Id: SharkSslCSR.h 7286 2026-12-31 04:13:51Z wini $
  *
  *   COPYRIGHT:  Real Time Logic LLC, 2026
  *
@@ -154,9 +154,11 @@ SharkSslCert_validateIssuedIdentity(const SharkSslCertDER *issued,
                                     U16 sanCount);
 
 /**
- * Sign a verified CSR under an explicit issuer policy. For leaf certificates,
- * approveSANs must return zero only when all typed DNS/URI/IP names in the CSR
- * match the authorized enrollment identity. The callback receives pointers
+ * Sign a verified CSR under an explicit issuer policy. For a TLS or OPC UA
+ * leaf, approveSANs may be NULL when SHARKSSL_CERT_SELF_SIGNED is set.
+ * In that case the signer accepts the validated names chosen by the caller.
+ * Otherwise the callback is required and must return zero only when all
+ * names match the authorized enrollment identity. The callback receives pointers
  * into csrData that remain valid only during this call. No requested
  * extension bytes are copied to the certificate. Root CA requires caCert
  * to be NULL and privKey to match the CSR. Intermediate CA requires caCert.

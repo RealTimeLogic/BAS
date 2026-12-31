@@ -97718,7 +97718,7 @@ static int _XzY0x1F(SharkSslCertProfile *profile, const SharkSslCert caCert,
       if ((selfSigned && (NULL != caCert)) ||
           ((NULL == caCert) && (!_XzY0x289 || (!selfSigned && !_XzY0x1FF))) ||
           (0xFFFF != profile->pathLenConstraint) ||
-          (0 == _XzY0x1E) || (NULL == profile->approveSANs))
+          (0 == _XzY0x1E) || (!selfSigned && (NULL == profile->approveSANs)))
       {
          return -1;
       }
@@ -98131,7 +98131,7 @@ sharkssl_CSR_sign(SharkSslCert *signedCSR,
       }
    }
 
-   if ((_XzY0x1E > 0) && policy.approveSANs(policy.context, names, _XzY0x1E))
+   if ((_XzY0x1E > 0) && policy.approveSANs && policy.approveSANs(policy.context, names, _XzY0x1E))
    {
       return -1;
    }
